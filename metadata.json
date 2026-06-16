@@ -1,0 +1,6 @@
+{
+  "name": "CCPM Scheduler App",
+  "description": "CCPM Scheduler and Project Management Application",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

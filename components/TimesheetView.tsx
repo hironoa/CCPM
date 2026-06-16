@@ -1,0 +1,366 @@
+"use client";
+import { useState, useMemo } from "react";
+import { useStore } from "@/lib/store";
+import TimelineTaskRow from "./TimelineTaskRow";
+import WeeklyCalendarView from "./WeeklyCalendarView";
+import { List, CalendarClock, CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
+
+export default function TimesheetView() {
+  const { tasks, resources, dailyLogs, updateDailyLog, addDailyLog, updateDailyLogById, removeDailyLogById, updateTask } = useStore();
+  const [selectedDate, setSelectedDate] = useState(
+    new Date().toISOString().split("T")[0]
+  );
+  
+  const [viewMode, setViewMode] = useState<'list' | 'timeline' | 'calendar'>('calendar');
+  const [selectedResourceId, setSelectedResourceId] = useState<string | 'all'>('all');
+  const [selectedStatus, setSelectedStatus] = useState<string | 'all'>('all');
+
+  // Calculate the week days for the selected date (Monday start)
+  const currentWeekDays = useMemo(() => {
+    const startOfWeek = new Date(selectedDate);
+    const day = startOfWeek.getDay(); // 0 is Sunday
+    const diff = startOfWeek.getDate() - day + (day === 0 ? -6 : 1);
+    startOfWeek.setDate(diff);
+
+    return Array.from({ length: 7 }).map((_, i) => {
+      const d = new Date(startOfWeek);
+      d.setDate(d.getDate() + i);
+      return {
+        dateStr: d.toISOString().split("T")[0],
+        shortName: ['日', '月', '火', '水', '木', '金', '土'][d.getDay()],
+        dayStr: `${d.getMonth() + 1}/${d.getDate()}`
+      };
+    });
+  }, [selectedDate]);
+
+  // Filter tasks that are leaf nodes
+  const leafTasks = useMemo(() => {
+    return tasks.filter((t) => {
+      const isLeaf = !tasks.some((p) => p.parentId === t.id);
+      return isLeaf && t.type !== "project_buffer" && t.type !== "feeding_buffer";
+    });
+  }, [tasks]);
+
+  const activeTasks = useMemo(() => {
+    const currentWeekDates = currentWeekDays.map(w => w.dateStr);
+    return leafTasks.filter((t) => {
+      // 担当者フィルター (カレンダー表示時はWeeklyCalendarView側でアサイン/未アサインを振り分けるためスキップ)
+      if (viewMode !== 'calendar' && selectedResourceId !== 'all') {
+        const resId = t.resourceId || 'unassigned';
+        if (selectedResourceId !== resId) return false;
+      }
+
+      // ステータスフィルター
+      if (selectedStatus !== 'all') {
+        if (t.status !== selectedStatus) return false;
+        return true; 
+      }
+
+      const isDone = t.status === "done";
+      const hasLogThisWeek = dailyLogs.some(
+        (l) => l.taskId === t.id && currentWeekDates.includes(l.date)
+      );
+      return !isDone || hasLogThisWeek;
+    });
+  }, [leafTasks, dailyLogs, currentWeekDays, selectedResourceId, viewMode, selectedStatus]);
+
+  const getLogsForDate = (taskId: string, date: string) => {
+    return dailyLogs.filter((l) => l.taskId === taskId && l.date === date);
+  };
+
+  const getRemaining = (task: any) => {
+    if (task.remainingDuration !== undefined) return task.remainingDuration;
+    return Math.max(0, task.duration - (task.actualDuration || 0));
+  };
+
+  // For timeline view, group active tasks by resource
+  const tasksByResource = useMemo(() => {
+    const grouped: Record<string, typeof activeTasks> = {};
+    activeTasks.forEach(task => {
+      const resId = task.resourceId || 'unassigned';
+      if (!grouped[resId]) grouped[resId] = [];
+      grouped[resId].push(task);
+    });
+    return grouped;
+  }, [activeTasks]);
+
+  const adjustWeek = (direction: 1 | -1) => {
+    const curr = new Date(selectedDate);
+    curr.setDate(curr.getDate() + (direction * 7));
+    setSelectedDate(curr.toISOString().split("T")[0]);
+  };
+
+  return (
+    <div className={`p-6 h-full flex flex-col bg-slate-50 w-full ${viewMode === 'calendar' ? 'overflow-hidden' : 'overflow-y-auto'}`}>
+      <div className="mb-4 flex flex-col gap-4">
+        <div className="flex flex-wrap justify-between items-center gap-4">
+          <div>
+            <h2 className="text-xl font-bold text-slate-800 whitespace-nowrap">タイムシート</h2>
+            <p className="text-sm text-slate-500 mt-1">
+              {viewMode === 'list' && '週間の実績工数をまとめて入力します。'}
+              {viewMode === 'timeline' && '1日の実績工数をタイムラインで入力します。'}
+              {viewMode === 'calendar' && '１週間分の実績をカレンダー形式で入力します。'}
+            </p>
+          </div>
+          
+          <div className="flex items-center gap-1 bg-slate-200/50 p-1 rounded-lg">
+            <button 
+              onClick={() => setViewMode('calendar')}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-sm font-medium transition-all ${viewMode === 'calendar' ? 'bg-white text-blue-600 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
+            >
+              <CalendarDays className="w-4 h-4" />
+              カレンダー
+            </button>
+            <button 
+              onClick={() => setViewMode('timeline')}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-sm font-medium transition-all ${viewMode === 'timeline' ? 'bg-white text-blue-600 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
+            >
+              <CalendarClock className="w-4 h-4" />
+              タイムライン
+            </button>
+            <button 
+              onClick={() => setViewMode('list')}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-sm font-medium transition-all ${viewMode === 'list' ? 'bg-white text-blue-600 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
+            >
+              <List className="w-4 h-4" />
+              リスト
+            </button>
+          </div>
+        </div>
+        
+        <div className="flex flex-wrap items-center justify-between gap-4 border-t border-slate-200 pt-4">
+          <div className="flex items-center gap-2">
+            <select
+              value={selectedResourceId}
+              onChange={(e) => setSelectedResourceId(e.target.value)}
+              className="border border-slate-200 rounded-md text-sm bg-white px-3 h-10 shadow-sm text-slate-800"
+            >
+              <option value="all">すべての担当者</option>
+              {resources.map(r => (
+                <option key={r.id} value={r.id}>{r.name}</option>
+              ))}
+              <option value="unassigned">担当者未設定</option>
+            </select>
+
+            <select
+              value={selectedStatus}
+              onChange={(e) => setSelectedStatus(e.target.value)}
+              className="border border-slate-200 rounded-md text-sm bg-white px-3 h-10 shadow-sm text-slate-800"
+            >
+              <option value="all">すべてのステータス</option>
+              <option value="todo">未着手</option>
+              <option value="in_progress">進行中</option>
+              <option value="done">完了</option>
+            </select>
+          </div>
+          
+          <div className="flex items-center gap-2">
+            <button onClick={() => adjustWeek(-1)} className="p-2 border border-slate-200 bg-white rounded-md hover:bg-slate-50 text-slate-600 transition-colors shadow-sm"><ChevronLeft className="w-4 h-4" /></button>
+            <div className="flex gap-1 h-10 bg-white border border-slate-200 rounded-lg p-1 shadow-sm w-[350px]">
+              {currentWeekDays.map(wd => {
+                const isSelected = selectedDate === wd.dateStr;
+                return (
+                  <button
+                    key={wd.dateStr}
+                    onClick={() => setSelectedDate(wd.dateStr)}
+                    className={`flex-1 flex flex-col items-center justify-center rounded-md transition-colors ${isSelected ? 'bg-blue-600 text-white shadow-sm' : 'hover:bg-slate-50 text-slate-600'}`}
+                  >
+                    <span className={`text-[9px] leading-tight ${isSelected ? 'text-blue-100' : 'text-slate-400'}`}>{wd.shortName}</span>
+                    <span className="text-xs font-semibold">{wd.dayStr}</span>
+                  </button>
+                )
+              })}
+            </div>
+            <button onClick={() => adjustWeek(1)} className="p-2 border border-slate-200 bg-white rounded-md hover:bg-slate-50 text-slate-600 transition-colors shadow-sm"><ChevronRight className="w-4 h-4" /></button>
+            
+            <input
+              type="date"
+              value={selectedDate}
+              onChange={(e) => setSelectedDate(e.target.value)}
+              className="ml-2 border border-slate-200 rounded-md font-mono text-sm bg-white p-2 h-10 shadow-sm text-slate-800"
+            />
+          </div>
+        </div>
+      </div>
+
+      {viewMode === 'calendar' && (
+        <WeeklyCalendarView 
+          tasks={activeTasks}
+          logs={dailyLogs}
+          resources={resources}
+          currentWeekDays={currentWeekDays}
+          selectedResourceId={selectedResourceId}
+          addDailyLog={addDailyLog}
+          updateDailyLogById={updateDailyLogById}
+          removeDailyLogById={removeDailyLogById}
+        />
+      )}
+
+      {viewMode === 'list' && (
+        <div className="bg-white rounded-xl border border-slate-200 overflow-auto shadow-sm w-full flex-1 min-h-0">
+          <div className="min-w-[1000px]">
+            <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-medium text-sm sticky top-0 z-10">
+                <th className="p-4 pl-6 min-w-[250px]">タスク</th>
+                <th className="p-4 w-20 text-center border-r border-slate-100">予定</th>
+                {currentWeekDays.map(wd => (
+                  <th key={wd.dateStr} className={`p-2 w-16 text-center ${wd.shortName === '土' ? 'bg-blue-50/50 text-blue-700' : wd.shortName === '日' ? 'bg-red-50/50 text-red-700' : ''}`}>
+                    <div className="text-[10px] font-normal leading-tight opacity-70">{wd.shortName}</div>
+                    <div className="text-xs">{wd.dayStr}</div>
+                  </th>
+                ))}
+                <th className="p-4 w-24 text-center border-l border-slate-100">
+                  <div className="text-[10px] text-slate-400 mb-1 font-normal leading-tight">全累計</div>
+                  <div className="text-xs">実績(h)</div>
+                </th>
+                <th className="p-4 w-24 pb-4 text-center">
+                  <div className="text-[10px] text-slate-400 mb-1 font-normal leading-tight">現在</div>
+                  <div className="text-xs">残(h)</div>
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {activeTasks.map((task) => {
+                const remaining = getRemaining(task);
+
+                return (
+                  <tr
+                    key={task.id}
+                    className="hover:bg-slate-50/70 transition-colors group"
+                  >
+                    <td className="p-4 pl-6">
+                      <div className="font-medium text-sm text-slate-800 leading-tight">
+                        {task.name}
+                      </div>
+                      <div className="flex gap-2 mt-1.5 items-center flex-wrap">
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-medium leading-none ${
+                            task.status === "in_progress"
+                              ? "bg-blue-100 text-blue-700"
+                              : task.status === "done"
+                              ? "bg-emerald-100 text-emerald-700"
+                              : "bg-slate-100 text-slate-600"
+                          }`}
+                        >
+                          {task.status === "in_progress"
+                            ? "進行中"
+                            : task.status === "done"
+                            ? "完了"
+                            : "未着手"}
+                        </span>
+                        {task.resourceId && (
+                           <span className="text-[10px] bg-slate-100 px-1.5 py-0.5 rounded text-slate-500">{resources.find(r => r.id === task.resourceId)?.name || '未定'}</span>
+                        )}
+                      </div>
+                    </td>
+                    <td className="p-2 font-mono text-slate-400 text-center text-xs border-r border-slate-100">
+                      {task.duration}h
+                    </td>
+                    {currentWeekDays.map(wd => {
+                      const dayLogs = getLogsForDate(task.id, wd.dateStr);
+                      const totalHours = dayLogs.reduce((acc, l) => acc + l.hours, 0);
+                      const hoursStr = totalHours > 0 ? totalHours : "";
+                      return (
+                        <td key={wd.dateStr} className={`p-1.5 text-center ${selectedDate === wd.dateStr ? 'bg-blue-50/30' : ''}`}>
+                          <input
+                            type="number"
+                            min={0}
+                            step={0.25}
+                            value={hoursStr}
+                            placeholder="-"
+                            onChange={(e) => {
+                              const valStr = e.target.value;
+                              const valNum = Number(valStr) || 0;
+                              const startTime = dayLogs.length > 0 ? dayLogs[0].startTime : undefined;
+                              updateDailyLog(task.id, wd.dateStr, valStr === "" ? 0 : valNum, startTime);
+                            }}
+                            className="w-14 border border-transparent hover:border-slate-300 focus:border-blue-500 focus:ring-1 focus:ring-blue-200 rounded px-1 py-1 font-mono text-center text-xs transition-all outline-none bg-slate-50 group-hover:bg-white"
+                          />
+                        </td>
+                      )
+                    })}
+                    <td className="p-2 font-mono font-medium text-slate-600 text-center text-xs border-l border-slate-100">
+                      {task.actualDuration || 0}
+                    </td>
+                    <td className="p-2 text-center border-l bg-slate-50/30 border-slate-100">
+                      <input
+                        type="number"
+                        min={0}
+                        step={0.25}
+                        value={remaining}
+                        placeholder="0"
+                        onChange={(e) => {
+                          const valStr = e.target.value;
+                          const valNum = Number(valStr) || 0;
+                          updateTask(task.id, { remainingDuration: valStr === "" ? 0 : valNum });
+                        }}
+                        className="w-16 border border-transparent hover:border-blue-300 focus:border-blue-500 focus:ring-1 focus:ring-blue-200 bg-blue-50/50 text-blue-700 rounded px-1 py-1 font-mono font-medium text-center text-xs transition-all outline-none group-hover:bg-blue-50"
+                      />
+                    </td>
+                  </tr>
+                );
+              })}
+              {activeTasks.length === 0 && (
+                <tr>
+                  <td colSpan={10} className="p-8 text-center text-slate-400">
+                    該当するタスクがありません
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+          </div>
+        </div>
+      )}
+
+      {viewMode === 'timeline' && (
+        <div className="flex flex-col gap-6 w-full min-w-[800px] pb-10">
+           {Object.keys(tasksByResource).length === 0 && (
+              <div className="bg-white rounded-xl border border-slate-200 p-8 text-center text-slate-400 shadow-sm">
+                該当するタスクがありません
+              </div>
+           )}
+           
+           {Object.keys(tasksByResource).map(resId => {
+              const resName = resId === 'unassigned' ? '担当者未設定' : resources.find(r => r.id === resId)?.name || '不明な担当者';
+              const rTasks = tasksByResource[resId];
+              const rTaskIds = rTasks.map(t => t.id);
+              const rLogs = dailyLogs.filter(l => l.date === selectedDate && rTaskIds.includes(l.taskId));
+              
+              return (
+                <div key={resId} className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+                  <div className="bg-slate-50/80 p-3 px-4 border-b border-slate-200 font-bold text-slate-700 flex items-center justify-between">
+                     <span>{resName}</span>
+                     <span className="text-xs font-normal text-slate-500 font-mono">タスク数: {rTasks.length}</span>
+                  </div>
+                  <div className="flex flex-col py-2">
+                     {rTasks.map(task => {
+                        const otherLogs = rLogs.filter(l => l.taskId !== task.id);
+                        return (
+                          <TimelineTaskRow 
+                            key={task.id} 
+                            task={task} 
+                            logs={getLogsForDate(task.id, selectedDate)} 
+                            otherLogs={otherLogs}
+                            selectedDate={selectedDate} 
+                            addDailyLog={addDailyLog}
+                            updateDailyLogById={updateDailyLogById}
+                            removeDailyLogById={removeDailyLogById}
+                            updateTask={updateTask}
+                          />
+                        );
+                     })}
+                  </div>
+                </div>
+              );
+           })}
+           
+           <div className="text-xs text-slate-400 mt-4 text-center">
+             空のタイムラインをクリックして実績を追加 / バーの端をドラッグして時間を調整
+           </div>
+        </div>
+      )}
+    </div>
+  );
+}
