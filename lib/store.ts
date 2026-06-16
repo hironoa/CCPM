@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { v4 as uuidv4 } from "uuid";
 import * as JapaneseHolidays from "japanese-holidays";
+import { storageManager } from "./storage";
 
 export type TaskStatus = "todo" | "in_progress" | "done";
 export type TaskType = "regular" | "project_buffer" | "feeding_buffer";
@@ -120,6 +121,8 @@ export interface State {
   recordFeverSnapshot: (skipSave?: boolean, targetDateStr?: string) => void;
   setActiveView: (view: State["activeView"]) => void;
   recalculateSchedule: (projectStartDate: Date) => void;
+  storageProviderId: string;
+  switchStorageProvider: (id: string, isNew?: boolean) => Promise<void>;
 }
 
 export const isWorkingDay = (d: Date): boolean => {
@@ -252,6 +255,22 @@ export const useStore = create<State>((set, get) => ({
     endDate: null,
     feedingBufferRatio: 50,
     feedingBufferMode: "task",
+  },
+  storageProviderId: "local",
+
+  switchStorageProvider: async (id: string, isNew?: boolean) => {
+    try {
+      if (id === "file" && isNew) {
+         await storageManager.setFileAdapterNew();
+      } else {
+         await storageManager.setAdapter(id);
+      }
+      set({ storageProviderId: storageManager.getActiveAdapterId() });
+      await get().fetchData(); // リロード
+    } catch (e) {
+      console.error("ストレージ変更に失敗しました", e);
+      alert("ストレージの変更に失敗しました。");
+    }
   },
 
   setBufferConfig: (config) => {
@@ -468,11 +487,7 @@ export const useStore = create<State>((set, get) => ({
   fetchData: async () => {
     set({ isLoading: true });
     try {
-      let data: any = null;
-      const stored = typeof window !== 'undefined' ? localStorage.getItem("applet-ccpm-data") : null;
-      if (stored) {
-        data = JSON.parse(stored);
-      }
+      let data: any = await storageManager.load();
       
       if (!data || !data.tasks || data.tasks.length === 0) {
         // Provide sample data for better experience
@@ -559,10 +574,8 @@ export const useStore = create<State>((set, get) => ({
       get().recordFeverSnapshot(true); // 自動記録
       const { tasks, resources, dailyLogs, taskStatusLogs, feverHistory, feverZones, bufferConfig, projectStartDate } = get();
       try {
-        if (typeof window !== 'undefined') {
-          const payload = JSON.stringify({ tasks, resources, dailyLogs, taskStatusLogs, feverHistory, feverZones, bufferConfig, projectStartDate: projectStartDate.toISOString() });
-          localStorage.setItem("applet-ccpm-data", payload);
-        }
+        const payload = { tasks, resources, dailyLogs, taskStatusLogs, feverHistory, feverZones, bufferConfig, projectStartDate: projectStartDate.toISOString() };
+        await storageManager.save(payload);
       } catch (e) {
         console.error("Failed to save", e);
       }

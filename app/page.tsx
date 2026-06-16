@@ -1,7 +1,7 @@
 'use client';
 import { useState, useEffect } from 'react';
 import { useStore } from '@/lib/store';
-import { LayoutDashboard, GanttChartSquare, Network, KanbanSquare, TrendingUp, Users, ListTree, LineChart, MessageCircle, Clock, Upload, Wand2, History, CheckCircle2, ChevronLeft, ChevronRight } from 'lucide-react';
+import { LayoutDashboard, GanttChartSquare, Network, KanbanSquare, TrendingUp, Users, ListTree, LineChart, MessageCircle, Clock, Upload, Wand2, History, CheckCircle2, ChevronLeft, ChevronRight, Database, FolderSync } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import KanbanView from '@/components/KanbanView';
 import FeverView from '@/components/FeverView';
@@ -20,7 +20,7 @@ const PertView = dynamic(() => import('@/components/PertView'), { ssr: false });
 const EvmView = dynamic(() => import('@/components/EvmView'), { ssr: false });
 
 export default function Home() {
-  const { isLoading, fetchData, activeView, setActiveView } = useStore();
+  const { isLoading, fetchData, activeView, setActiveView, storageProviderId, switchStorageProvider } = useStore();
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [isScheduleModalOpen, setIsScheduleModalOpen] = useState(false);
@@ -124,6 +124,28 @@ export default function Home() {
                  }}
                  className="w-16 h-8 text-sm font-medium border border-slate-200 rounded-md px-2 text-right focus:outline-none focus:ring-2 focus:ring-blue-500/50"
                />
+             </div>
+             <div className="flex items-center gap-2 mr-2 border-r border-slate-200 pr-4 hidden sm:flex">
+               <Database className="w-4 h-4 text-slate-400" />
+               <select
+                 value={storageProviderId || 'local'}
+                 onChange={(e) => {
+                   const val = e.target.value;
+                   if (val === 'file') {
+                      if (confirm('既存のファイルを開きますか？\n[OK] 既存ファイルを開く\n[キャンセル] 新規ファイルを作成する')) {
+                         switchStorageProvider('file', false);
+                      } else {
+                         switchStorageProvider('file', true);
+                      }
+                   } else {
+                      switchStorageProvider(val);
+                   }
+                 }}
+                 className="bg-transparent text-sm font-medium text-slate-700 outline-none cursor-pointer"
+               >
+                 <option value="local">ブラウザ内部保存</option>
+                 <option value="file">ローカル/共有フォルダ連携</option>
+               </select>
              </div>
              <button
                 onClick={() => setIsScheduleModalOpen(true)}
