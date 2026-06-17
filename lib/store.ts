@@ -40,6 +40,7 @@ export interface Resource {
   id: string;
   name: string;
   capacity: number; // e.g., max tasks per day
+  productivity?: number; // >1 means higher productivity, completing 1h standard work in <1h
   role?: string;
 }
 
@@ -65,7 +66,14 @@ export interface State {
   resources: Resource[];
   dailyLogs: DailyLog[];
   taskStatusLogs: TaskStatusLog[];
-  feverHistory: { date: string; ccProgress: number; bufferConsumption: number; pv?: number; ev?: number; ac?: number }[];
+  feverHistory: {
+    date: string;
+    ccProgress: number;
+    bufferConsumption: number;
+    pv?: number;
+    ev?: number;
+    ac?: number;
+  }[];
   feverZones: {
     startRed: number;
     startYellow: number;
@@ -108,16 +116,48 @@ export interface State {
   autoPlaceFeedingBuffers: () => void;
   getProjectBufferHours: () => number;
   addTask: (task: Partial<Task>) => void;
-  updateTask: (id: string, updates: Partial<Task>) => void;
-  reorderTask: (sourceId: string, targetId: string, position: 'before' | 'after' | 'inside') => void;
+  addTasks: (tasks: Partial<Task>[]) => void;
+  updateTask: (
+    id: string,
+    updates: Partial<Task> & { asOfDate?: string },
+  ) => void;
+  reorderTask: (
+    sourceId: string,
+    targetId: string,
+    position: "before" | "after" | "inside",
+  ) => void;
+  reorderTasksMulti: (
+    sourceIds: string[],
+    targetId: string,
+    position: "before" | "after" | "inside",
+  ) => void;
   deleteTask: (id: string) => void;
   autoSchedule: (options?: { reduceEstimateRatio?: number }) => void;
   addResource: (resource: Partial<Resource>) => void;
-  updateDailyLog: (taskId: string, date: string, hours: number, startTime?: number, resourceId?: string) => void;
-  addDailyLog: (taskId: string, date: string, hours: number, startTime: number, resourceId?: string) => void;
+  updateResource: (id: string, updates: Partial<Resource>) => void;
+  deleteResource: (id: string) => void;
+  updateDailyLog: (
+    taskId: string,
+    date: string,
+    hours: number,
+    startTime?: number,
+    resourceId?: string,
+  ) => void;
+  addDailyLog: (
+    taskId: string,
+    date: string,
+    hours: number,
+    startTime: number,
+    resourceId?: string,
+  ) => void;
   updateDailyLogById: (logId: string, hours: number, startTime: number) => void;
   removeDailyLogById: (logId: string) => void;
-  updateTaskStatusLog: (taskId: string, date: string, progress: number, remainingDuration: number) => void;
+  updateTaskStatusLog: (
+    taskId: string,
+    date: string,
+    progress: number,
+    remainingDuration: number,
+  ) => void;
   recordFeverSnapshot: (skipSave?: boolean, targetDateStr?: string) => void;
   setActiveView: (view: State["activeView"]) => void;
   recalculateSchedule: (projectStartDate: Date) => void;
@@ -148,14 +188,23 @@ export const snapToWorkingDayBackward = (timeMs: number): number => {
   return d.getTime();
 };
 
-export const addWorkingHoursMs = (startMs: number, hours: number): number => {
+export const addWorkingHoursMs = (
+  startMs: number,
+  hours: number,
+  customWorkingHoursPerDay?: number,
+): number => {
   if (hours <= 0) return snapToWorkingDay(startMs);
   let current = new Date(startMs);
-  const workingHoursPerDay = useStore.getState().workingHoursPerDay || 6;
+  const workingHoursPerDay =
+    customWorkingHoursPerDay || useStore.getState().workingHoursPerDay || 6;
   let targetAddedMs = (hours / workingHoursPerDay) * 24 * 60 * 60 * 1000;
 
   while (targetAddedMs > 0) {
-    let startOfDay = new Date(current.getFullYear(), current.getMonth(), current.getDate());
+    let startOfDay = new Date(
+      current.getFullYear(),
+      current.getMonth(),
+      current.getDate(),
+    );
     let endOfDay = new Date(startOfDay.getTime() + 24 * 60 * 60 * 1000);
     let available = endOfDay.getTime() - current.getTime();
 
@@ -174,19 +223,32 @@ export const addWorkingHoursMs = (startMs: number, hours: number): number => {
   return current.getTime();
 };
 
-export const subWorkingHoursMs = (endMs: number, hours: number): number => {
+export const subWorkingHoursMs = (
+  endMs: number,
+  hours: number,
+  customWorkingHoursPerDay?: number,
+): number => {
   if (hours <= 0) return snapToWorkingDayBackward(endMs);
   let current = new Date(endMs);
-  const workingHoursPerDay = useStore.getState().workingHoursPerDay || 6;
+  const workingHoursPerDay =
+    customWorkingHoursPerDay || useStore.getState().workingHoursPerDay || 6;
   let targetSubMs = (hours / workingHoursPerDay) * 24 * 60 * 60 * 1000;
 
   while (targetSubMs > 0) {
-    let startOfDay = new Date(current.getFullYear(), current.getMonth(), current.getDate());
+    let startOfDay = new Date(
+      current.getFullYear(),
+      current.getMonth(),
+      current.getDate(),
+    );
     let available = current.getTime() - startOfDay.getTime();
 
     if (available === 0) {
       current.setDate(current.getDate() - 1);
-      startOfDay = new Date(current.getFullYear(), current.getMonth(), current.getDate());
+      startOfDay = new Date(
+        current.getFullYear(),
+        current.getMonth(),
+        current.getDate(),
+      );
       current = new Date(startOfDay.getTime() + 24 * 60 * 60 * 1000);
       available = 24 * 60 * 60 * 1000;
     }
@@ -208,26 +270,91 @@ export const subWorkingHoursMs = (endMs: number, hours: number): number => {
 
 export const getWorkingHoursDiff = (startMs: number, endMs: number): number => {
   if (startMs > endMs) return -getWorkingHoursDiff(endMs, startMs);
-  
+
   let current = new Date(startMs);
   let totalWorkingMs = 0;
   const workingHoursPerDay = useStore.getState().workingHoursPerDay || 6;
 
   while (current.getTime() < endMs) {
-    let startOfDay = new Date(current.getFullYear(), current.getMonth(), current.getDate());
+    let startOfDay = new Date(
+      current.getFullYear(),
+      current.getMonth(),
+      current.getDate(),
+    );
     let endOfDay = new Date(startOfDay.getTime() + 24 * 60 * 60 * 1000);
-    
+
     let chunkEnd = Math.min(endMs, endOfDay.getTime());
     let chunkDuration = chunkEnd - current.getTime();
-    
+
     if (isWorkingDay(startOfDay)) {
       totalWorkingMs += chunkDuration;
     }
-    
+
     current.setTime(chunkEnd);
   }
-  
+
   return (totalWorkingMs / (24 * 60 * 60 * 1000)) * workingHoursPerDay;
+};
+
+const computeTaskStatus = (
+  taskId: string,
+  currentTask: Task,
+  dailyLogs: DailyLog[],
+  taskStatusLogs: TaskStatusLog[],
+): Task => {
+  const tDailyLogs = dailyLogs.filter((l) => l.taskId === taskId);
+  const actualDuration = tDailyLogs.reduce((acc, l) => acc + l.hours, 0);
+
+  const tStatusLogs = taskStatusLogs
+    .filter((l) => l.taskId === taskId)
+    .sort((a, b) => b.date.localeCompare(a.date));
+  let remainingDuration = 0;
+
+  if (tStatusLogs.length > 0) {
+    const latestStatusLog = tStatusLogs[0];
+    const postLogHours = tDailyLogs
+      .filter((l) => l.date > latestStatusLog.date)
+      .reduce((acc, l) => acc + l.hours, 0);
+    remainingDuration = Math.max(
+      0,
+      latestStatusLog.remainingDuration - postLogHours,
+    );
+  } else {
+    remainingDuration = Math.max(
+      0,
+      (currentTask.duration || 0) - actualDuration,
+    );
+  }
+
+  const expected = actualDuration + remainingDuration;
+  let progress =
+    expected > 0 ? Math.round((actualDuration / expected) * 100) : 0;
+
+  if (progress >= 100) {
+    progress = 100;
+    remainingDuration = 0;
+  }
+
+  let status = currentTask.status;
+  if (progress >= 100) status = "done";
+  else if (progress > 0 && status === "todo") status = "in_progress";
+  else if (progress < 100 && status === "done") status = "in_progress";
+
+  if (
+    currentTask.status === "done" &&
+    currentTask.progress === 100 &&
+    progress === 100
+  ) {
+    status = "done";
+  }
+
+  return {
+    ...currentTask,
+    actualDuration,
+    remainingDuration,
+    progress,
+    status,
+  };
 };
 
 let saveTimeout: NodeJS.Timeout | null = null;
@@ -261,9 +388,9 @@ export const useStore = create<State>((set, get) => ({
   switchStorageProvider: async (id: string, isNew?: boolean) => {
     try {
       if (id === "file" && isNew) {
-         await storageManager.setFileAdapterNew();
+        await storageManager.setFileAdapterNew();
       } else {
-         await storageManager.setAdapter(id);
+        await storageManager.setAdapter(id);
       }
       set({ storageProviderId: storageManager.getActiveAdapterId() });
       await get().fetchData(); // リロード
@@ -304,14 +431,13 @@ export const useStore = create<State>((set, get) => ({
       (t) => !state.tasks.some((p) => p.parentId === t.id),
     );
     const criticalTasks = leafTasks.filter(
-      (t) =>
-        t.isCritical && t.type === "regular",
+      (t) => t.isCritical && t.type === "regular",
     );
 
     if (config.type === "ratio") {
       const totalPooledDuration = criticalTasks.reduce(
         (acc, t) => acc + ((t.originalEstimate || t.duration) - t.duration),
-        0
+        0,
       );
       if (totalPooledDuration > 0) {
         // CCPM: 削られた安全余裕（プール）の合計の ratio % をプロジェクトバッファとする
@@ -320,7 +446,7 @@ export const useStore = create<State>((set, get) => ({
         // フォールバック: 削られていない場合は、現在のクリティカルパスの比率とする
         const totalCriticalDuration = criticalTasks.reduce(
           (acc, t) => acc + t.duration,
-          0
+          0,
         );
         return totalCriticalDuration * (config.ratio / 100);
       }
@@ -363,100 +489,493 @@ export const useStore = create<State>((set, get) => ({
   },
 
   loadSampleData: () => {
-    const res1 = { id: uuidv4(), name: "プロジェクトマネージャー (PM)", capacity: 1 };
-    const res2 = { id: uuidv4(), name: "システム/要件エンジニア", capacity: 2 };
-    const res3 = { id: uuidv4(), name: "ソフトウェアアーキテクト", capacity: 1 };
-    const res4 = { id: uuidv4(), name: "組み込みソフトエンジニア", capacity: 3 };
-    const res5 = { id: uuidv4(), name: "テスト/QAエンジニア", capacity: 2 };
+    const res1 = {
+      id: uuidv4(),
+      name: "プロジェクトマネージャー (PM)",
+      capacity: 8,
+      productivity: 1.0,
+    };
+    const res2 = {
+      id: uuidv4(),
+      name: "システム/要件エンジニア",
+      capacity: 8,
+      productivity: 1.0,
+    };
+    const res3 = {
+      id: uuidv4(),
+      name: "ソフトウェアアーキテクト",
+      capacity: 6,
+      productivity: 1.2,
+    };
+    const res4 = {
+      id: uuidv4(),
+      name: "組み込みソフトエンジニア",
+      capacity: 8,
+      productivity: 0.8,
+    };
+    const res5 = {
+      id: uuidv4(),
+      name: "テスト/QAエンジニア",
+      capacity: 8,
+      productivity: 1.0,
+    };
 
     const g1 = {
-      id: uuidv4(), name: "システム/ソフトウェア要件定義 (SWE.1)", duration: 0, status: "todo" as TaskStatus,
-      type: "regular" as TaskType, predecessors: [], progress: 0, isExpanded: true,
+      id: uuidv4(),
+      name: "システム/ソフトウェア要件定義 (SWE.1)",
+      duration: 0,
+      status: "todo" as TaskStatus,
+      type: "regular" as TaskType,
+      predecessors: [],
+      progress: 0,
+      isExpanded: true,
     };
     const g2 = {
-      id: uuidv4(), name: "アーキテクチャ/詳細設計 (SWE.2-3)", duration: 0, status: "todo" as TaskStatus,
-      type: "regular" as TaskType, predecessors: [], progress: 0, isExpanded: true,
+      id: uuidv4(),
+      name: "アーキテクチャ/詳細設計 (SWE.2-3)",
+      duration: 0,
+      status: "todo" as TaskStatus,
+      type: "regular" as TaskType,
+      predecessors: [],
+      progress: 0,
+      isExpanded: true,
     };
     const g3 = {
-      id: uuidv4(), name: "実装・単体テスト (SWE.4)", duration: 0, status: "todo" as TaskStatus,
-      type: "regular" as TaskType, predecessors: [], progress: 0, isExpanded: true,
+      id: uuidv4(),
+      name: "実装・単体テスト (SWE.4)",
+      duration: 0,
+      status: "todo" as TaskStatus,
+      type: "regular" as TaskType,
+      predecessors: [],
+      progress: 0,
+      isExpanded: true,
     };
     const g4 = {
-      id: uuidv4(), name: "ソフトウェア結合テスト (SWE.5)", duration: 0, status: "todo" as TaskStatus,
-      type: "regular" as TaskType, predecessors: [], progress: 0, isExpanded: true,
+      id: uuidv4(),
+      name: "ソフトウェア結合テスト (SWE.5)",
+      duration: 0,
+      status: "todo" as TaskStatus,
+      type: "regular" as TaskType,
+      predecessors: [],
+      progress: 0,
+      isExpanded: true,
     };
     const g5 = {
-      id: uuidv4(), name: "ソフトウェア適格性確認テスト (SWE.6)", duration: 0, status: "todo" as TaskStatus,
-      type: "regular" as TaskType, predecessors: [], progress: 0, isExpanded: true,
+      id: uuidv4(),
+      name: "ソフトウェア適格性確認テスト (SWE.6)",
+      duration: 0,
+      status: "todo" as TaskStatus,
+      type: "regular" as TaskType,
+      predecessors: [],
+      progress: 0,
+      isExpanded: true,
     };
     const g6 = {
-      id: uuidv4(), name: "システム統合テスト (SYS.4-5)", duration: 0, status: "todo" as TaskStatus,
-      type: "regular" as TaskType, predecessors: [], progress: 0, isExpanded: true,
+      id: uuidv4(),
+      name: "システム統合テスト (SYS.4-5)",
+      duration: 0,
+      status: "todo" as TaskStatus,
+      type: "regular" as TaskType,
+      predecessors: [],
+      progress: 0,
+      isExpanded: true,
     };
 
     // 要件定義
-    const t1_1 = { id: uuidv4(), name: "システム要件分析・ユースケース定義", duration: 16, actualDuration: 0, status: "todo" as TaskStatus, type: "regular" as TaskType, predecessors: [], progress: 0, resourceId: res2.id, parentId: g1.id };
-    const t1_2 = { id: uuidv4(), name: "ソフトウェア要件抽出", duration: 16, actualDuration: 0, status: "todo" as TaskStatus, type: "regular" as TaskType, predecessors: [t1_1.id], progress: 0, resourceId: res2.id, parentId: g1.id };
-    const t1_3 = { id: uuidv4(), name: "ソフトウェア要件レビュー", duration: 8, actualDuration: 0, status: "todo" as TaskStatus, type: "regular" as TaskType, predecessors: [t1_2.id], progress: 0, resourceId: res3.id, parentId: g1.id };
-    const t2_1 = { id: uuidv4(), name: "システム適格性テスト計画策定", duration: 16, actualDuration: 0, status: "todo" as TaskStatus, type: "regular" as TaskType, predecessors: [t1_1.id], progress: 0, resourceId: res5.id, parentId: g1.id };
-    const t2_2 = { id: uuidv4(), name: "SW適格性テスト仕様書作成", duration: 24, actualDuration: 0, status: "todo" as TaskStatus, type: "regular" as TaskType, predecessors: [t1_3.id, t2_1.id], progress: 0, resourceId: res5.id, parentId: g1.id };
+    const t1_1 = {
+      id: uuidv4(),
+      name: "システム要件分析・ユースケース定義",
+      duration: 16,
+      actualDuration: 0,
+      status: "todo" as TaskStatus,
+      type: "regular" as TaskType,
+      predecessors: [],
+      progress: 0,
+      resourceId: res2.id,
+      parentId: g1.id,
+    };
+    const t1_2 = {
+      id: uuidv4(),
+      name: "ソフトウェア要件抽出",
+      duration: 16,
+      actualDuration: 0,
+      status: "todo" as TaskStatus,
+      type: "regular" as TaskType,
+      predecessors: [t1_1.id],
+      progress: 0,
+      resourceId: res2.id,
+      parentId: g1.id,
+    };
+    const t1_3 = {
+      id: uuidv4(),
+      name: "ソフトウェア要件レビュー",
+      duration: 8,
+      actualDuration: 0,
+      status: "todo" as TaskStatus,
+      type: "regular" as TaskType,
+      predecessors: [t1_2.id],
+      progress: 0,
+      resourceId: res3.id,
+      parentId: g1.id,
+    };
+    const t2_1 = {
+      id: uuidv4(),
+      name: "システム適格性テスト計画策定",
+      duration: 16,
+      actualDuration: 0,
+      status: "todo" as TaskStatus,
+      type: "regular" as TaskType,
+      predecessors: [t1_1.id],
+      progress: 0,
+      resourceId: res5.id,
+      parentId: g1.id,
+    };
+    const t2_2 = {
+      id: uuidv4(),
+      name: "SW適格性テスト仕様書作成",
+      duration: 24,
+      actualDuration: 0,
+      status: "todo" as TaskStatus,
+      type: "regular" as TaskType,
+      predecessors: [t1_3.id, t2_1.id],
+      progress: 0,
+      resourceId: res5.id,
+      parentId: g1.id,
+    };
 
     // 設計
-    const t3_1 = { id: uuidv4(), name: "SW構成要素・I/F設計", duration: 24, actualDuration: 0, status: "todo" as TaskStatus, type: "regular" as TaskType, predecessors: [t1_3.id], progress: 0, resourceId: res3.id, parentId: g2.id };
-    const t3_2 = { id: uuidv4(), name: "AUTOSAR BSWスタック設計", duration: 16, actualDuration: 0, status: "todo" as TaskStatus, type: "regular" as TaskType, predecessors: [t3_1.id], progress: 0, resourceId: res4.id, parentId: g2.id };
-    const t3_3 = { id: uuidv4(), name: "アーキテクチャレビュー", duration: 8, actualDuration: 0, status: "todo" as TaskStatus, type: "regular" as TaskType, predecessors: [t3_2.id], progress: 0, resourceId: res3.id, parentId: g2.id };
-    const t4_1 = { id: uuidv4(), name: "SW結合テスト仕様書(BSW-ASW)", duration: 16, actualDuration: 0, status: "todo" as TaskStatus, type: "regular" as TaskType, predecessors: [t3_3.id], progress: 0, resourceId: res5.id, parentId: g2.id };
-    const t4_2 = { id: uuidv4(), name: "SW結合テスト仕様書(ASW間)", duration: 16, actualDuration: 0, status: "todo" as TaskStatus, type: "regular" as TaskType, predecessors: [t3_3.id], progress: 0, resourceId: res5.id, parentId: g2.id };
-    const t5_1 = { id: uuidv4(), name: "制御アルゴリズム(MBD)詳細設計", duration: 24, actualDuration: 0, status: "todo" as TaskStatus, type: "regular" as TaskType, predecessors: [t3_3.id], progress: 0, resourceId: res4.id, parentId: g2.id };
-    const t5_2 = { id: uuidv4(), name: "非MBDモジュール詳細設計", duration: 16, actualDuration: 0, status: "todo" as TaskStatus, type: "regular" as TaskType, predecessors: [t3_3.id], progress: 0, resourceId: res4.id, parentId: g2.id };
+    const t3_1 = {
+      id: uuidv4(),
+      name: "SW構成要素・I/F設計",
+      duration: 24,
+      actualDuration: 0,
+      status: "todo" as TaskStatus,
+      type: "regular" as TaskType,
+      predecessors: [t1_3.id],
+      progress: 0,
+      resourceId: res3.id,
+      parentId: g2.id,
+    };
+    const t3_2 = {
+      id: uuidv4(),
+      name: "AUTOSAR BSWスタック設計",
+      duration: 16,
+      actualDuration: 0,
+      status: "todo" as TaskStatus,
+      type: "regular" as TaskType,
+      predecessors: [t3_1.id],
+      progress: 0,
+      resourceId: res4.id,
+      parentId: g2.id,
+    };
+    const t3_3 = {
+      id: uuidv4(),
+      name: "アーキテクチャレビュー",
+      duration: 8,
+      actualDuration: 0,
+      status: "todo" as TaskStatus,
+      type: "regular" as TaskType,
+      predecessors: [t3_2.id],
+      progress: 0,
+      resourceId: res3.id,
+      parentId: g2.id,
+    };
+    const t4_1 = {
+      id: uuidv4(),
+      name: "SW結合テスト仕様書(BSW-ASW)",
+      duration: 16,
+      actualDuration: 0,
+      status: "todo" as TaskStatus,
+      type: "regular" as TaskType,
+      predecessors: [t3_3.id],
+      progress: 0,
+      resourceId: res5.id,
+      parentId: g2.id,
+    };
+    const t4_2 = {
+      id: uuidv4(),
+      name: "SW結合テスト仕様書(ASW間)",
+      duration: 16,
+      actualDuration: 0,
+      status: "todo" as TaskStatus,
+      type: "regular" as TaskType,
+      predecessors: [t3_3.id],
+      progress: 0,
+      resourceId: res5.id,
+      parentId: g2.id,
+    };
+    const t5_1 = {
+      id: uuidv4(),
+      name: "制御アルゴリズム(MBD)詳細設計",
+      duration: 24,
+      actualDuration: 0,
+      status: "todo" as TaskStatus,
+      type: "regular" as TaskType,
+      predecessors: [t3_3.id],
+      progress: 0,
+      resourceId: res4.id,
+      parentId: g2.id,
+    };
+    const t5_2 = {
+      id: uuidv4(),
+      name: "非MBDモジュール詳細設計",
+      duration: 16,
+      actualDuration: 0,
+      status: "todo" as TaskStatus,
+      type: "regular" as TaskType,
+      predecessors: [t3_3.id],
+      progress: 0,
+      resourceId: res4.id,
+      parentId: g2.id,
+    };
 
     // 実装・単体テスト
-    const t7_1 = { id: uuidv4(), name: "OS/MCALコンフィグレーション", duration: 16, actualDuration: 0, status: "todo" as TaskStatus, type: "regular" as TaskType, predecessors: [t3_3.id], progress: 0, resourceId: res4.id, parentId: g3.id };
-    const t7_2 = { id: uuidv4(), name: "RTE/COM等BSW設定", duration: 24, actualDuration: 0, status: "todo" as TaskStatus, type: "regular" as TaskType, predecessors: [t7_1.id], progress: 0, resourceId: res4.id, parentId: g3.id };
-    const t8_1 = { id: uuidv4(), name: "ASW MBDモデルコード生成", duration: 8, actualDuration: 0, status: "todo" as TaskStatus, type: "regular" as TaskType, predecessors: [t5_1.id], progress: 0, resourceId: res4.id, parentId: g3.id };
-    const t8_2 = { id: uuidv4(), name: "CDD実装", duration: 24, actualDuration: 0, status: "todo" as TaskStatus, type: "regular" as TaskType, predecessors: [t5_2.id], progress: 0, resourceId: res4.id, parentId: g3.id };
-    const t8_3 = { id: uuidv4(), name: "ASW手書きロジック実装", duration: 16, actualDuration: 0, status: "todo" as TaskStatus, type: "regular" as TaskType, predecessors: [t5_2.id], progress: 0, resourceId: res4.id, parentId: g3.id };
-    const t9_1 = { id: uuidv4(), name: "ASW(MILS) 単体テスト実施", duration: 24, actualDuration: 0, status: "todo" as TaskStatus, type: "regular" as TaskType, predecessors: [t8_1.id, t8_3.id], progress: 0, resourceId: res5.id, parentId: g3.id };
-    const t9_2 = { id: uuidv4(), name: "CDD/BSW(SILS) 単体テスト実施", duration: 24, actualDuration: 0, status: "todo" as TaskStatus, type: "regular" as TaskType, predecessors: [t7_2.id, t8_2.id], progress: 0, resourceId: res5.id, parentId: g3.id };
+    const t7_1 = {
+      id: uuidv4(),
+      name: "OS/MCALコンフィグレーション",
+      duration: 16,
+      actualDuration: 0,
+      status: "todo" as TaskStatus,
+      type: "regular" as TaskType,
+      predecessors: [t3_3.id],
+      progress: 0,
+      resourceId: res4.id,
+      parentId: g3.id,
+    };
+    const t7_2 = {
+      id: uuidv4(),
+      name: "RTE/COM等BSW設定",
+      duration: 24,
+      actualDuration: 0,
+      status: "todo" as TaskStatus,
+      type: "regular" as TaskType,
+      predecessors: [t7_1.id],
+      progress: 0,
+      resourceId: res4.id,
+      parentId: g3.id,
+    };
+    const t8_1 = {
+      id: uuidv4(),
+      name: "ASW MBDモデルコード生成",
+      duration: 8,
+      actualDuration: 0,
+      status: "todo" as TaskStatus,
+      type: "regular" as TaskType,
+      predecessors: [t5_1.id],
+      progress: 0,
+      resourceId: res4.id,
+      parentId: g3.id,
+    };
+    const t8_2 = {
+      id: uuidv4(),
+      name: "CDD実装",
+      duration: 24,
+      actualDuration: 0,
+      status: "todo" as TaskStatus,
+      type: "regular" as TaskType,
+      predecessors: [t5_2.id],
+      progress: 0,
+      resourceId: res4.id,
+      parentId: g3.id,
+    };
+    const t8_3 = {
+      id: uuidv4(),
+      name: "ASW手書きロジック実装",
+      duration: 16,
+      actualDuration: 0,
+      status: "todo" as TaskStatus,
+      type: "regular" as TaskType,
+      predecessors: [t5_2.id],
+      progress: 0,
+      resourceId: res4.id,
+      parentId: g3.id,
+    };
+    const t9_1 = {
+      id: uuidv4(),
+      name: "ASW(MILS) 単体テスト実施",
+      duration: 24,
+      actualDuration: 0,
+      status: "todo" as TaskStatus,
+      type: "regular" as TaskType,
+      predecessors: [t8_1.id, t8_3.id],
+      progress: 0,
+      resourceId: res5.id,
+      parentId: g3.id,
+    };
+    const t9_2 = {
+      id: uuidv4(),
+      name: "CDD/BSW(SILS) 単体テスト実施",
+      duration: 24,
+      actualDuration: 0,
+      status: "todo" as TaskStatus,
+      type: "regular" as TaskType,
+      predecessors: [t7_2.id, t8_2.id],
+      progress: 0,
+      resourceId: res5.id,
+      parentId: g3.id,
+    };
 
     // 結合テスト
-    const t10_1 = { id: uuidv4(), name: "RTEベース ASW間結合テスト", duration: 24, actualDuration: 0, status: "todo" as TaskStatus, type: "regular" as TaskType, predecessors: [t4_1.id, t4_2.id, t9_1.id], progress: 0, resourceId: res5.id, parentId: g4.id };
-    const t10_2 = { id: uuidv4(), name: "BSW-ASWスタック結合テスト", duration: 32, actualDuration: 0, status: "todo" as TaskStatus, type: "regular" as TaskType, predecessors: [t4_1.id, t4_2.id, t9_2.id, t10_1.id], progress: 0, resourceId: res4.id, parentId: g4.id };
+    const t10_1 = {
+      id: uuidv4(),
+      name: "RTEベース ASW間結合テスト",
+      duration: 24,
+      actualDuration: 0,
+      status: "todo" as TaskStatus,
+      type: "regular" as TaskType,
+      predecessors: [t4_1.id, t4_2.id, t9_1.id],
+      progress: 0,
+      resourceId: res5.id,
+      parentId: g4.id,
+    };
+    const t10_2 = {
+      id: uuidv4(),
+      name: "BSW-ASWスタック結合テスト",
+      duration: 32,
+      actualDuration: 0,
+      status: "todo" as TaskStatus,
+      type: "regular" as TaskType,
+      predecessors: [t4_1.id, t4_2.id, t9_2.id, t10_1.id],
+      progress: 0,
+      resourceId: res4.id,
+      parentId: g4.id,
+    };
 
     // 適格性確認
-    const t11_1 = { id: uuidv4(), name: "HILS環境構築(プラントモデル)", duration: 16, actualDuration: 0, status: "todo" as TaskStatus, type: "regular" as TaskType, predecessors: [t10_2.id], progress: 0, resourceId: res5.id, parentId: g5.id };
-    const t11_2 = { id: uuidv4(), name: "自動テストシナリオ作成・デバッグ", duration: 24, actualDuration: 0, status: "todo" as TaskStatus, type: "regular" as TaskType, predecessors: [t2_2.id, t11_1.id], progress: 0, resourceId: res5.id, parentId: g5.id };
-    const t11_3 = { id: uuidv4(), name: "HILS SW要件適格性テスト実行", duration: 32, actualDuration: 0, status: "todo" as TaskStatus, type: "regular" as TaskType, predecessors: [t11_2.id], progress: 0, resourceId: res5.id, parentId: g5.id };
+    const t11_1 = {
+      id: uuidv4(),
+      name: "HILS環境構築(プラントモデル)",
+      duration: 16,
+      actualDuration: 0,
+      status: "todo" as TaskStatus,
+      type: "regular" as TaskType,
+      predecessors: [t10_2.id],
+      progress: 0,
+      resourceId: res5.id,
+      parentId: g5.id,
+    };
+    const t11_2 = {
+      id: uuidv4(),
+      name: "自動テストシナリオ作成・デバッグ",
+      duration: 24,
+      actualDuration: 0,
+      status: "todo" as TaskStatus,
+      type: "regular" as TaskType,
+      predecessors: [t2_2.id, t11_1.id],
+      progress: 0,
+      resourceId: res5.id,
+      parentId: g5.id,
+    };
+    const t11_3 = {
+      id: uuidv4(),
+      name: "HILS SW要件適格性テスト実行",
+      duration: 32,
+      actualDuration: 0,
+      status: "todo" as TaskStatus,
+      type: "regular" as TaskType,
+      predecessors: [t11_2.id],
+      progress: 0,
+      resourceId: res5.id,
+      parentId: g5.id,
+    };
 
     // システム統合
-    const t12_1 = { id: uuidv4(), name: "実機ECUフラッシュ・環境立ち上げ", duration: 16, actualDuration: 0, status: "todo" as TaskStatus, type: "regular" as TaskType, predecessors: [t11_3.id], progress: 0, resourceId: res4.id, parentId: g6.id };
-    const t12_2 = { id: uuidv4(), name: "ネットワーク(CAN/LIN)通信テスト", duration: 16, actualDuration: 0, status: "todo" as TaskStatus, type: "regular" as TaskType, predecessors: [t12_1.id], progress: 0, resourceId: res2.id, parentId: g6.id };
-    const t12_3 = { id: uuidv4(), name: "車両機能統合テスト・適合(Calib)", duration: 32, actualDuration: 0, status: "todo" as TaskStatus, type: "regular" as TaskType, predecessors: [t12_2.id], progress: 0, resourceId: res2.id, parentId: g6.id };
+    const t12_1 = {
+      id: uuidv4(),
+      name: "実機ECUフラッシュ・環境立ち上げ",
+      duration: 16,
+      actualDuration: 0,
+      status: "todo" as TaskStatus,
+      type: "regular" as TaskType,
+      predecessors: [t11_3.id],
+      progress: 0,
+      resourceId: res4.id,
+      parentId: g6.id,
+    };
+    const t12_2 = {
+      id: uuidv4(),
+      name: "ネットワーク(CAN/LIN)通信テスト",
+      duration: 16,
+      actualDuration: 0,
+      status: "todo" as TaskStatus,
+      type: "regular" as TaskType,
+      predecessors: [t12_1.id],
+      progress: 0,
+      resourceId: res2.id,
+      parentId: g6.id,
+    };
+    const t12_3 = {
+      id: uuidv4(),
+      name: "車両機能統合テスト・適合(Calib)",
+      duration: 32,
+      actualDuration: 0,
+      status: "todo" as TaskStatus,
+      type: "regular" as TaskType,
+      predecessors: [t12_2.id],
+      progress: 0,
+      resourceId: res2.id,
+      parentId: g6.id,
+    };
 
-    const pb = { id: uuidv4(), name: "プロジェクトバッファ", duration: 64, status: "todo" as TaskStatus, type: "project_buffer" as TaskType, predecessors: [t12_3.id], progress: 0 };
+    const pb = {
+      id: uuidv4(),
+      name: "プロジェクトバッファ",
+      duration: 64,
+      status: "todo" as TaskStatus,
+      type: "project_buffer" as TaskType,
+      predecessors: [t12_3.id],
+      progress: 0,
+    };
 
     const tasksArray: Task[] = [
-      g1, t1_1, t1_2, t1_3, t2_1, t2_2,
-      g2, t3_1, t3_2, t3_3, t4_1, t4_2, t5_1, t5_2,
-      g3, t7_1, t7_2, t8_1, t8_2, t8_3, t9_1, t9_2,
-      g4, t10_1, t10_2,
-      g5, t11_1, t11_2, t11_3,
-      g6, t12_1, t12_2, t12_3,
-      pb
+      g1,
+      t1_1,
+      t1_2,
+      t1_3,
+      t2_1,
+      t2_2,
+      g2,
+      t3_1,
+      t3_2,
+      t3_3,
+      t4_1,
+      t4_2,
+      t5_1,
+      t5_2,
+      g3,
+      t7_1,
+      t7_2,
+      t8_1,
+      t8_2,
+      t8_3,
+      t9_1,
+      t9_2,
+      g4,
+      t10_1,
+      t10_2,
+      g5,
+      t11_1,
+      t11_2,
+      t11_3,
+      g6,
+      t12_1,
+      t12_2,
+      t12_3,
+      pb,
     ] as any;
-    
+
     const todayStr = new Date().toISOString().split("T")[0];
     const dummyLogs: DailyLog[] = [];
-    tasksArray.forEach(t => {
-       if (t.actualDuration && t.actualDuration > 0) {
-          dummyLogs.push({
-             id: uuidv4(),
-             taskId: t.id,
-             date: todayStr,
-             hours: t.actualDuration,
-             resourceId: t.resourceId // Use task's resourceId as default
-          });
-       }
+    tasksArray.forEach((t) => {
+      if (t.actualDuration && t.actualDuration > 0) {
+        dummyLogs.push({
+          id: uuidv4(),
+          taskId: t.id,
+          date: todayStr,
+          hours: t.actualDuration,
+          resourceId: t.resourceId, // Use task's resourceId as default
+        });
+      }
     });
 
     set({
@@ -488,22 +1007,22 @@ export const useStore = create<State>((set, get) => ({
     set({ isLoading: true });
     try {
       let data: any = await storageManager.load();
-      
+
       if (!data || !data.tasks || data.tasks.length === 0) {
         // Provide sample data for better experience
         get().loadSampleData();
         set({ isLoading: false });
       } else {
         // parse dates
-          const seenIds = new Set<string>();
-          const tasks = (data.tasks || []).map((t: any) => {
-            let id = t.id;
-            if (seenIds.has(id)) {
-              id = uuidv4();
-            }
-            seenIds.add(id);
+        const seenIds = new Set<string>();
+        const tasks = (data.tasks || []).map((t: any) => {
+          let id = t.id;
+          if (seenIds.has(id)) {
+            id = uuidv4();
+          }
+          seenIds.add(id);
 
-            return {
+          return {
             ...t,
             id,
             startDate: t.startDate ? new Date(t.startDate) : undefined,
@@ -518,49 +1037,55 @@ export const useStore = create<State>((set, get) => ({
             manualEndDate: t.manualEndDate
               ? new Date(t.manualEndDate)
               : undefined,
-          }});
-
-          let parsedBufferConfig = {
-            type: "ratio" as const,
-            ratio: 50,
-            hours: 80,
-            endDate: null as Date | null,
-            feedingBufferRatio: 50,
-            feedingBufferMode: "task" as const,
           };
-          if (data.bufferConfig) {
-            parsedBufferConfig = {
-              ...data.bufferConfig,
-              feedingBufferRatio: data.bufferConfig.feedingBufferRatio || 50,
-              feedingBufferMode: data.bufferConfig.feedingBufferMode || "task",
-              endDate: data.bufferConfig.endDate
-                ? new Date(data.bufferConfig.endDate)
-                : null,
-            };
-          } else if (data.projectBufferRatio !== undefined) {
-            parsedBufferConfig.ratio = data.projectBufferRatio;
-          }
+        });
 
-          let projectStartDate = new Date();
-          if (data.projectStartDate) {
-            projectStartDate = new Date(data.projectStartDate);
-          } else {
-            projectStartDate.setHours(0, 0, 0, 0);
-          }
-
-          set({
-            tasks,
-            resources: data.resources || [],
-            dailyLogs: data.dailyLogs || [],
-            taskStatusLogs: data.taskStatusLogs || [],
-            feverHistory: data.feverHistory || [],
-            feverZones: data.feverZones || { startRed: 66, startYellow: 33, endRed: 100, endYellow: 66 },
-            bufferConfig: parsedBufferConfig,
-            projectStartDate,
-            isLoading: false,
-          });
-          get().recalculateSchedule(projectStartDate);
+        let parsedBufferConfig = {
+          type: "ratio" as const,
+          ratio: 50,
+          hours: 80,
+          endDate: null as Date | null,
+          feedingBufferRatio: 50,
+          feedingBufferMode: "task" as const,
+        };
+        if (data.bufferConfig) {
+          parsedBufferConfig = {
+            ...data.bufferConfig,
+            feedingBufferRatio: data.bufferConfig.feedingBufferRatio || 50,
+            feedingBufferMode: data.bufferConfig.feedingBufferMode || "task",
+            endDate: data.bufferConfig.endDate
+              ? new Date(data.bufferConfig.endDate)
+              : null,
+          };
+        } else if (data.projectBufferRatio !== undefined) {
+          parsedBufferConfig.ratio = data.projectBufferRatio;
         }
+
+        let projectStartDate = new Date();
+        if (data.projectStartDate) {
+          projectStartDate = new Date(data.projectStartDate);
+        } else {
+          projectStartDate.setHours(0, 0, 0, 0);
+        }
+
+        set({
+          tasks,
+          resources: data.resources || [],
+          dailyLogs: data.dailyLogs || [],
+          taskStatusLogs: data.taskStatusLogs || [],
+          feverHistory: data.feverHistory || [],
+          feverZones: data.feverZones || {
+            startRed: 66,
+            startYellow: 33,
+            endRed: 100,
+            endYellow: 66,
+          },
+          bufferConfig: parsedBufferConfig,
+          projectStartDate,
+          isLoading: false,
+        });
+        get().recalculateSchedule(projectStartDate);
+      }
     } catch (e) {
       console.error("Failed to load", e);
       get().loadSampleData();
@@ -572,9 +1097,27 @@ export const useStore = create<State>((set, get) => ({
     if (saveTimeout) clearTimeout(saveTimeout);
     saveTimeout = setTimeout(async () => {
       get().recordFeverSnapshot(true); // 自動記録
-      const { tasks, resources, dailyLogs, taskStatusLogs, feverHistory, feverZones, bufferConfig, projectStartDate } = get();
+      const {
+        tasks,
+        resources,
+        dailyLogs,
+        taskStatusLogs,
+        feverHistory,
+        feverZones,
+        bufferConfig,
+        projectStartDate,
+      } = get();
       try {
-        const payload = { tasks, resources, dailyLogs, taskStatusLogs, feverHistory, feverZones, bufferConfig, projectStartDate: projectStartDate.toISOString() };
+        const payload = {
+          tasks,
+          resources,
+          dailyLogs,
+          taskStatusLogs,
+          feverHistory,
+          feverZones,
+          bufferConfig,
+          projectStartDate: projectStartDate.toISOString(),
+        };
         await storageManager.save(payload);
       } catch (e) {
         console.error("Failed to save", e);
@@ -586,99 +1129,118 @@ export const useStore = create<State>((set, get) => ({
     // 既存の合流バッファを一旦削除（手動作成のものは残すかどうするか？ここでは「自動一括配置」なので、再配置のことも考え、合流バッファはすべて削除してから作り直すのがシンプルだが…一旦全て残し、足りないところに追加する形にする）
     // （完全自動配置ボタンを押すと増え続けるのを防ぐため、自動配置されたfeeding_bufferかどうかの区分が無いなら、一旦 feeding_buffer を全削除して作り直すのが安全）
     const state = get();
-    let currentTasks = state.tasks.map(t => ({ ...t }));
-    
+    let currentTasks = state.tasks.map((t) => ({ ...t }));
+
     // Step 1: Remove completely auto-placed or all feeding buffers to reset (for simplicity, we remove all feeding buffers that have "合流バッファ" in their name, or ideally all feeding_buffer)
-    currentTasks = currentTasks.filter(t => t.type !== "feeding_buffer");
+    currentTasks = currentTasks.filter((t) => t.type !== "feeding_buffer");
     // Also remove them from predecessors
-    currentTasks.forEach(t => {
-      t.predecessors = t.predecessors.filter(pid => !state.tasks.find(ot => ot.id === pid && ot.type === "feeding_buffer"));
+    currentTasks.forEach((t) => {
+      t.predecessors = t.predecessors.filter(
+        (pid) =>
+          !state.tasks.find(
+            (ot) => ot.id === pid && ot.type === "feeding_buffer",
+          ),
+      );
       // Restore original predecessors that were pointing to feeding buffers
-      state.tasks.filter(ot => ot.type === "feeding_buffer").forEach(fb => {
-        if (state.tasks.find(ot => ot.id === t.id)?.predecessors.includes(fb.id)) {
-           // This task depended on FB. So it should depend on FB's predecessors.
-           fb.predecessors.forEach(fbPred => {
+      state.tasks
+        .filter((ot) => ot.type === "feeding_buffer")
+        .forEach((fb) => {
+          if (
+            state.tasks
+              .find((ot) => ot.id === t.id)
+              ?.predecessors.includes(fb.id)
+          ) {
+            // This task depended on FB. So it should depend on FB's predecessors.
+            fb.predecessors.forEach((fbPred) => {
               if (!t.predecessors.includes(fbPred)) t.predecessors.push(fbPred);
-           });
-        }
-      });
+            });
+          }
+        });
     });
 
     // Temp state to recalculate and find critical path without feeding buffers
     set({ tasks: currentTasks });
     get().recalculateSchedule(get().projectStartDate);
-    
+
     // Now get the freshly calculated slack/critical info
     const freshTasks = get().tasks;
     const ratio = get().bufferConfig.feedingBufferRatio / 100;
-    
+
     const newTasks = [...freshTasks];
-    const bufferInsertions: { task: Task, afterId: string }[] = [];
+    const bufferInsertions: { task: Task; afterId: string }[] = [];
 
     // Find non-critical leaf nodes that feed into a critical node
-    freshTasks.forEach(task => {
+    freshTasks.forEach((task) => {
       // task is non-critical
       if (!task.isCritical && task.type === "regular") {
         // Find successors of this non-critical task
-        const successors = freshTasks.filter(t => t.predecessors.includes(task.id));
+        const successors = freshTasks.filter((t) =>
+          t.predecessors.includes(task.id),
+        );
         // If it feeds into AT LEAST ONE critical task
-        const criticalSuccessors = successors.filter(t => t.isCritical);
+        const criticalSuccessors = successors.filter((t) => t.isCritical);
         if (criticalSuccessors.length > 0) {
-           
-           // Calculate depth (simply the duration of this task, or we could walk backwards)
-           // Walk backwards to find max non-critical path length
-           let maxLen = 0;
-           const visited = new Set<string>();
-           const walkBack = (tId: string): number => {
-              if (visited.has(tId)) return 0;
-              visited.add(tId);
-              const node = freshTasks.find(x => x.id === tId);
-              if (!node || node.isCritical) return 0;
-              let maxP = 0;
-              node.predecessors.forEach(pid => {
-                 maxP = Math.max(maxP, walkBack(pid));
-              });
-              return maxP + node.duration;
-           };
-           const chainLen = walkBack(task.id);
-           // 合流バッファがクリティカルパスに影響を与えないよう、スラックの範囲内に収める（-0.5hして完全に0にならないようにする）
-           const maxAllowedBuffer = Math.max(0, (task.slack || 0) * (state.workingHoursPerDay || 6) - 0.5);
-           const bufferDuration = Math.round(Math.min(chainLen * ratio, maxAllowedBuffer));
+          // Calculate depth (simply the duration of this task, or we could walk backwards)
+          // Walk backwards to find max non-critical path length
+          let maxLen = 0;
+          const visited = new Set<string>();
+          const walkBack = (tId: string): number => {
+            if (visited.has(tId)) return 0;
+            visited.add(tId);
+            const node = freshTasks.find((x) => x.id === tId);
+            if (!node || node.isCritical) return 0;
+            let maxP = 0;
+            node.predecessors.forEach((pid) => {
+              maxP = Math.max(maxP, walkBack(pid));
+            });
+            return maxP + node.duration;
+          };
+          const chainLen = walkBack(task.id);
+          // 合流バッファがクリティカルパスに影響を与えないよう、スラックの範囲内に収める（-0.5hして完全に0にならないようにする）
+          const maxAllowedBuffer = Math.max(
+            0,
+            (task.slack || 0) * (state.workingHoursPerDay || 6) - 0.5,
+          );
+          const bufferDuration = Math.round(
+            Math.min(chainLen * ratio, maxAllowedBuffer),
+          );
 
-           if (bufferDuration > 0) {
-              const fbId = uuidv4();
-              const fbTask: Task = {
-                 id: fbId,
-                 name: "合流バッファ (自動)",
-                 duration: bufferDuration,
-                 status: "todo",
-                 type: "feeding_buffer",
-                 predecessors: [task.id],
-                 progress: 0,
-                 parentId: task.parentId // keep it in the same group if possible
-              };
-              bufferInsertions.push({ task: fbTask, afterId: task.id });
+          if (bufferDuration > 0) {
+            const fbId = uuidv4();
+            const fbTask: Task = {
+              id: fbId,
+              name: "合流バッファ (自動)",
+              duration: bufferDuration,
+              status: "todo",
+              type: "feeding_buffer",
+              predecessors: [task.id],
+              progress: 0,
+              parentId: task.parentId, // keep it in the same group if possible
+            };
+            bufferInsertions.push({ task: fbTask, afterId: task.id });
 
-              // Update the critical successors to depend on fb instead of task
-              criticalSuccessors.forEach(cs => {
-                 const succInNew = newTasks.find(x => x.id === cs.id);
-                 if (succInNew) {
-                    succInNew.predecessors = succInNew.predecessors.filter(p => p !== task.id);
-                    succInNew.predecessors.push(fbId);
-                 }
-              });
-           }
+            // Update the critical successors to depend on fb instead of task
+            criticalSuccessors.forEach((cs) => {
+              const succInNew = newTasks.find((x) => x.id === cs.id);
+              if (succInNew) {
+                succInNew.predecessors = succInNew.predecessors.filter(
+                  (p) => p !== task.id,
+                );
+                succInNew.predecessors.push(fbId);
+              }
+            });
+          }
         }
       }
     });
 
     // Insert buffers immediately after their respective tasks in array
     bufferInsertions.forEach(({ task: fbTask, afterId }) => {
-      const idx = newTasks.findIndex(t => t.id === afterId);
+      const idx = newTasks.findIndex((t) => t.id === afterId);
       if (idx !== -1) {
-         newTasks.splice(idx + 1, 0, fbTask);
+        newTasks.splice(idx + 1, 0, fbTask);
       } else {
-         newTasks.push(fbTask);
+        newTasks.push(fbTask);
       }
     });
 
@@ -707,27 +1269,66 @@ export const useStore = create<State>((set, get) => ({
     get().saveData();
   },
 
+  addTasks: (newTasksArray) => {
+    const mappedTasks = newTasksArray.map((task) => ({
+      id: uuidv4(),
+      name: task.name || "New Task",
+      duration: task.duration || 1,
+      status: task.status || "todo",
+      type: task.type || "regular",
+      predecessors: task.predecessors || [],
+      progress: task.progress || 0,
+      resourceId: task.resourceId,
+      position: task.position,
+      parentId: task.parentId,
+      manualStartDate: task.manualStartDate,
+      manualEndDate: task.manualEndDate,
+    }));
+    set((state) => ({ tasks: [...state.tasks, ...mappedTasks] }));
+    get().recalculateSchedule(get().projectStartDate);
+    get().saveData();
+  },
+
   updateTask: (id, updates) => {
     let statusLogUpdated = false;
+    let targetDateStr = updates.asOfDate;
     set((state) => {
       const todayStr = (() => {
         const d = new Date();
         d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
-        return d.toISOString().split('T')[0];
+        return d.toISOString().split("T")[0];
       })();
+      const dateToLog = updates.asOfDate || todayStr;
+      if (!targetDateStr) targetDateStr = dateToLog;
       let newTaskStatusLogs = [...state.taskStatusLogs];
 
       const newTasks = state.tasks.map((t) => {
         if (t.id === id) {
           let newProgress = updates.progress ?? t.progress;
           let newStatus = updates.status ?? t.status;
-          let newActualDuration = updates.actualDuration ?? (t.actualDuration !== undefined ? t.actualDuration : 0);
-          let newRemainingDuration = updates.remainingDuration ?? (t.remainingDuration !== undefined ? t.remainingDuration : Math.max(0, t.duration - newActualDuration));
+          let newActualDuration =
+            updates.actualDuration ??
+            (t.actualDuration !== undefined ? t.actualDuration : 0);
+          let newRemainingDuration =
+            updates.remainingDuration ??
+            (t.remainingDuration !== undefined
+              ? t.remainingDuration
+              : Math.max(0, t.duration - newActualDuration));
 
-          if (updates.progress !== undefined && updates.actualDuration === undefined && updates.remainingDuration === undefined) {
+          if (
+            updates.progress !== undefined &&
+            updates.actualDuration === undefined &&
+            updates.remainingDuration === undefined
+          ) {
             // 進捗を更新したときに残工数を自動で計算する
-            newRemainingDuration = Math.max(0, t.duration * (1 - newProgress / 100));
-          } else if (updates.actualDuration !== undefined || updates.remainingDuration !== undefined) {
+            newRemainingDuration = Math.max(
+              0,
+              t.duration * (1 - newProgress / 100),
+            );
+          } else if (
+            updates.actualDuration !== undefined ||
+            updates.remainingDuration !== undefined
+          ) {
             // 実績や残工数を更新したときは、進捗率を自動で同期する
             const expected = newActualDuration + newRemainingDuration;
             if (expected > 0) {
@@ -737,7 +1338,12 @@ export const useStore = create<State>((set, get) => ({
             }
           }
 
-          if (newStatus === "done" && newProgress < 100 && updates.progress === undefined && updates.remainingDuration === undefined) {
+          if (
+            newStatus === "done" &&
+            newProgress < 100 &&
+            updates.progress === undefined &&
+            updates.remainingDuration === undefined
+          ) {
             newProgress = 100;
           }
 
@@ -747,7 +1353,10 @@ export const useStore = create<State>((set, get) => ({
             newStatus = "done";
           } else if (newProgress < 100 && t.progress === 100) {
             if (newRemainingDuration === 0) {
-              newRemainingDuration = Math.max(0, t.duration - newActualDuration);
+              newRemainingDuration = Math.max(
+                0,
+                t.duration - newActualDuration,
+              );
             }
             if (newStatus === "done") newStatus = "in_progress";
           } else if (newStatus === "done" && newProgress < 100) {
@@ -755,24 +1364,48 @@ export const useStore = create<State>((set, get) => ({
           }
 
           // If the user manually updated progress or remainingDuration (or actualDuration from chart)
-          if (updates.progress !== undefined || updates.remainingDuration !== undefined || updates.actualDuration !== undefined) {
+          if (
+            updates.progress !== undefined ||
+            updates.remainingDuration !== undefined ||
+            updates.actualDuration !== undefined
+          ) {
             statusLogUpdated = true;
-            const existingIdx = newTaskStatusLogs.findIndex(l => l.taskId === id && l.date === todayStr);
+            const existingIdx = newTaskStatusLogs.findIndex(
+              (l) => l.taskId === id && l.date === dateToLog,
+            );
             if (existingIdx >= 0) {
-              newTaskStatusLogs[existingIdx] = { ...newTaskStatusLogs[existingIdx], progress: newProgress, remainingDuration: newRemainingDuration };
+              newTaskStatusLogs[existingIdx] = {
+                ...newTaskStatusLogs[existingIdx],
+                progress: newProgress,
+                remainingDuration: newRemainingDuration,
+              };
             } else {
-              newTaskStatusLogs.push({ id: uuidv4(), taskId: id, date: todayStr, progress: newProgress, remainingDuration: newRemainingDuration });
+              newTaskStatusLogs.push({
+                id: uuidv4(),
+                taskId: id,
+                date: dateToLog,
+                progress: newProgress,
+                remainingDuration: newRemainingDuration,
+              });
             }
           }
 
-          return {
-            ...t,
-            ...updates,
-            progress: newProgress,
-            status: newStatus,
-            actualDuration: newActualDuration,
-            remainingDuration: newRemainingDuration,
-          };
+          const filteredUpdates = { ...updates };
+          delete filteredUpdates.progress;
+          delete filteredUpdates.status;
+          delete filteredUpdates.remainingDuration;
+          delete filteredUpdates.actualDuration;
+          delete filteredUpdates.asOfDate;
+
+          let finalTask = { ...t, ...filteredUpdates };
+
+          // Recalculate global status for the task using the newly merged logs
+          return computeTaskStatus(
+            id,
+            finalTask,
+            state.dailyLogs,
+            newTaskStatusLogs,
+          );
         }
         return t;
       });
@@ -782,8 +1415,8 @@ export const useStore = create<State>((set, get) => ({
 
     get().recalculateSchedule(get().projectStartDate);
     get().saveData();
-    if (statusLogUpdated) {
-      get().recordFeverSnapshot(true); // create a snapshot for today
+    if (statusLogUpdated && targetDateStr) {
+      get().recordFeverSnapshot(false, targetDateStr);
     }
   },
 
@@ -794,49 +1427,153 @@ export const useStore = create<State>((set, get) => ({
 
       const newTasks = [...state.tasks];
       const [sourceTask] = newTasks.splice(sourceIndex, 1);
-      
-      const adjustedTargetIndex = newTasks.findIndex(t => t.id === targetId);
+
+      const adjustedTargetIndex = newTasks.findIndex((t) => t.id === targetId);
       if (adjustedTargetIndex === -1) return state;
       const targetTask = newTasks[adjustedTargetIndex];
 
       const newSourceTask = { ...sourceTask };
-      
+
       let insertIndex = adjustedTargetIndex;
-      if (position === 'before') {
+      if (position === "before") {
         newSourceTask.parentId = targetTask.parentId;
       } else {
         insertIndex = adjustedTargetIndex + 1;
         const gatherDescendants = (parentId: string) => {
-           const children = newTasks.filter(t => t.parentId === parentId);
-           for (const child of children) {
-              const idx = newTasks.findIndex(t => t.id === child.id);
-              if (idx >= insertIndex) insertIndex = idx + 1;
-              gatherDescendants(child.id);
-           }
+          const children = newTasks.filter((t) => t.parentId === parentId);
+          for (const child of children) {
+            const idx = newTasks.findIndex((t) => t.id === child.id);
+            if (idx >= insertIndex) insertIndex = idx + 1;
+            gatherDescendants(child.id);
+          }
         };
         gatherDescendants(targetTask.id);
 
-        if (position === 'inside') {
-           newSourceTask.parentId = targetTask.id;
-           newTasks[adjustedTargetIndex] = { ...targetTask, isExpanded: true }; // expand parent
+        if (position === "inside") {
+          newSourceTask.parentId = targetTask.id;
+          newTasks[adjustedTargetIndex] = { ...targetTask, isExpanded: true }; // expand parent
         } else {
-           newSourceTask.parentId = targetTask.parentId;
+          newSourceTask.parentId = targetTask.parentId;
         }
       }
 
       // Cycle check
-      const hasCycle = (taskId: string, parentId: string | undefined): boolean => {
-         if (!parentId) return false;
-         if (taskId === parentId) return true;
-         const parent = newTasks.find(t => t.id === parentId);
-         return parent ? hasCycle(taskId, parent.parentId) : false;
+      const hasCycle = (
+        taskId: string,
+        parentId: string | undefined,
+      ): boolean => {
+        if (!parentId) return false;
+        if (taskId === parentId) return true;
+        const parent = newTasks.find((t) => t.id === parentId);
+        return parent ? hasCycle(taskId, parent.parentId) : false;
       };
-      
+
       if (hasCycle(newSourceTask.id, newSourceTask.parentId)) {
-         return state; 
+        return state;
       }
 
       newTasks.splice(insertIndex, 0, newSourceTask);
+
+      return { tasks: newTasks };
+    });
+    get().recalculateSchedule(get().projectStartDate);
+    get().saveData();
+  },
+
+  reorderTasksMulti: (sourceIds, targetId, position) => {
+    set((state) => {
+      if (sourceIds.includes(targetId)) return state;
+
+      let newTasks = [...state.tasks];
+      const targetIndex = newTasks.findIndex((t) => t.id === targetId);
+      if (targetIndex === -1) return state;
+      const targetTask = newTasks[targetIndex];
+
+      const extractTaskAndDescendants = (
+        tId: string,
+        extracted: Task[] = [],
+      ) => {
+        const idx = newTasks.findIndex((t) => t.id === tId);
+        if (idx !== -1) {
+          extracted.push(newTasks.splice(idx, 1)[0]);
+          const children = newTasks
+            .filter((t) => t.parentId === tId)
+            .map((t) => t.id);
+          for (const cid of children) {
+            extractTaskAndDescendants(cid, extracted);
+          }
+        }
+        return extracted;
+      };
+
+      const allExtractedTasks: Task[] = [];
+      const parentIdMap = new Map<string, string | undefined>();
+
+      for (const sId of sourceIds) {
+        if (allExtractedTasks.some((t) => t.id === sId)) continue;
+
+        const sourceTaskIdx = state.tasks.findIndex((t) => t.id === sId);
+        if (sourceTaskIdx !== -1) {
+          const originalParentId = state.tasks[sourceTaskIdx].parentId;
+          let newParentId = originalParentId;
+          if (position === "before") {
+            newParentId = targetTask.parentId;
+          } else if (position === "inside") {
+            newParentId = targetTask.id;
+          } else if (position === "after") {
+            newParentId = targetTask.parentId;
+          }
+          parentIdMap.set(sId, newParentId);
+
+          const extracted = extractTaskAndDescendants(sId);
+          allExtractedTasks.push(...extracted);
+        }
+      }
+
+      const adjustedTargetIndex = newTasks.findIndex((t) => t.id === targetId);
+      if (adjustedTargetIndex === -1) return state;
+
+      let insertIndex = adjustedTargetIndex;
+      if (position === "after") {
+        insertIndex = adjustedTargetIndex + 1;
+        const gatherDescendantsCount = (parentId: string): number => {
+          const children = newTasks.filter((t) => t.parentId === parentId);
+          let count = children.length;
+          for (const child of children) {
+            count += gatherDescendantsCount(child.id);
+          }
+          return count;
+        };
+        insertIndex += gatherDescendantsCount(targetTask.id);
+      } else if (position === "inside") {
+        newTasks[adjustedTargetIndex] = { ...targetTask, isExpanded: true };
+        insertIndex = adjustedTargetIndex + 1;
+      }
+
+      // Cycle check for all roots
+      const hasCycle = (
+        taskId: string,
+        parentId: string | undefined,
+      ): boolean => {
+        if (!parentId) return false;
+        if (taskId === parentId) return true;
+        // check against newly formed tree context (combined)
+        const parent =
+          newTasks.find((t) => t.id === parentId) ||
+          allExtractedTasks.find((t) => t.id === parentId);
+        return parent ? hasCycle(taskId, parent.parentId) : false;
+      };
+
+      for (const t of allExtractedTasks) {
+        if (parentIdMap.has(t.id)) {
+          t.parentId = parentIdMap.get(t.id);
+          if (hasCycle(t.id, t.parentId)) {
+            return state; // abort
+          }
+        }
+      }
+
+      newTasks.splice(insertIndex, 0, ...allExtractedTasks);
 
       return { tasks: newTasks };
     });
@@ -863,9 +1600,29 @@ export const useStore = create<State>((set, get) => ({
     const newRes: Resource = {
       id: uuidv4(),
       name: res.name || "New Resource",
-      capacity: res.capacity || 1,
+      capacity: res.capacity || 8,
+      productivity: res.productivity || 1.0,
     };
     set((state) => ({ resources: [...state.resources, newRes] }));
+    get().saveData();
+  },
+
+  updateResource: (id, updates) => {
+    set((state) => ({
+      resources: state.resources.map((r) =>
+        r.id === id ? { ...r, ...updates } : r,
+      ),
+    }));
+    get().saveData();
+  },
+
+  deleteResource: (id) => {
+    set((state) => ({
+      resources: state.resources.filter((r) => r.id !== id),
+      tasks: state.tasks.map((t) =>
+        t.resourceId === id ? { ...t, resourceId: undefined } : t,
+      ),
+    }));
     get().saveData();
   },
 
@@ -873,30 +1630,37 @@ export const useStore = create<State>((set, get) => ({
     set((state) => {
       // List view support: Clear all logs for this date/task and create one combined/new log
       const affectedLogs = state.dailyLogs.filter(
-        (l) => l.taskId === taskId && l.date === date && (resourceId === undefined || l.resourceId === resourceId)
+        (l) =>
+          l.taskId === taskId &&
+          l.date === date &&
+          (resourceId === undefined || l.resourceId === resourceId),
       );
       const oldHours = affectedLogs.reduce((acc, l) => acc + l.hours, 0);
       const diffHours = hours - oldHours;
 
       const newLogs = state.dailyLogs.filter(
-        (l) => !(l.taskId === taskId && l.date === date && (resourceId === undefined || l.resourceId === resourceId))
+        (l) =>
+          !(
+            l.taskId === taskId &&
+            l.date === date &&
+            (resourceId === undefined || l.resourceId === resourceId)
+          ),
       );
       if (hours > 0) {
-        newLogs.push({ id: uuidv4(), taskId, date, hours, startTime: startTime !== undefined ? startTime : 8, resourceId });
+        newLogs.push({
+          id: uuidv4(),
+          taskId,
+          date,
+          hours,
+          startTime: startTime !== undefined ? startTime : 8,
+          resourceId,
+        });
       }
 
       // Update actualDuration on the task based on new logs
-      const totalActual = newLogs
-        .filter((l) => l.taskId === taskId)
-        .reduce((acc, l) => acc + l.hours, 0);
       const newTasks = state.tasks.map((t) => {
         if (t.id === taskId) {
-          const actual = totalActual;
-          const currentRem = t.remainingDuration !== undefined ? t.remainingDuration : Math.max(0, t.duration - (t.actualDuration || 0));
-          const ObjectRem = Math.max(0, currentRem - diffHours);
-          const exp = actual + ObjectRem;
-          const newProgress = exp > 0 ? Math.round((actual / exp) * 100) : 0;
-          return { ...t, actualDuration: actual, remainingDuration: ObjectRem, progress: newProgress, status: (newProgress >= 100 ? "done" : (newProgress > 0 ? "in_progress" : "todo")) as any };
+          return computeTaskStatus(taskId, t, newLogs, state.taskStatusLogs);
         }
         return t;
       });
@@ -908,16 +1672,13 @@ export const useStore = create<State>((set, get) => ({
 
   addDailyLog: (taskId, date, hours, startTime, resourceId) => {
     set((state) => {
-      const newLogs = [...state.dailyLogs, { id: uuidv4(), taskId, date, hours, startTime, resourceId }];
-      const totalActual = newLogs.filter((l) => l.taskId === taskId).reduce((acc, l) => acc + l.hours, 0);
+      const newLogs = [
+        ...state.dailyLogs,
+        { id: uuidv4(), taskId, date, hours, startTime, resourceId },
+      ];
       const newTasks = state.tasks.map((t) => {
         if (t.id === taskId) {
-          const actual = totalActual;
-          const currentRem = t.remainingDuration !== undefined ? t.remainingDuration : Math.max(0, t.duration - (t.actualDuration || 0));
-          const rem = Math.max(0, currentRem - hours);
-          const exp = actual + rem;
-          const newProgress = exp > 0 ? Math.round((actual / exp) * 100) : 0;
-          return { ...t, actualDuration: actual, remainingDuration: rem, progress: newProgress, status: (newProgress >= 100 ? "done" : (newProgress > 0 ? "in_progress" : "todo")) as any };
+          return computeTaskStatus(taskId, t, newLogs, state.taskStatusLogs);
         }
         return t;
       });
@@ -929,20 +1690,21 @@ export const useStore = create<State>((set, get) => ({
 
   updateDailyLogById: (logId, hours, startTime) => {
     set((state) => {
-      const existingLog = state.dailyLogs.find(l => l.id === logId);
+      const existingLog = state.dailyLogs.find((l) => l.id === logId);
       if (!existingLog) return state;
       const diffHours = hours - existingLog.hours;
-      
-      const newLogs = state.dailyLogs.map(l => l.id === logId ? { ...l, hours, startTime } : l);
-      const totalActual = newLogs.filter((l) => l.taskId === existingLog.taskId).reduce((acc, l) => acc + l.hours, 0);
+
+      const newLogs = state.dailyLogs.map((l) =>
+        l.id === logId ? { ...l, hours, startTime } : l,
+      );
       const newTasks = state.tasks.map((t) => {
         if (t.id === existingLog.taskId) {
-           const actual = totalActual;
-           const currentRem = t.remainingDuration !== undefined ? t.remainingDuration : Math.max(0, t.duration - (t.actualDuration || 0));
-           const rem = Math.max(0, currentRem - diffHours);
-           const exp = actual + rem;
-           const newProgress = exp > 0 ? Math.round((actual / exp) * 100) : 0;
-           return { ...t, actualDuration: actual, remainingDuration: rem, progress: newProgress, status: (newProgress >= 100 ? "done" : (newProgress > 0 ? "in_progress" : "todo")) as any };
+          return computeTaskStatus(
+            existingLog.taskId,
+            t,
+            newLogs,
+            state.taskStatusLogs,
+          );
         }
         return t;
       });
@@ -954,20 +1716,19 @@ export const useStore = create<State>((set, get) => ({
 
   removeDailyLogById: (logId) => {
     set((state) => {
-      const existingLog = state.dailyLogs.find(l => l.id === logId);
+      const existingLog = state.dailyLogs.find((l) => l.id === logId);
       if (!existingLog) return state;
       const diffHours = -existingLog.hours;
-      
-      const newLogs = state.dailyLogs.filter(l => l.id !== logId);
-      const totalActual = newLogs.filter((l) => l.taskId === existingLog.taskId).reduce((acc, l) => acc + l.hours, 0);
+
+      const newLogs = state.dailyLogs.filter((l) => l.id !== logId);
       const newTasks = state.tasks.map((t) => {
         if (t.id === existingLog.taskId) {
-           const actual = totalActual;
-           const currentRem = t.remainingDuration !== undefined ? t.remainingDuration : Math.max(0, t.duration - (t.actualDuration || 0));
-           const rem = Math.max(0, currentRem - diffHours);
-           const exp = actual + rem;
-           const newProgress = exp > 0 ? Math.round((actual / exp) * 100) : 0;
-           return { ...t, actualDuration: actual, remainingDuration: rem, progress: newProgress, status: (newProgress >= 100 ? "done" : (newProgress > 0 ? "in_progress" : "todo")) as any };
+          return computeTaskStatus(
+            existingLog.taskId,
+            t,
+            newLogs,
+            state.taskStatusLogs,
+          );
         }
         return t;
       });
@@ -979,24 +1740,78 @@ export const useStore = create<State>((set, get) => ({
 
   updateTaskStatusLog: (taskId, date, progress, remainingDuration) => {
     set((state) => {
-      const existingIdx = state.taskStatusLogs.findIndex(l => l.taskId === taskId && l.date === date);
+      const existingIdx = state.taskStatusLogs.findIndex(
+        (l) => l.taskId === taskId && l.date === date,
+      );
       const newLogs = [...state.taskStatusLogs];
       if (existingIdx >= 0) {
-        newLogs[existingIdx] = { ...newLogs[existingIdx], progress, remainingDuration };
+        newLogs[existingIdx] = {
+          ...newLogs[existingIdx],
+          progress,
+          remainingDuration,
+        };
       } else {
-        newLogs.push({ id: uuidv4(), taskId, date, progress, remainingDuration });
+        newLogs.push({
+          id: uuidv4(),
+          taskId,
+          date,
+          progress,
+          remainingDuration,
+        });
       }
 
-      // If updating for today (or the most recent chronological date), also update the Task object
-      // so the Gantt chart and current state match the new log.
-      const taskLogs = newLogs.filter(l => l.taskId === taskId).sort((a,b) => b.date.localeCompare(a.date));
-      const latestDateStr = taskLogs.length > 0 ? taskLogs[0].date : null;
-      let newTasks = state.tasks;
-      if (latestDateStr && latestDateStr <= date) {
-        newTasks = state.tasks.map(t => 
-           t.id === taskId ? { ...t, progress, remainingDuration } : t
-        );
-      }
+      let newTasks = state.tasks.map((t) => {
+        if (t.id === taskId) {
+          const tDailyLogs = state.dailyLogs.filter((l) => l.taskId === taskId);
+          const actualDuration = tDailyLogs.reduce(
+            (acc, l) => acc + l.hours,
+            0,
+          );
+
+          const tStatusLogs = newLogs
+            .filter((l) => l.taskId === taskId)
+            .sort((a, b) => b.date.localeCompare(a.date));
+          let finalRemaining = 0;
+
+          if (tStatusLogs.length > 0) {
+            const latestStatusLog = tStatusLogs[0];
+            const postLogHours = tDailyLogs
+              .filter((l) => l.date > latestStatusLog.date)
+              .reduce((acc, l) => acc + l.hours, 0);
+            finalRemaining = Math.max(
+              0,
+              latestStatusLog.remainingDuration - postLogHours,
+            );
+          } else {
+            finalRemaining = Math.max(0, t.duration - actualDuration);
+          }
+
+          const expected = actualDuration + finalRemaining;
+          let finalProgress =
+            expected > 0 ? Math.round((actualDuration / expected) * 100) : 0;
+
+          if (finalProgress >= 100) {
+            finalProgress = 100;
+            finalRemaining = 0;
+          }
+
+          let finalStatus = t.status;
+          if (finalProgress >= 100) finalStatus = "done";
+          else if (finalProgress > 0 && finalStatus === "todo")
+            finalStatus = "in_progress";
+          else if (finalProgress < 100 && finalStatus === "done")
+            finalStatus = "in_progress";
+
+          return {
+            ...t,
+            actualDuration,
+            remainingDuration: finalRemaining,
+            progress: finalProgress,
+            status: finalStatus,
+          };
+        }
+        return t;
+      });
       return { taskStatusLogs: newLogs, tasks: newTasks };
     });
     // Trigger snapshot for the updated date
@@ -1007,64 +1822,80 @@ export const useStore = create<State>((set, get) => ({
 
   recordFeverSnapshot: (skipSave = false, targetDateStr?: string) => {
     const state = get();
-    
+
     // Determine the target date string properly without messing up the original date object for diff calculations
     let targetDateObj: Date;
     let dateStr: string;
 
     if (targetDateStr) {
-      const [y, m, d] = targetDateStr.split('-').map(Number);
+      const [y, m, d] = targetDateStr.split("-").map(Number);
       targetDateObj = new Date(y, m - 1, d);
       dateStr = targetDateStr;
     } else {
       targetDateObj = new Date();
       targetDateObj.setHours(0, 0, 0, 0); // Normalize to local midnight
       const shiftedObj = new Date(targetDateObj);
-      shiftedObj.setMinutes(shiftedObj.getMinutes() - shiftedObj.getTimezoneOffset());
-      dateStr = shiftedObj.toISOString().split('T')[0];
+      shiftedObj.setMinutes(
+        shiftedObj.getMinutes() - shiftedObj.getTimezoneOffset(),
+      );
+      dateStr = shiftedObj.toISOString().split("T")[0];
     }
 
     // Helper: get the historical state of a task as of the target date
     const getHistoricalTaskData = (taskId: string, t: Task) => {
-       const taskDailyLogs = state.dailyLogs.filter(l => l.taskId === taskId && l.date <= dateStr);
-       const actual = taskDailyLogs.reduce((sum, l) => sum + l.hours, 0);
+      const taskDailyLogs = state.dailyLogs.filter(
+        (l) => l.taskId === taskId && l.date <= dateStr,
+      );
+      const actual = taskDailyLogs.reduce((sum, l) => sum + l.hours, 0);
 
-       const taskStatusLogs = state.taskStatusLogs.filter(l => l.taskId === taskId && l.date <= dateStr).sort((a,b) => b.date.localeCompare(a.date));
-       const latestStatus = taskStatusLogs.length > 0 ? taskStatusLogs[0] : null;
-       const remaining = latestStatus ? latestStatus.remainingDuration : Math.max(0, t.duration - actual);
-       
-       let progress = 0;
-       const expected = actual + remaining;
-       if (t.status === 'done') {
-         progress = 100; // Done tasks should always be 100% EV regardless of actual hours
-       } else if (expected > 0) {
-         progress = (actual / expected) * 100;
-       }
+      const taskStatusLogs = state.taskStatusLogs
+        .filter((l) => l.taskId === taskId && l.date <= dateStr)
+        .sort((a, b) => b.date.localeCompare(a.date));
+      const latestStatus = taskStatusLogs.length > 0 ? taskStatusLogs[0] : null;
+      const remaining = latestStatus
+        ? latestStatus.remainingDuration
+        : Math.max(0, t.duration - actual);
 
-       return { actual, progress, remaining };
+      let progress = 0;
+      const expected = actual + remaining;
+      if (t.status === "done") {
+        progress = 100; // Done tasks should always be 100% EV regardless of actual hours
+      } else if (expected > 0) {
+        progress = (actual / expected) * 100;
+      }
+
+      return { actual, progress, remaining };
     };
 
-    const leafTasks = state.tasks.filter(t => !state.tasks.some(p => p.parentId === t.id));
-    const criticalTasks = leafTasks.filter(t => t.isCritical && t.type === 'regular');
-    
+    const leafTasks = state.tasks.filter(
+      (t) => !state.tasks.some((p) => p.parentId === t.id),
+    );
+    const criticalTasks = leafTasks.filter(
+      (t) => t.isCritical && t.type === "regular",
+    );
+
     let completedCritical = 0;
     let totalCriticalDuration = 0;
     let delay = 0;
 
-    criticalTasks.forEach(t => {
+    criticalTasks.forEach((t) => {
       const h = getHistoricalTaskData(t.id, t);
       totalCriticalDuration += t.duration;
       completedCritical += t.duration * (h.progress / 100);
-      
+
       const expectedTotal = h.actual + h.remaining;
       const taskDelay = expectedTotal - t.duration;
-      
+
       if (taskDelay > 0) delay += taskDelay;
     });
 
-    const ccProgress = totalCriticalDuration > 0 ? (completedCritical / totalCriticalDuration) * 100 : 0;
+    const ccProgress =
+      totalCriticalDuration > 0
+        ? (completedCritical / totalCriticalDuration) * 100
+        : 0;
     const projectBuffer = get().getProjectBufferHours();
-    const bufferConsumption = projectBuffer > 0 ? (delay / projectBuffer) * 100 : 0;
+    const bufferConsumption =
+      projectBuffer > 0 ? (delay / projectBuffer) * 100 : 0;
 
     // EVM metrics
     let ev = 0;
@@ -1072,10 +1903,13 @@ export const useStore = create<State>((set, get) => ({
     let pv = 0;
 
     const projectStartDate = state.projectStartDate;
-    const dayIndexForToday = Math.floor((targetDateObj.getTime() - projectStartDate.getTime()) / (24 * 60 * 60 * 1000));
+    const dayIndexForToday = Math.floor(
+      (targetDateObj.getTime() - projectStartDate.getTime()) /
+        (24 * 60 * 60 * 1000),
+    );
 
-    leafTasks.forEach(t => {
-      if (t.type !== 'project_buffer' && t.type !== 'feeding_buffer') {
+    leafTasks.forEach((t) => {
+      if (t.type !== "project_buffer" && t.type !== "feeding_buffer") {
         const h = getHistoricalTaskData(t.id, t);
         ev += t.duration * (h.progress / 100);
         ac += h.actual; // Use the sum of actual past timesheet hours
@@ -1083,7 +1917,9 @@ export const useStore = create<State>((set, get) => ({
         const targetDateMs = targetDateObj.getTime() + 24 * 60 * 60 * 1000;
         const baseStart = (t as any).baselineEarlyStart || t.earlyStart;
         const baseFinish = (t as any).baselineEarlyFinish || t.earlyFinish;
-        const startMs = baseStart ? baseStart.getTime() : projectStartDate.getTime();
+        const startMs = baseStart
+          ? baseStart.getTime()
+          : projectStartDate.getTime();
         const endMs = baseFinish ? baseFinish.getTime() : startMs;
 
         if (targetDateMs >= endMs) {
@@ -1092,7 +1928,8 @@ export const useStore = create<State>((set, get) => ({
           const workingDiff = getWorkingHoursDiff(startMs, targetDateMs);
           const totalWorking = getWorkingHoursDiff(startMs, endMs);
           if (totalWorking > 0) {
-            pv += t.duration * Math.min(1, Math.max(0, workingDiff / totalWorking));
+            pv +=
+              t.duration * Math.min(1, Math.max(0, workingDiff / totalWorking));
           } else {
             pv += t.duration * ((targetDateMs - startMs) / (endMs - startMs));
           }
@@ -1102,11 +1939,25 @@ export const useStore = create<State>((set, get) => ({
 
     set((s) => {
       const newHistory = s.feverHistory ? [...s.feverHistory] : [];
-      const existingIdx = newHistory.findIndex(h => h.date === dateStr);
+      const existingIdx = newHistory.findIndex((h) => h.date === dateStr);
       if (existingIdx !== -1) {
-         newHistory[existingIdx] = { date: dateStr, ccProgress, bufferConsumption, pv, ev, ac };
+        newHistory[existingIdx] = {
+          date: dateStr,
+          ccProgress,
+          bufferConsumption,
+          pv,
+          ev,
+          ac,
+        };
       } else {
-         newHistory.push({ date: dateStr, ccProgress, bufferConsumption, pv, ev, ac });
+        newHistory.push({
+          date: dateStr,
+          ccProgress,
+          bufferConsumption,
+          pv,
+          ev,
+          ac,
+        });
       }
       return { feverHistory: newHistory };
     });
@@ -1118,29 +1969,42 @@ export const useStore = create<State>((set, get) => ({
     get().recalculateSchedule(get().projectStartDate);
 
     set((state) => {
-      let tasks: Task[] = state.tasks.map(t => ({ ...t, manualStartDate: undefined, manualEndDate: undefined }));
-      const parentTaskIds = new Set(tasks.map((t) => t.parentId).filter(Boolean));
+      let tasks: Task[] = state.tasks.map((t) => ({
+        ...t,
+        manualStartDate: undefined,
+        manualEndDate: undefined,
+      }));
+      const parentTaskIds = new Set(
+        tasks.map((t) => t.parentId).filter(Boolean),
+      );
 
       if (options?.reduceEstimateRatio) {
         const ratio = options.reduceEstimateRatio / 100;
-        tasks = tasks.map(t => {
-          if (t.type === 'regular' && !parentTaskIds.has(t.id)) {
+        tasks = tasks.map((t) => {
+          if (t.type === "regular" && !parentTaskIds.has(t.id)) {
             const currentOrig = t.originalEstimate || t.duration;
-            const newDuration = Math.max(1, Math.round(currentOrig * (1 - ratio)));
+            const newDuration = Math.max(
+              1,
+              Math.round(currentOrig * (1 - ratio)),
+            );
             // 見積もりを短縮する。進捗や実績がある場合の影響はCCPMの観点からはリセットに近いが、
             // durationだけを削ることで、実際の配置（autoSchedule）で利用される。
             const safeProgress = t.progress || 0;
-            const actual = t.actualDuration !== undefined ? t.actualDuration : t.duration * (safeProgress / 100);
+            const actual =
+              t.actualDuration !== undefined
+                ? t.actualDuration
+                : t.duration * (safeProgress / 100);
             const newRemaining = Math.max(0, newDuration - actual);
             const newExpected = actual + newRemaining;
-            const newProgress = newExpected > 0 ? (actual / newExpected) * 100 : 0;
+            const newProgress =
+              newExpected > 0 ? (actual / newExpected) * 100 : 0;
 
-            return { 
-              ...t, 
+            return {
+              ...t,
               originalEstimate: currentOrig,
               duration: newDuration,
               remainingDuration: newRemaining,
-              progress: Math.round(newProgress * 100) / 100
+              progress: Math.round(newProgress * 100) / 100,
             };
           }
           return t;
@@ -1148,96 +2012,109 @@ export const useStore = create<State>((set, get) => ({
       }
 
       const projectStart = state.projectStartDate.getTime();
-      
+
       // 対象タスク（leafの regular タスクのみ対象）
-      const regTasks = tasks.filter(t => t.type === 'regular' && !parentTaskIds.has(t.id));
-      const taskMap = new Map(tasks.map(t => [t.id, t]));
-      
+      const regTasks = tasks.filter(
+        (t) => t.type === "regular" && !parentTaskIds.has(t.id),
+      );
+      const taskMap = new Map(tasks.map((t) => [t.id, t]));
+
       const inDegree = new Map<string, number>();
       const adj = new Map<string, string[]>(); // u -> list of v
-      
-      regTasks.forEach(t => {
-         inDegree.set(t.id, 0);
-         adj.set(t.id, []);
+
+      regTasks.forEach((t) => {
+        inDegree.set(t.id, 0);
+        adj.set(t.id, []);
       });
-      
-      regTasks.forEach(t => {
-         t.predecessors.forEach(pid => {
-            if (adj.has(pid)) {
-               adj.get(pid)!.push(t.id);
-               inDegree.set(t.id, inDegree.get(t.id)! + 1);
-            }
-         });
+
+      regTasks.forEach((t) => {
+        t.predecessors.forEach((pid) => {
+          if (adj.has(pid)) {
+            adj.get(pid)!.push(t.id);
+            inDegree.set(t.id, inDegree.get(t.id)! + 1);
+          }
+        });
       });
-      
+
       const readyQueue: string[] = [];
       inDegree.forEach((deg, id) => {
-         if (deg === 0) readyQueue.push(id);
+        if (deg === 0) readyQueue.push(id);
       });
-      
-      const resourceAvail = new Map<string, number>();
-      const finishTimes = new Map<string, number>(); 
-      const lastResourceTask = new Map<string, string>();
-      
-      while (readyQueue.length > 0) {
-         // Sort queue: slack昇順、duration降順、id昇順
-         readyQueue.sort((a, b) => {
-            const ta = taskMap.get(a)!;
-            const tb = taskMap.get(b)!;
-            const slackDiff = (ta.slack || 0) - (tb.slack || 0);
-            if (slackDiff !== 0) return slackDiff;
-            const durDiff = tb.duration - ta.duration;
-            if (durDiff !== 0) return durDiff;
-            return ta.id.localeCompare(tb.id);
-         });
-         
-         const curId = readyQueue.shift()!;
-         const task = taskMap.get(curId)!;
-         
-         const resKey = task.resourceId || "unassigned";
 
-         // 同一リソースでの直前タスクへの依存関係を自動追加
-         if (resKey !== "unassigned" && lastResourceTask.has(resKey)) {
-            const prevId = lastResourceTask.get(resKey)!;
-            if (!task.predecessors.includes(prevId)) {
-               task.predecessors = [...task.predecessors, prevId];
-            }
-         }
-         
-         let est = projectStart;
-         task.predecessors.forEach(pid => {
-            if (finishTimes.has(pid)) {
-               est = Math.max(est, finishTimes.get(pid)!);
-            }
-         });
-         
-         const ravail = resourceAvail.get(resKey) || projectStart;
-         est = Math.max(est, ravail);
-         est = snapToWorkingDay(est);
-         
-         const safeProgress = task.progress || 0;
-         const actual = task.actualDuration !== undefined ? task.actualDuration : task.duration * (safeProgress/100);
-         const remaining = task.remainingDuration !== undefined ? task.remainingDuration : Math.max(0, task.duration - actual);
-         const expectedDuration = actual + remaining;
-         
-         const finishTime = addWorkingHoursMs(est, expectedDuration);
-         
-         task.manualStartDate = new Date(est);
-         
-         finishTimes.set(curId, finishTime);
-         resourceAvail.set(resKey, finishTime);
-         if (resKey !== "unassigned") {
-            lastResourceTask.set(resKey, curId);
-         }
-         
-         const neighbors = adj.get(curId) || [];
-         neighbors.forEach(nid => {
-            const currentDeg = inDegree.get(nid)! - 1;
-            inDegree.set(nid, currentDeg);
-            if (currentDeg === 0) {
-               readyQueue.push(nid);
-            }
-         });
+      const resourceAvail = new Map<string, number>();
+      const finishTimes = new Map<string, number>();
+      const lastResourceTask = new Map<string, string>();
+
+      while (readyQueue.length > 0) {
+        // Sort queue: slack昇順、duration降順、id昇順
+        readyQueue.sort((a, b) => {
+          const ta = taskMap.get(a)!;
+          const tb = taskMap.get(b)!;
+          const slackDiff = (ta.slack || 0) - (tb.slack || 0);
+          if (slackDiff !== 0) return slackDiff;
+          const durDiff = tb.duration - ta.duration;
+          if (durDiff !== 0) return durDiff;
+          return ta.id.localeCompare(tb.id);
+        });
+
+        const curId = readyQueue.shift()!;
+        const task = taskMap.get(curId)!;
+
+        const resKey = task.resourceId || "unassigned";
+
+        // 同一リソースでの直前タスクへの依存関係を自動追加
+        if (resKey !== "unassigned" && lastResourceTask.has(resKey)) {
+          const prevId = lastResourceTask.get(resKey)!;
+          if (!task.predecessors.includes(prevId)) {
+            task.predecessors = [...task.predecessors, prevId];
+          }
+        }
+
+        let est = projectStart;
+        task.predecessors.forEach((pid) => {
+          if (finishTimes.has(pid)) {
+            est = Math.max(est, finishTimes.get(pid)!);
+          }
+        });
+
+        const ravail = resourceAvail.get(resKey) || projectStart;
+        est = Math.max(est, ravail);
+        est = snapToWorkingDay(est);
+
+        const safeProgress = task.progress || 0;
+        const actual =
+          task.actualDuration !== undefined
+            ? task.actualDuration
+            : task.duration * (safeProgress / 100);
+        const remaining =
+          task.remainingDuration !== undefined
+            ? task.remainingDuration
+            : Math.max(0, task.duration - actual);
+        const expectedDuration = actual + remaining;
+
+        const resourceInfo = state.resources.find((r) => r.id === resKey);
+        const resProductivity = resourceInfo?.productivity || 1.0;
+        const resCapacity = resourceInfo?.capacity;
+
+        const requiredEffort = expectedDuration / resProductivity;
+        const finishTime = addWorkingHoursMs(est, requiredEffort, resCapacity);
+
+        task.manualStartDate = new Date(est);
+
+        finishTimes.set(curId, finishTime);
+        resourceAvail.set(resKey, finishTime);
+        if (resKey !== "unassigned") {
+          lastResourceTask.set(resKey, curId);
+        }
+
+        const neighbors = adj.get(curId) || [];
+        neighbors.forEach((nid) => {
+          const currentDeg = inDegree.get(nid)! - 1;
+          inDegree.set(nid, currentDeg);
+          if (currentDeg === 0) {
+            readyQueue.push(nid);
+          }
+        });
       }
 
       return { tasks };
@@ -1266,11 +2143,11 @@ export const useStore = create<State>((set, get) => ({
         if (visiting.has(taskId)) return; // Cycle detected: ignore the edge
         const task = tasks.find((t) => t.id === taskId);
         if (!task || parentTaskIds.has(taskId)) return; // Skip parents in CPM graph
-        
+
         visiting.add(taskId);
         task.predecessors.forEach(visit);
         visiting.delete(taskId);
-        
+
         visited.add(taskId);
         sorted.push(task);
       };
@@ -1281,7 +2158,9 @@ export const useStore = create<State>((set, get) => ({
 
       // Forward pass (Early Start/Finish)
       sorted.forEach((task) => {
-        let baseStart = task.manualStartDate ? task.manualStartDate.getTime() : projectStartDate.getTime();
+        let baseStart = task.manualStartDate
+          ? task.manualStartDate.getTime()
+          : projectStartDate.getTime();
         let maxEarlyFinish = snapToWorkingDay(baseStart);
         let maxBaselineEarlyFinish = snapToWorkingDay(baseStart);
 
@@ -1294,7 +2173,9 @@ export const useStore = create<State>((set, get) => ({
             }
           }
           if (pred && (pred as any).baselineEarlyFinish) {
-            const predBaseFinish = snapToWorkingDay((pred as any).baselineEarlyFinish.getTime());
+            const predBaseFinish = snapToWorkingDay(
+              (pred as any).baselineEarlyFinish.getTime(),
+            );
             if (predBaseFinish > maxBaselineEarlyFinish) {
               maxBaselineEarlyFinish = predBaseFinish;
             }
@@ -1313,20 +2194,29 @@ export const useStore = create<State>((set, get) => ({
 
         if (task.type === "feeding_buffer") {
           if (task.originalBufferDuration === undefined) {
-             task.originalBufferDuration = Math.max(1, task.duration);
-             (task as any).baselineEndOfFeedingBuffer = addWorkingHoursMs(maxBaselineEarlyFinish, task.originalBufferDuration);
+            task.originalBufferDuration = Math.max(1, task.duration);
+            (task as any).baselineEndOfFeedingBuffer = addWorkingHoursMs(
+              maxBaselineEarlyFinish,
+              task.originalBufferDuration,
+            );
           }
           const origDur = task.originalBufferDuration;
-          const baselineEndMs = (task as any).baselineEndOfFeedingBuffer || addWorkingHoursMs(maxBaselineEarlyFinish, origDur);
+          const baselineEndMs =
+            (task as any).baselineEndOfFeedingBuffer ||
+            addWorkingHoursMs(maxBaselineEarlyFinish, origDur);
 
           task.earlyStart = new Date(maxEarlyFinish);
-          
+
           // 合流バッファの役割は、後続タスクの開始日（＝ベースラインの終了期日）を守ること
           // 先行が遅れて maxEarlyFinish が baselineEndMs に近づけば、duration は減る
           const bufferRemainingMs = baselineEndMs - maxEarlyFinish;
-          
+
           if (bufferRemainingMs > 0) {
-            task.duration = Math.max(0, bufferRemainingMs / (24 * 60 * 60 * 1000) * (state.workingHoursPerDay || 6));
+            task.duration = Math.max(
+              0,
+              (bufferRemainingMs / (24 * 60 * 60 * 1000)) *
+                (state.workingHoursPerDay || 6),
+            );
             task.earlyFinish = new Date(baselineEndMs);
           } else {
             // バッファを食いつぶした（消費し切った）場合、期間は0になり後ろに押し出される
@@ -1339,11 +2229,28 @@ export const useStore = create<State>((set, get) => ({
         } else {
           const expectedDuration = actual + remaining;
 
+          const resourceInfo = state.resources.find(
+            (r) => r.id === task.resourceId,
+          );
+          const resProductivity = resourceInfo?.productivity || 1.0;
+          const resCapacity = resourceInfo?.capacity;
+
+          const requiredEffort = expectedDuration / resProductivity;
+          const requiredBaselineEffort = task.duration / resProductivity;
+
           task.earlyStart = new Date(maxEarlyFinish);
-          task.earlyFinish = new Date(addWorkingHoursMs(maxEarlyFinish, expectedDuration));
+          task.earlyFinish = new Date(
+            addWorkingHoursMs(maxEarlyFinish, requiredEffort, resCapacity),
+          );
 
           (task as any).baselineEarlyStart = new Date(maxBaselineEarlyFinish);
-          (task as any).baselineEarlyFinish = new Date(addWorkingHoursMs(maxBaselineEarlyFinish, task.duration));
+          (task as any).baselineEarlyFinish = new Date(
+            addWorkingHoursMs(
+              maxBaselineEarlyFinish,
+              requiredBaselineEffort,
+              resCapacity,
+            ),
+          );
         }
 
         // Default start/end to early dates
@@ -1359,24 +2266,25 @@ export const useStore = create<State>((set, get) => ({
         (t) => !tasks.some((p) => p.parentId === t.id),
       );
       const criticalTasks = leafTasks.filter(
-        (t) =>
-          t.isCritical && t.type === "regular",
+        (t) => t.isCritical && t.type === "regular",
       );
 
       if (config.type === "ratio") {
         const totalPooledDuration = criticalTasks.reduce(
           (acc, t) => acc + ((t.originalEstimate || t.duration) - t.duration),
-          0
+          0,
         );
         if (totalPooledDuration > 0) {
           // CCPM: 削られた安全余裕（プール）の合計の ratio % をプロジェクトバッファとする
-          dynamicProjectBufferHours = totalPooledDuration * (config.ratio / 100);
+          dynamicProjectBufferHours =
+            totalPooledDuration * (config.ratio / 100);
         } else {
           const totalCriticalDuration = criticalTasks.reduce(
             (acc, t) => acc + t.duration,
-            0
+            0,
           );
-          dynamicProjectBufferHours = totalCriticalDuration * (config.ratio / 100);
+          dynamicProjectBufferHours =
+            totalCriticalDuration * (config.ratio / 100);
         }
       } else if (config.type === "hours") {
         dynamicProjectBufferHours = config.hours;
@@ -1387,7 +2295,9 @@ export const useStore = create<State>((set, get) => ({
         );
         validPrecedingTasks.forEach((t) => {
           if ((t as any).baselineEarlyFinish) {
-            const finish = snapToWorkingDay((t as any).baselineEarlyFinish.getTime());
+            const finish = snapToWorkingDay(
+              (t as any).baselineEarlyFinish.getTime(),
+            );
             if (finish > maxEarlyFinish) {
               maxEarlyFinish = finish;
             }
@@ -1398,7 +2308,10 @@ export const useStore = create<State>((set, get) => ({
         if (adjustedEndMs > maxEarlyFinish) {
           const daysDiff =
             (adjustedEndMs - maxEarlyFinish) / (24 * 60 * 60 * 1000);
-          dynamicProjectBufferHours = Math.max(0, daysDiff * (state.workingHoursPerDay || 6)); // Remove round so it's exact
+          dynamicProjectBufferHours = Math.max(
+            0,
+            daysDiff * (state.workingHoursPerDay || 6),
+          ); // Remove round so it's exact
         }
       }
 
@@ -1462,13 +2375,16 @@ export const useStore = create<State>((set, get) => ({
             const actualDiff = adjustedEndMs - maxActualEarlyFinish;
             task.duration = Math.max(
               0,
-              actualDiff / (24 * 60 * 60 * 1000) * (state.workingHoursPerDay || 6), // Use dynamic adjustedEndMs here correctly
+              (actualDiff / (24 * 60 * 60 * 1000)) *
+                (state.workingHoursPerDay || 6), // Use dynamic adjustedEndMs here correctly
             );
           } else {
             task.duration = Math.max(0, dynamicProjectBufferHours - totalDelay);
             // In ratio/hours mode, the literal target end date shifts based on original baseline
             task.earlyStart = new Date(maxActualEarlyFinish);
-            task.earlyFinish = new Date(addWorkingHoursMs(task.earlyStart.getTime(), task.duration));
+            task.earlyFinish = new Date(
+              addWorkingHoursMs(task.earlyStart.getTime(), task.duration),
+            );
           }
           task.endDate = new Date(task.earlyFinish);
         }
@@ -1477,13 +2393,20 @@ export const useStore = create<State>((set, get) => ({
       // Backward pass (Late Start/Finish & Slack)
       let projectEndWithoutBuffer = projectStartDate.getTime();
       sorted.forEach((t) => {
-        if (t.type !== "project_buffer" && t.earlyFinish && t.earlyFinish.getTime() > projectEndWithoutBuffer) {
+        if (
+          t.type !== "project_buffer" &&
+          t.earlyFinish &&
+          t.earlyFinish.getTime() > projectEndWithoutBuffer
+        ) {
           projectEndWithoutBuffer = t.earlyFinish.getTime();
         }
       });
 
       [...sorted].reverse().forEach((task) => {
-        let minLateStart = task.type === "project_buffer" ? task.earlyFinish!.getTime() : projectEndWithoutBuffer;
+        let minLateStart =
+          task.type === "project_buffer"
+            ? task.earlyFinish!.getTime()
+            : projectEndWithoutBuffer;
         // find successors
         const successors = tasks.filter((t) =>
           t.predecessors.includes(task.id),
@@ -1495,11 +2418,36 @@ export const useStore = create<State>((set, get) => ({
         });
 
         task.lateFinish = new Date(minLateStart);
-        task.lateStart = new Date(subWorkingHoursMs(minLateStart, task.duration));
+
+        if (task.type === "project_buffer" || task.type === "feeding_buffer") {
+          task.lateStart = new Date(
+            subWorkingHoursMs(minLateStart, task.duration),
+          );
+        } else {
+          const resourceInfo = state.resources.find(
+            (r) => r.id === task.resourceId,
+          );
+          const resProductivity = resourceInfo?.productivity || 1.0;
+          const resCapacity = resourceInfo?.capacity;
+          const safeProgress = task.progress || 0;
+          const actual =
+            task.actualDuration !== undefined
+              ? task.actualDuration
+              : task.duration * (safeProgress / 100);
+          const remaining =
+            task.remainingDuration !== undefined
+              ? task.remainingDuration
+              : Math.max(0, task.duration - actual);
+          const expectedDuration = actual + remaining;
+          const requiredEffort = expectedDuration / resProductivity;
+          task.lateStart = new Date(
+            subWorkingHoursMs(minLateStart, requiredEffort, resCapacity),
+          );
+        }
 
         task.slack =
           (task.lateFinish.getTime() - task.earlyFinish!.getTime()) /
-            (24 * 60 * 60 * 1000);
+          (24 * 60 * 60 * 1000);
         task.isCritical = task.slack <= 0;
       });
 
@@ -1512,7 +2460,7 @@ export const useStore = create<State>((set, get) => ({
         let maxEnd = 0;
         let maxLateEnd = 0;
         let minSlack = Number.MAX_SAFE_INTEGER;
-        
+
         let totalDuration = 0;
         let totalActualDuration = 0;
         let totalRemainingDuration = 0;
@@ -1528,10 +2476,22 @@ export const useStore = create<State>((set, get) => ({
           if (c.lateFinish && c.lateFinish.getTime() > maxLateEnd)
             maxLateEnd = c.lateFinish.getTime();
           if (c.slack !== undefined && c.slack < minSlack) minSlack = c.slack;
-          
+
           totalDuration += c.duration;
-          totalActualDuration += (c.actualDuration !== undefined ? c.actualDuration : (c.duration * ((c.progress||0)/100)));
-          totalRemainingDuration += (c.remainingDuration !== undefined ? c.remainingDuration : Math.max(0, c.duration - (c.actualDuration !== undefined ? c.actualDuration : (c.duration * ((c.progress||0)/100)))));
+          totalActualDuration +=
+            c.actualDuration !== undefined
+              ? c.actualDuration
+              : c.duration * ((c.progress || 0) / 100);
+          totalRemainingDuration +=
+            c.remainingDuration !== undefined
+              ? c.remainingDuration
+              : Math.max(
+                  0,
+                  c.duration -
+                    (c.actualDuration !== undefined
+                      ? c.actualDuration
+                      : c.duration * ((c.progress || 0) / 100)),
+                );
         });
 
         const parent = tasks.find((t) => t.id === parentId);
@@ -1540,16 +2500,19 @@ export const useStore = create<State>((set, get) => ({
           parent.earlyFinish = new Date(maxEnd);
           parent.startDate = new Date(minStart);
           parent.endDate = new Date(maxEnd);
-          
+
           parent.duration = totalDuration;
           parent.actualDuration = totalActualDuration;
           parent.remainingDuration = totalRemainingDuration;
-          
+
           parent.isCritical = minSlack <= 0;
           parent.slack = minSlack !== Number.MAX_SAFE_INTEGER ? minSlack : 0;
 
           const expectedWork = totalActualDuration + totalRemainingDuration;
-          parent.progress = expectedWork > 0 ? Math.round((totalActualDuration / expectedWork) * 100) : 0;
+          parent.progress =
+            expectedWork > 0
+              ? Math.round((totalActualDuration / expectedWork) * 100)
+              : 0;
         }
       };
 
@@ -1564,10 +2527,16 @@ export const useStore = create<State>((set, get) => ({
       // Calculate feeding buffers for non-critical edges (Plan 2)
       const feedRatio = get().bufferConfig.feedingBufferRatio / 100;
       tasks.forEach((task) => {
-        if (!task.isCritical && task.type === "regular" && !parentTaskIds.has(task.id)) {
-          const successors = tasks.filter((t) => t.predecessors.includes(task.id));
+        if (
+          !task.isCritical &&
+          task.type === "regular" &&
+          !parentTaskIds.has(task.id)
+        ) {
+          const successors = tasks.filter((t) =>
+            t.predecessors.includes(task.id),
+          );
           const hasCriticalSuccessor = successors.some((t) => t.isCritical);
-          
+
           if (hasCriticalSuccessor) {
             // Calculate chain length
             const visited = new Set<string>();
@@ -1584,7 +2553,10 @@ export const useStore = create<State>((set, get) => ({
             };
             const chainLen = walkBack(task.id);
             // Limit buffer to slack hours
-            task.calculatedFeedingBuffer = Math.min(chainLen * feedRatio, (task.slack || 0) * (state.workingHoursPerDay || 6));
+            task.calculatedFeedingBuffer = Math.min(
+              chainLen * feedRatio,
+              (task.slack || 0) * (state.workingHoursPerDay || 6),
+            );
           } else {
             task.calculatedFeedingBuffer = 0;
           }

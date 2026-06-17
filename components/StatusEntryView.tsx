@@ -32,8 +32,16 @@ export default function StatusEntryView() {
       const pastLogs = taskStatusLogs.filter(l => l.taskId === t.id && l.date <= selectedDate).sort((a,b) => b.date.localeCompare(a.date));
       const latestLog = pastLogs.length > 0 ? pastLogs[0] : null;
 
+      let defaultRemaining;
+      if (latestLog) {
+         const intermediateLogs = dailyLogs.filter(l => l.taskId === t.id && l.date > latestLog.date && l.date <= selectedDate);
+         const intermediateHours = intermediateLogs.reduce((sum, l) => sum + l.hours, 0);
+         defaultRemaining = Math.max(0, latestLog.remainingDuration - intermediateHours);
+      } else {
+         defaultRemaining = Math.max(0, t.duration - actualDuration);
+      }
+
       const defaultProgress = latestLog ? latestLog.progress : (t.progress || 0);
-      const defaultRemaining = latestLog ? latestLog.remainingDuration : Math.max(0, t.duration - actualDuration);
       
       return {
         task: t,

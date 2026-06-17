@@ -21,21 +21,33 @@ export default function WeeklyCalendarView({
   logs: DailyLog[];
   resources?: Resource[];
   currentWeekDays: { dateStr: string; shortName: string; dayStr: string }[];
-  selectedResourceId: string | 'all' | 'unassigned';
-  addDailyLog: (taskId: string, date: string, hours: number, startTime: number, resourceId?: string) => void;
+  selectedResourceId: string | "all" | "unassigned";
+  addDailyLog: (
+    taskId: string,
+    date: string,
+    hours: number,
+    startTime: number,
+    resourceId?: string,
+  ) => void;
   updateDailyLogById: (logId: string, hours: number, startTime: number) => void;
   removeDailyLogById: (logId: string) => void;
 }) {
-  const [dragPreview, setDragPreview] = useState<{ date: string; hour: number; taskId: string; taskName: string; duration: number } | null>(null);
+  const [dragPreview, setDragPreview] = useState<{
+    date: string;
+    hour: number;
+    taskId: string;
+    taskName: string;
+    duration: number;
+  } | null>(null);
   const draggingTaskIdRef = useRef<string | null>(null);
 
   const { assignedTasks, unassignedTasks } = useMemo(() => {
     let assigned: Task[] = [];
     let unassigned: Task[] = [];
-    
-    tasks.forEach(t => {
-      const resId = t.resourceId || 'unassigned';
-      if (selectedResourceId === 'all') {
+
+    tasks.forEach((t) => {
+      const resId = t.resourceId || "unassigned";
+      if (selectedResourceId === "all") {
         assigned.push(t);
       } else if (resId === selectedResourceId) {
         assigned.push(t);
@@ -43,29 +55,31 @@ export default function WeeklyCalendarView({
         unassigned.push(t);
       }
     });
-    
+
     return { assignedTasks: assigned, unassignedTasks: unassigned };
   }, [tasks, selectedResourceId]);
 
   const logsByDate = useMemo(() => {
     const acc: Record<string, DailyLog[]> = {};
-    currentWeekDays.forEach(wd => acc[wd.dateStr] = []);
-    
-    const taskMap = new Map(tasks.map(t => [t.id, t]));
-    
-    logs.forEach(log => {
+    currentWeekDays.forEach((wd) => (acc[wd.dateStr] = []));
+
+    const taskMap = new Map(tasks.map((t) => [t.id, t]));
+
+    logs.forEach((log) => {
       const task = taskMap.get(log.taskId);
-      // Show log if explicitly logged by this selected resource, 
+      // Show log if explicitly logged by this selected resource,
       // or if it lacks a resource ID but the task belongs to the selected resource.
       let belongsToSelected = false;
-      if (selectedResourceId === 'all') {
+      if (selectedResourceId === "all") {
         belongsToSelected = true;
-      } else if (selectedResourceId === 'unassigned') {
+      } else if (selectedResourceId === "unassigned") {
         belongsToSelected = !log.resourceId;
       } else {
-        belongsToSelected = log.resourceId === selectedResourceId || (!log.resourceId && task?.resourceId === selectedResourceId);
+        belongsToSelected =
+          log.resourceId === selectedResourceId ||
+          (!log.resourceId && task?.resourceId === selectedResourceId);
       }
-      
+
       if (acc[log.date] && belongsToSelected) {
         acc[log.date].push(log);
       }
@@ -80,55 +94,64 @@ export default function WeeklyCalendarView({
     const taskId = e.dataTransfer.getData("taskId");
     const durationStr = e.dataTransfer.getData("taskDuration");
     if (!taskId) return;
-    
+
     const duration = parseFloat(durationStr) || 1;
-    
+
     const rect = e.currentTarget.getBoundingClientRect();
     const dropY = e.clientY - rect.top;
     let droppedHour = HOURS_START + snapToQuarterHour(dropY / HOUR_HEIGHT);
-    droppedHour = Math.min(HOURS_END - duration, Math.max(HOURS_START, droppedHour));
-    
+    droppedHour = Math.min(
+      HOURS_END - duration,
+      Math.max(HOURS_START, droppedHour),
+    );
+
     // Determine the resource to assign the time log to
     let targetResourceId: string | undefined = undefined;
-    if (selectedResourceId !== 'all' && selectedResourceId !== 'unassigned') {
+    if (selectedResourceId !== "all" && selectedResourceId !== "unassigned") {
       targetResourceId = selectedResourceId;
     } else {
-      const task = tasks.find(t => t.id === taskId);
+      const task = tasks.find((t) => t.id === taskId);
       targetResourceId = task?.resourceId;
     }
-    
+
     addDailyLog(taskId, dateStr, duration, droppedHour, targetResourceId);
     setDragPreview(null);
   };
 
-  const handleDragOver = (dateStr: string, e: React.DragEvent<HTMLDivElement>) => {
+  const handleDragOver = (
+    dateStr: string,
+    e: React.DragEvent<HTMLDivElement>,
+  ) => {
     e.preventDefault();
     e.stopPropagation();
-    
+
     const rect = e.currentTarget.getBoundingClientRect();
     const dropY = e.clientY - rect.top;
     let hoveredHour = HOURS_START + snapToQuarterHour(dropY / HOUR_HEIGHT);
-    
+
     let taskName = "配置...";
     let duration = 1;
 
     if (draggingTaskIdRef.current) {
-       const draggedTask = tasks.find(t => t.id === draggingTaskIdRef.current);
-       if (draggedTask) {
-          taskName = draggedTask.name;
-          // You could calculate remaining duration here if you wanted dynamically:
-          // duration = Math.min(HOURS_END - HOURS_START, Math.max(0.5, draggedTask.duration - (draggedTask.actualDuration || 0)));
-       }
+      const draggedTask = tasks.find((t) => t.id === draggingTaskIdRef.current);
+      if (draggedTask) {
+        taskName = draggedTask.name;
+        // You could calculate remaining duration here if you wanted dynamically:
+        // duration = Math.min(HOURS_END - HOURS_START, Math.max(0.5, draggedTask.duration - (draggedTask.actualDuration || 0)));
+      }
     }
 
-    hoveredHour = Math.min(HOURS_END - duration, Math.max(HOURS_START, hoveredHour));
-    
+    hoveredHour = Math.min(
+      HOURS_END - duration,
+      Math.max(HOURS_START, hoveredHour),
+    );
+
     setDragPreview({
       date: dateStr,
       hour: hoveredHour,
       taskId: draggingTaskIdRef.current || "",
       taskName,
-      duration
+      duration,
     });
   };
 
@@ -154,13 +177,13 @@ export default function WeeklyCalendarView({
               {selectedResourceId === 'all' || selectedResourceId === 'unassigned' ? 'タスク一覧' : 'アサイン済み'}
             </div>
           )}
+          
           {assignedTasks.map(task => (
-            <div
-              key={task.id}
-              draggable
+            <div 
+              key={task.id} 
+              draggable 
               onDragStart={(e) => {
-                e.dataTransfer.setData("taskId", task.id);
-                e.dataTransfer.setData("taskDuration", "1"); 
+                e.dataTransfer.setData('taskId', task.id);
                 draggingTaskIdRef.current = task.id;
               }}
               onDragEnd={() => {
@@ -187,17 +210,17 @@ export default function WeeklyCalendarView({
               </div>
             </>
           )}
+
           {assignedTasks.length === 0 && unassignedTasks.length === 0 && (
             <div className="p-4 text-center text-xs text-slate-400">タスクがありません</div>
           )}
           
           {unassignedTasks.map(task => (
-            <div
-              key={task.id}
-              draggable
+            <div 
+              key={task.id} 
+              draggable 
               onDragStart={(e) => {
-                e.dataTransfer.setData("taskId", task.id);
-                e.dataTransfer.setData("taskDuration", "1"); 
+                e.dataTransfer.setData('taskId', task.id);
                 draggingTaskIdRef.current = task.id;
               }}
               onDragEnd={() => {
@@ -248,9 +271,9 @@ export default function WeeklyCalendarView({
           </div>
 
           <div className="flex flex-1 relative">
-            {currentWeekDays.map(wd => (
-              <div 
-                key={wd.dateStr} 
+            {currentWeekDays.map((wd) => (
+              <div
+                key={wd.dateStr}
                 className="calendar-column flex-1 relative border-r border-slate-100 last:border-r-0 group hover:bg-slate-50 transition-colors"
                 onDrop={(e) => handleDrop(wd.dateStr, e)}
                 onDragOver={(e) => handleDragOver(wd.dateStr, e)}
@@ -261,22 +284,30 @@ export default function WeeklyCalendarView({
                 ))}
 
                 {/* Blocks */}
-                {logsByDate[wd.dateStr]?.map(log => {
-                   const task = tasks.find(t => t.id === log.taskId);
-                   const isConflicting = logsByDate[wd.dateStr].some(
-                     oLog => oLog.id !== log.id && Math.max(0, Math.min((log.startTime||8) + log.hours, (oLog.startTime || 8) + oLog.hours) - Math.max((log.startTime||8), (oLog.startTime || 8))) > 0
-                   );
+                {logsByDate[wd.dateStr]?.map((log) => {
+                  const task = tasks.find((t) => t.id === log.taskId);
+                  const isConflicting = logsByDate[wd.dateStr].some(
+                    (oLog) =>
+                      oLog.id !== log.id &&
+                      Math.max(
+                        0,
+                        Math.min(
+                          (log.startTime || 8) + log.hours,
+                          (oLog.startTime || 8) + oLog.hours,
+                        ) - Math.max(log.startTime || 8, oLog.startTime || 8),
+                      ) > 0,
+                  );
 
-                   return (
-                     <CalendarBlock
-                       key={log.id}
-                       log={log}
-                       taskName={task?.name || 'Unknown'}
-                       isConflicting={isConflicting}
-                       updateDailyLogById={updateDailyLogById}
-                       removeDailyLogById={removeDailyLogById}
-                     />
-                   )
+                  return (
+                    <CalendarBlock
+                      key={log.id}
+                      log={log}
+                      taskName={task?.name || "Unknown"}
+                      isConflicting={isConflicting}
+                      updateDailyLogById={updateDailyLogById}
+                      removeDailyLogById={removeDailyLogById}
+                    />
+                  );
                 })}
 
                 {/* Drag Ghost */}
@@ -329,10 +360,13 @@ function CalendarBlock({
   const formatTime = (hourNum: number) => {
     const h = Math.floor(hourNum);
     const m = Math.round((hourNum % 1) * 60);
-    return `${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}`;
+    return `${h.toString().padStart(2, "0")}:${m.toString().padStart(2, "0")}`;
   };
 
-  const handlePointerDown = (type: 'top' | 'bottom' | 'move', e: React.PointerEvent) => {
+  const handlePointerDown = (
+    type: "top" | "bottom" | "move",
+    e: React.PointerEvent,
+  ) => {
     e.stopPropagation();
     const startY = e.clientY;
     const initialStart = localStart;
@@ -342,15 +376,24 @@ function CalendarBlock({
       const deltaY = ev.clientY - startY;
       const deltaHrs = snapToQuarterHour(deltaY / HOUR_HEIGHT);
 
-      if (type === 'move') {
+      if (type === "move") {
         let newStart = initialStart + deltaHrs;
-        newStart = Math.max(HOURS_START, Math.min(HOURS_END - initialHours, newStart));
+        newStart = Math.max(
+          HOURS_START,
+          Math.min(HOURS_END - initialHours, newStart),
+        );
         setLocalStart(newStart);
-      } else if (type === 'bottom') {
-        const newHours = Math.max(0.25, Math.min(HOURS_END - initialStart, initialHours + deltaHrs));
+      } else if (type === "bottom") {
+        const newHours = Math.max(
+          0.25,
+          Math.min(HOURS_END - initialStart, initialHours + deltaHrs),
+        );
         setLocalHours(newHours);
-      } else if (type === 'top') {
-        const newStart = Math.max(HOURS_START, Math.min(initialStart + initialHours - 0.25, initialStart + deltaHrs));
+      } else if (type === "top") {
+        const newStart = Math.max(
+          HOURS_START,
+          Math.min(initialStart + initialHours - 0.25, initialStart + deltaHrs),
+        );
         const newHours = initialHours - (newStart - initialStart);
         setLocalStart(newStart);
         setLocalHours(Math.max(0.25, newHours));
@@ -370,12 +413,12 @@ function CalendarBlock({
     const onGlobalUp = () => {
       if ((log.startTime || 8) !== localStart || log.hours !== localHours) {
         if (localHours !== log.hours || localStart !== (log.startTime || 8)) {
-           updateDailyLogById(log.id, localHours, localStart);
+          updateDailyLogById(log.id, localHours, localStart);
         }
       }
     };
-    window.addEventListener('pointerup', onGlobalUp);
-    return () => window.removeEventListener('pointerup', onGlobalUp);
+    window.addEventListener("pointerup", onGlobalUp);
+    return () => window.removeEventListener("pointerup", onGlobalUp);
   }, [localStart, localHours, updateDailyLogById, log]);
 
   const topPx = (localStart - HOURS_START) * HOUR_HEIGHT;
@@ -391,7 +434,7 @@ function CalendarBlock({
       style={{ top: topPx, height: heightPx }}
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
-      onPointerDown={(e) => handlePointerDown('move', e)}
+      onPointerDown={(e) => handlePointerDown("move", e)}
     >
       <div 
         className="h-2 w-full cursor-ns-resize shrink-0 flex justify-center items-center group"

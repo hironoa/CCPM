@@ -6,7 +6,7 @@ import WeeklyCalendarView from "./WeeklyCalendarView";
 import { List, CalendarClock, CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
 
 export default function TimesheetView() {
-  const { tasks, resources, dailyLogs, updateDailyLog, addDailyLog, updateDailyLogById, removeDailyLogById, updateTask } = useStore();
+  const { tasks, resources, dailyLogs, taskStatusLogs, updateDailyLog, addDailyLog, updateDailyLogById, removeDailyLogById, updateTask } = useStore();
   const [selectedDate, setSelectedDate] = useState(
     new Date().toISOString().split("T")[0]
   );
@@ -68,9 +68,23 @@ export default function TimesheetView() {
     return dailyLogs.filter((l) => l.taskId === taskId && l.date === date);
   };
 
+  const getRemainingForDate = (task: any, date: string) => {
+    const pastLogs = taskStatusLogs.filter(l => l.taskId === task.id && l.date <= date).sort((a,b) => b.date.localeCompare(a.date));
+    const taskDailyLogs = dailyLogs.filter(l => l.taskId === task.id && l.date <= date);
+
+    if (pastLogs.length > 0) {
+      const latestStatusDate = pastLogs[0].date;
+      const baseRem = pastLogs[0].remainingDuration;
+      const consumedAfterStatus = taskDailyLogs.filter(l => l.date > latestStatusDate).reduce((sum, l) => sum + l.hours, 0);
+      return Math.max(0, baseRem - consumedAfterStatus);
+    } else {
+      const actual = taskDailyLogs.reduce((sum, l) => sum + l.hours, 0);
+      return Math.max(0, task.duration - actual);
+    }
+  };
+
   const getRemaining = (task: any) => {
-    if (task.remainingDuration !== undefined) return task.remainingDuration;
-    return Math.max(0, task.duration - (task.actualDuration || 0));
+    return getRemainingForDate(task, selectedDate);
   };
 
   // For timeline view, group active tasks by resource
@@ -201,39 +215,33 @@ export default function TimesheetView() {
           <div className="min-w-[1000px]">
             <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-medium text-sm sticky top-0 z-10">
-                <th className="p-4 pl-6 min-w-[250px]">タスク</th>
-                <th className="p-4 w-20 text-center border-r border-slate-100">予定</th>
+              <tr className="bg-slate-50 border-b border-slate-300 text-slate-600 font-medium text-sm sticky top-0 z-10">
+                <th className="p-3 pl-6 min-w-[250px] font-semibold">タスク</th>
+                <th className="p-3 w-16 text-center border-l border-slate-300 font-semibold">予定</th>
                 {currentWeekDays.map(wd => (
-                  <th key={wd.dateStr} className={`p-2 w-16 text-center ${wd.shortName === '土' ? 'bg-blue-50/50 text-blue-700' : wd.shortName === '日' ? 'bg-red-50/50 text-red-700' : ''}`}>
-                    <div className="text-[10px] font-normal leading-tight opacity-70">{wd.shortName}</div>
-                    <div className="text-xs">{wd.dayStr}</div>
+                  <th key={wd.dateStr} className={`p-2 w-16 text-center border-l border-slate-300 ${wd.shortName === '土' ? 'bg-blue-50/30 text-blue-700' : wd.shortName === '日' ? 'bg-red-50/40 text-red-700' : ''}`}>
+                    <div className="text-[10px] font-medium leading-tight opacity-70">{wd.shortName}</div>
+                    <div className="text-sm font-semibold mt-0.5 mb-1">{wd.dayStr}</div>
                   </th>
                 ))}
-                <th className="p-4 w-24 text-center border-l border-slate-100">
-                  <div className="text-[10px] text-slate-400 mb-1 font-normal leading-tight">全累計</div>
-                  <div className="text-xs">実績(h)</div>
-                </th>
-                <th className="p-4 w-24 pb-4 text-center">
-                  <div className="text-[10px] text-slate-400 mb-1 font-normal leading-tight">現在</div>
-                  <div className="text-xs">残(h)</div>
+                <th className="p-3 w-20 text-center border-l border-slate-300 font-semibold">
+                  <div className="text-[10px] text-slate-400 mb-0.5 font-normal leading-tight">全累計/最新</div>
+                  <div className="text-xs">実績 / 残</div>
                 </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody className="bg-white">
               {activeTasks.map((task) => {
-                const remaining = getRemaining(task);
+                const allTaskLogs = taskStatusLogs.filter(l => l.taskId === task.id).sort((a,b) => b.date.localeCompare(a.date));
+                const overallLatestRemaining = allTaskLogs.length > 0 ? allTaskLogs[0].remainingDuration : Math.max(0, task.duration - (task.actualDuration || 0));
 
                 return (
-                  <tr
-                    key={task.id}
-                    className="hover:bg-slate-50/70 transition-colors group"
-                  >
-                    <td className="p-4 pl-6">
+                  <tr key={task.id} className="hover:bg-slate-50/50 transition-colors group">
+                    <td className="p-4 pl-6 border-b border-slate-300">
                       <div className="font-medium text-sm text-slate-800 leading-tight">
                         {task.name}
                       </div>
-                      <div className="flex gap-2 mt-1.5 items-center flex-wrap">
+                      <div className="flex gap-2 mt-2 items-center flex-wrap">
                         <span
                           className={`px-1.5 py-0.5 rounded text-[10px] font-medium leading-none ${
                             task.status === "in_progress"
@@ -254,49 +262,59 @@ export default function TimesheetView() {
                         )}
                       </div>
                     </td>
-                    <td className="p-2 font-mono text-slate-400 text-center text-xs border-r border-slate-100">
-                      {task.duration}h
+                    <td className="p-2 font-mono text-slate-500 text-center text-sm border-l border-b border-slate-300">
+                      {task.duration}<span className="text-[10px] text-slate-400 ml-0.5">h</span>
                     </td>
                     {currentWeekDays.map(wd => {
                       const dayLogs = getLogsForDate(task.id, wd.dateStr);
                       const totalHours = dayLogs.reduce((acc, l) => acc + l.hours, 0);
                       const hoursStr = totalHours > 0 ? totalHours : "";
+                      const isSelected = selectedDate === wd.dateStr;
                       return (
-                        <td key={wd.dateStr} className={`p-1.5 text-center ${selectedDate === wd.dateStr ? 'bg-blue-50/30' : ''}`}>
-                          <input
-                            type="number"
-                            min={0}
-                            step={0.25}
-                            value={hoursStr}
-                            placeholder="-"
-                            onChange={(e) => {
-                              const valStr = e.target.value;
-                              const valNum = Number(valStr) || 0;
-                              const startTime = dayLogs.length > 0 ? dayLogs[0].startTime : undefined;
-                              updateDailyLog(task.id, wd.dateStr, valStr === "" ? 0 : valNum, startTime);
-                            }}
-                            className="w-14 border border-transparent hover:border-slate-300 focus:border-blue-500 focus:ring-1 focus:ring-blue-200 rounded px-1 py-1 font-mono text-center text-xs transition-all outline-none bg-slate-50 group-hover:bg-white"
-                          />
+                        <td key={wd.dateStr} className={`p-0 border-l border-b border-slate-300 h-[64px] ${isSelected ? 'bg-slate-50' : ''}`}>
+                          <div className="flex flex-col h-full relative group/cell">
+                            <input
+                              title="実績工数"
+                              type="number"
+                              min={0}
+                              step={0.25}
+                              value={hoursStr}
+                              placeholder="-"
+                              onChange={(e) => {
+                                const valStr = e.target.value;
+                                const valNum = Number(valStr) || 0;
+                                const startTime = dayLogs.length > 0 ? dayLogs[0].startTime : undefined;
+                                updateDailyLog(task.id, wd.dateStr, valStr === "" ? 0 : valNum, startTime);
+                              }}
+                              className="flex-1 w-full bg-transparent hover:bg-black/5 focus:bg-white text-center font-mono text-sm font-semibold text-slate-700 outline-none focus:ring-1 focus:ring-blue-400 transition-all border-b border-dashed border-slate-300 placeholder:text-slate-300"
+                            />
+                            <input
+                              title="残工数"
+                              type="number"
+                              min={0}
+                              step={0.25}
+                              value={getRemainingForDate(task, wd.dateStr)}
+                              placeholder="0"
+                              onChange={(e) => {
+                                const valStr = e.target.value;
+                                const valNum = Number(valStr) || 0;
+                                updateTask(task.id, { remainingDuration: valStr === "" ? 0 : valNum, asOfDate: wd.dateStr });
+                              }}
+                              className="flex-1 w-full bg-blue-50/20 hover:bg-blue-100/50 focus:bg-white text-center font-mono text-xs font-medium text-blue-600 outline-none focus:ring-1 focus:ring-blue-400 transition-all placeholder:text-blue-300/50"
+                            />
+                          </div>
                         </td>
-                      )
+                      );
                     })}
-                    <td className="p-2 font-mono font-medium text-slate-600 text-center text-xs border-l border-slate-100">
-                      {task.actualDuration || 0}
-                    </td>
-                    <td className="p-2 text-center border-l bg-slate-50/30 border-slate-100">
-                      <input
-                        type="number"
-                        min={0}
-                        step={0.25}
-                        value={remaining}
-                        placeholder="0"
-                        onChange={(e) => {
-                          const valStr = e.target.value;
-                          const valNum = Number(valStr) || 0;
-                          updateTask(task.id, { remainingDuration: valStr === "" ? 0 : valNum });
-                        }}
-                        className="w-16 border border-transparent hover:border-blue-300 focus:border-blue-500 focus:ring-1 focus:ring-blue-200 bg-blue-50/50 text-blue-700 rounded px-1 py-1 font-mono font-medium text-center text-xs transition-all outline-none group-hover:bg-blue-50"
-                      />
+                    <td className="p-0 border-l border-b border-slate-300 bg-slate-50/30 h-[64px]">
+                        <div className="flex flex-col h-full">
+                            <div className="flex-1 flex items-center justify-center font-mono text-sm font-semibold text-slate-700 border-b border-dashed border-slate-300">
+                                {task.actualDuration || 0}
+                            </div>
+                            <div className="flex-1 flex items-center justify-center font-mono text-xs font-semibold text-blue-700 bg-blue-50/50">
+                                {overallLatestRemaining}
+                            </div>
+                        </div>
                     </td>
                   </tr>
                 );
@@ -328,6 +346,8 @@ export default function TimesheetView() {
               const rTaskIds = rTasks.map(t => t.id);
               const rLogs = dailyLogs.filter(l => l.date === selectedDate && rTaskIds.includes(l.taskId));
               
+              if (rTasks.length === 0) return null;
+
               return (
                 <div key={resId} className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
                   <div className="bg-slate-50/80 p-3 px-4 border-b border-slate-200 font-bold text-slate-700 flex items-center justify-between">
@@ -343,6 +363,7 @@ export default function TimesheetView() {
                             task={task} 
                             logs={getLogsForDate(task.id, selectedDate)} 
                             otherLogs={otherLogs}
+                            taskStatusLogs={taskStatusLogs}
                             selectedDate={selectedDate} 
                             addDailyLog={addDailyLog}
                             updateDailyLogById={updateDailyLogById}

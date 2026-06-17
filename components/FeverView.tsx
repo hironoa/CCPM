@@ -1,9 +1,9 @@
 'use client';
 import { useStore } from '@/lib/store';
-import { Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine, Scatter, ComposedChart, ReferenceDot, Line } from 'recharts';
+import { Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Scatter, ComposedChart, ReferenceDot } from 'recharts';
 
 export default function FeverView() {
-  const { tasks, bufferConfig, setBufferConfig, getProjectBufferHours, feverHistory, feverZones, setFeverZones } = useStore();
+  const { tasks, bufferConfig, setBufferConfig, getProjectBufferHours, feverZones, setFeverZones, dailyLogs, taskStatusLogs } = useStore();
 
   const leafTasks = tasks.filter(t => !tasks.some(p => p.parentId === t.id));
   const criticalTasks = leafTasks.filter(t => t.isCritical && t.type === 'regular');
@@ -52,11 +52,51 @@ export default function FeverView() {
     getYValues(100),
   ];
 
-  const historyData = (feverHistory || []).map(h => ({
-    x: h.ccProgress,
-    y: h.bufferConsumption,
-    date: h.date,
-  })).sort((a, b) => a.date.localeCompare(b.date));
+  // Dynamically calculate history data per day based on historical logs
+  const allDates = Array.from(new Set([
+    ...dailyLogs.map(l => l.date),
+    ...taskStatusLogs.map(l => l.date)
+  ])).sort();
+
+  const historyData = allDates.map(dateStr => {
+    let histCompletedCritical = 0;
+    let histDelay = 0;
+
+    leafTasks.forEach(t => {
+       if (t.isCritical && t.type === 'regular') {
+           const taskDailyLogs = dailyLogs.filter(l => l.taskId === t.id && l.date <= dateStr);
+           const actual = taskDailyLogs.reduce((acc, l) => acc + l.hours, 0);
+           
+           const pastStatusLogs = taskStatusLogs.filter(l => l.taskId === t.id && l.date <= dateStr).sort((a,b) => b.date.localeCompare(a.date));
+           
+           let remaining = 0;
+           if (pastStatusLogs.length > 0) {
+              const latestStatusDate = pastStatusLogs[0].date;
+              const consumedAfterStatus = taskDailyLogs.filter(l => l.date > latestStatusDate).reduce((acc, l) => acc + l.hours, 0);
+              remaining = Math.max(0, pastStatusLogs[0].remainingDuration - consumedAfterStatus);
+           } else {
+              remaining = Math.max(0, t.duration - actual);
+           }
+           
+           const expectedTotal = actual + remaining;
+           const progressPct = expectedTotal > 0 ? (actual / expectedTotal) : 0;
+           
+           histCompletedCritical += t.duration * progressPct;
+           
+           const taskDelay = expectedTotal - t.duration;
+           if (taskDelay > 0) histDelay += taskDelay;
+       }
+    });
+
+    const histCcProgress = totalCriticalDuration > 0 ? (histCompletedCritical / totalCriticalDuration) * 100 : 0;
+    const histBufferConsumption = projectBuffer > 0 ? (histDelay / projectBuffer) * 100 : 0;
+
+    return {
+      x: histCcProgress,
+      y: histBufferConsumption,
+      date: dateStr,
+    };
+  });
 
   const remainingBuffer = projectBuffer - delay;
 
@@ -111,9 +151,14 @@ export default function FeverView() {
                  domain={[0, 100]} 
                  label={{ value: 'バッファ消費 (%)', angle: -90, position: 'insideLeft' }} 
               />
-              <Tooltip cursor={{ strokeDasharray: '3 3' }} formatter={(value: any, name: any) => {
-                 if (name === 'current') return [`${Number(value).toFixed(1)}%`, 'バッファ消費'];
-                 return null;
+              <Tooltip cursor={{ strokeDasharray: '3 3' }} formatter={(value: any, name: any, props: any) => {
+                 if (name === '消費') return [`${Number(value).toFixed(1)}%`, 'バッファ消費'];
+                 return [`${Number(value).toFixed(1)}%`, name];
+              }} labelFormatter={(label, payload) => {
+                 if (payload && payload.length > 0 && payload[0].payload.date) {
+                    return `進捗: ${Number(label).toFixed(1)}% (${payload[0].payload.date})`;
+                 }
+                 return `進捗: ${Number(label).toFixed(1)}%`;
               }} />
               
               {/* Stacked areas to form the background zones */}
@@ -122,7 +167,7 @@ export default function FeverView() {
               <Area data={chartData} type="monotone" dataKey="yRed" stackId="1" stroke="none" fill="#ef4444" fillOpacity={0.2} activeDot={false} isAnimationActive={false} />
               
               {historyData.length > 0 && (
-                 <Scatter data={historyData} line={{ stroke: '#2563eb', strokeWidth: 2 }} shape="circle" fill="#2563eb" />
+                 <Scatter data={historyData} name="消費" line={{ stroke: '#2563eb', strokeWidth: 2 }} shape="circle" fill="#2563eb" />
               )}
               
               <ReferenceDot x={ccProgress} y={bufferConsumption} r={6} fill="#eab308" stroke="#ffffff" strokeWidth={2} />

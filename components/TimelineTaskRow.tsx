@@ -142,6 +142,7 @@ export default function TimelineTaskRow({
   task,
   logs,
   otherLogs = [],
+  taskStatusLogs = [],
   selectedDate,
   addDailyLog,
   updateDailyLogById,
@@ -151,11 +152,12 @@ export default function TimelineTaskRow({
   task: Task;
   logs: DailyLog[];
   otherLogs?: DailyLog[];
+  taskStatusLogs?: any[];
   selectedDate: string;
   addDailyLog: (taskId: string, date: string, hours: number, startTime: number) => void;
   updateDailyLogById: (logId: string, hours: number, startTime: number) => void;
   removeDailyLogById: (logId: string) => void;
-  updateTask: (id: string, updates: Partial<Task>) => void;
+  updateTask: (id: string, updates: Partial<Task> & { asOfDate?: string }) => void;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [isHovered, setIsHovered] = useState(false);
@@ -175,10 +177,26 @@ export default function TimelineTaskRow({
   };
 
   const totalHoursForDay = logs.reduce((acc, log) => acc + log.hours, 0);
-  const remaining = task.remainingDuration !== undefined ? task.remainingDuration : Math.max(0, task.duration - (task.actualDuration || 0));
+  
+  const remaining = (() => {
+    const historicalLogs = taskStatusLogs.filter(l => l.taskId === task.id && l.date <= selectedDate).sort((a,b) => b.date.localeCompare(a.date));
+    const latestStatusDate = historicalLogs.length > 0 ? historicalLogs[0].date : null;
+    
+    const allRelevantLogs = [...logs, ...(otherLogs || [])].filter(l => l.date <= selectedDate);
+
+    if (latestStatusDate) {
+      const baseRem = historicalLogs[0].remainingDuration;
+      const laterLogs = allRelevantLogs.filter(l => l.date > latestStatusDate);
+      const consumedAfterStatus = laterLogs.reduce((sum, l) => sum + l.hours, 0);
+      return Math.max(0, baseRem - consumedAfterStatus);
+    } else {
+      const actual = allRelevantLogs.reduce((sum, l) => sum + l.hours, 0);
+      return Math.max(0, task.duration - actual);
+    }
+  })();
 
   return (
-    <div className="flex items-center py-2 border-b border-slate-100 group">
+    <div className="flex items-center py-2 border-b border-slate-200 group">
       <div className="w-64 shrink-0 px-4">
         <div className="font-medium text-sm text-slate-800 leading-tight truncate" title={task.name}>{task.name}</div>
         <div className="flex gap-2 items-center mt-1">
@@ -252,7 +270,7 @@ export default function TimelineTaskRow({
             onChange={(e) => {
               const valStr = e.target.value;
               const valNum = Number(valStr) || 0;
-              updateTask(task.id, { remainingDuration: valStr === "" ? 0 : valNum });
+              updateTask(task.id, { remainingDuration: valStr === "" ? 0 : valNum, asOfDate: selectedDate });
             }}
             className="w-16 border border-slate-200 hover:border-blue-300 focus:border-blue-500 focus:ring-1 focus:ring-blue-200 bg-white text-blue-700 rounded px-1 py-0.5 font-mono font-medium text-center text-sm transition-all outline-none"
           />
