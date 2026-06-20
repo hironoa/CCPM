@@ -141,24 +141,11 @@ export default function TimesheetView() {
 
   return (
     <div
-      className={`p-6 h-full flex flex-col bg-slate-50 w-full ${viewMode === "calendar" ? "overflow-hidden" : "overflow-y-auto"}`}
+      className={`flex flex-col h-full bg-white select-none ${viewMode === "calendar" ? "overflow-hidden" : "overflow-y-auto"}`}
     >
-      <div className="mb-4 flex flex-col gap-4">
-        <div className="flex flex-wrap justify-between items-center gap-4">
-          <div>
-            <h2 className="text-xl font-bold text-slate-800 whitespace-nowrap">
-              タイムシート
-            </h2>
-            <p className="text-sm text-slate-500 mt-1">
-              {viewMode === "list" && "週間の実績工数をまとめて入力します。"}
-              {viewMode === "timeline" &&
-                "1日の実績工数をタイムラインで入力します。"}
-              {viewMode === "calendar" &&
-                "１週間分の実績をカレンダー形式で入力します。"}
-            </p>
-          </div>
-
-          <div className="flex items-center gap-1 bg-slate-200/50 p-1 rounded-lg">
+      <div className="flex flex-col gap-4 p-4 sm:px-6 shrink-0 bg-white border-b border-slate-200">
+        <div className="flex justify-end">
+          <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-lg border border-slate-200/60 shadow-sm">
             <button
               onClick={() => setViewMode("calendar")}
               className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-sm font-medium transition-all ${viewMode === "calendar" ? "bg-white text-blue-600 shadow-sm" : "text-slate-600 hover:text-slate-900"}`}
@@ -183,12 +170,12 @@ export default function TimesheetView() {
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-4 border-t border-slate-200 pt-4">
+        <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-2">
             <select
               value={selectedResourceId}
               onChange={(e) => setSelectedResourceId(e.target.value)}
-              className="border border-slate-200 rounded-md text-sm bg-white px-3 h-10 shadow-sm text-slate-800"
+              className="border border-slate-200 rounded-md text-sm bg-white px-3 h-10 shadow-sm text-slate-800 outline-none focus:ring-1 focus:ring-blue-500"
             >
               <option value="all">すべての担当者</option>
               {resources.map((r) => (
@@ -202,7 +189,7 @@ export default function TimesheetView() {
             <select
               value={selectedStatus}
               onChange={(e) => setSelectedStatus(e.target.value)}
-              className="border border-slate-200 rounded-md text-sm bg-white px-3 h-10 shadow-sm text-slate-800"
+              className="border border-slate-200 rounded-md text-sm bg-white px-3 h-10 shadow-sm text-slate-800 outline-none focus:ring-1 focus:ring-blue-500"
             >
               <option value="all">すべてのステータス</option>
               <option value="todo">未着手</option>
@@ -248,31 +235,34 @@ export default function TimesheetView() {
               type="date"
               value={selectedDate}
               onChange={(e) => setSelectedDate(e.target.value)}
-              className="ml-2 border border-slate-200 rounded-md font-mono text-sm bg-white p-2 h-10 shadow-sm text-slate-800"
+              className="ml-2 border border-slate-200 rounded-md font-mono text-sm bg-white p-2 h-10 shadow-sm text-slate-800 outline-none focus:ring-1 focus:ring-blue-500"
             />
           </div>
         </div>
       </div>
 
       {viewMode === "calendar" && (
-        <WeeklyCalendarView
-          tasks={activeTasks}
-          logs={dailyLogs}
-          resources={resources}
-          currentWeekDays={currentWeekDays}
-          selectedResourceId={selectedResourceId}
-          addDailyLog={addDailyLog}
-          updateDailyLogById={updateDailyLogById}
-          removeDailyLogById={removeDailyLogById}
-        />
+        <div className="w-full h-full min-h-0 flex-1 overflow-auto bg-white pt-4 px-4 sm:px-6">
+          <WeeklyCalendarView
+            tasks={activeTasks}
+            logs={dailyLogs}
+            resources={resources}
+            currentWeekDays={currentWeekDays}
+            selectedResourceId={selectedResourceId}
+            addDailyLog={addDailyLog}
+            updateDailyLogById={updateDailyLogById}
+            removeDailyLogById={removeDailyLogById}
+          />
+        </div>
       )}
 
       {viewMode === "list" && (
-        <div className="bg-white rounded-xl border border-slate-200 overflow-auto shadow-sm w-full flex-1 min-h-0">
-          <div className="min-w-[1000px]">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="bg-slate-50 border-b border-slate-300 text-slate-600 font-medium text-sm sticky top-0 z-10">
+        <div className="w-full flex-1 min-h-0 bg-white overflow-hidden flex flex-col">
+          <div className="flex-1 overflow-auto hide-scrollbar">
+            <div className="min-w-[1000px] inline-block align-top">
+              <table className="min-w-full text-left border-collapse">
+                <thead>
+                  <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-medium text-sm sticky top-0 z-40 backdrop-blur-md">
                   <th className="p-3 pl-6 min-w-[250px] font-semibold">
                     タスク
                   </th>
@@ -436,20 +426,22 @@ export default function TimesheetView() {
                 )}
               </tbody>
             </table>
+            </div>
           </div>
         </div>
       )}
 
       {viewMode === "timeline" && (
-        <div className="flex flex-col gap-6 w-full min-w-[800px] pb-10">
-          {Object.keys(tasksByResource).length === 0 && (
-            <div className="bg-white rounded-xl border border-slate-200 p-8 text-center text-slate-400 shadow-sm">
-              該当するタスクがありません
-            </div>
-          )}
+        <div className="flex-1 overflow-auto bg-slate-50/20 pt-6 px-6 w-full">
+          <div className="flex flex-col gap-6 w-full min-w-[800px] pb-10">
+            {Object.keys(tasksByResource).length === 0 && (
+              <div className="bg-white rounded-xl border border-slate-200 p-8 text-center text-slate-400 shadow-sm">
+                該当するタスクがありません
+              </div>
+            )}
 
-          {Object.keys(tasksByResource).map((resId) => {
-            const resName =
+            {Object.keys(tasksByResource).map((resId) => {
+              const resName =
               resId === "unassigned"
                 ? "担当者未設定"
                 : resources.find((r) => r.id === resId)?.name || "不明な担当者";
@@ -502,6 +494,7 @@ export default function TimesheetView() {
             空のタイムラインをクリックして実績を追加 /
             バーの端をドラッグして時間を調整
           </div>
+        </div>
         </div>
       )}
     </div>

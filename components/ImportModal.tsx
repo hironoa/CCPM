@@ -3,7 +3,13 @@ import { useStore } from "@/lib/store";
 import { v4 as uuidv4 } from "uuid";
 import { X, Upload, Info } from "lucide-react";
 
-export default function ImportModal({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) {
+export default function ImportModal({
+  isOpen,
+  onClose,
+}: {
+  isOpen: boolean;
+  onClose: () => void;
+}) {
   const [text, setText] = useState("");
   const [importMode, setImportMode] = useState<"replace" | "append">("replace");
   const { tasks, resources, recalculateSchedule } = useStore();
@@ -20,7 +26,8 @@ export default function ImportModal({ isOpen, onClose }: { isOpen: boolean; onCl
 
       const lines = text.split("\n").filter((l) => l.trim() !== "");
       // 「No」か「タスク名」を含んでいればヘッダー行と判定
-      const hasHeader = lines[0].includes("No") || lines[0].includes("タスク名");
+      const hasHeader =
+        lines[0].includes("No") || lines[0].includes("タスク名");
       const dataLines = hasHeader ? lines.slice(1) : lines;
 
       const newTasks: any[] = [];
@@ -32,7 +39,7 @@ export default function ImportModal({ isOpen, onClose }: { isOpen: boolean; onCl
         const cols = dataLines[i].split("\t").map((c) => c.trim());
         const no = cols[0] || `row-${i}`;
         if (!idMap.has(no)) {
-             idMap.set(no, uuidv4());
+          idMap.set(no, uuidv4());
         }
 
         const resourceName = cols[6];
@@ -41,7 +48,12 @@ export default function ImportModal({ isOpen, onClose }: { isOpen: boolean; onCl
           !newResources.find((r) => r.name === resourceName) &&
           !resources.find((r) => r.name === resourceName)
         ) {
-          newResources.push({ id: uuidv4(), name: resourceName, capacity: 8, role: "" });
+          newResources.push({
+            id: uuidv4(),
+            name: resourceName,
+            capacity: 8,
+            role: "",
+          });
         }
       }
 
@@ -52,21 +64,33 @@ export default function ImportModal({ isOpen, onClose }: { isOpen: boolean; onCl
         const no = cols[0] || `row-${i}`;
         let id = idMap.get(no)!;
         if (usedIds.has(id)) {
-           id = uuidv4(); // 重複するNoがあった場合は新しいIDを割り振る
+          id = uuidv4(); // 重複するNoがあった場合は新しいIDを割り振る
         }
         usedIds.add(id);
 
-        const name = cols[1] || `名称未設定タスク ${i+1}`;
+        const name = cols[1] || `名称未設定タスク ${i + 1}`;
         const duration = parseFloat(cols[2]) || 8; // デフォルト8時間（1日）
         const actualDuration = parseFloat(cols[3]) || 0;
         const parentNo = cols[4];
-        const predNos = cols[5] ? cols[5].split(",").map((s) => s.trim()).filter(Boolean) : [];
+        const predNos = cols[5]
+          ? cols[5]
+              .split(",")
+              .map((s) => s.trim())
+              .filter(Boolean)
+          : [];
         const resourceName = cols[6];
 
-        const parentId = parentNo && idMap.has(parentNo) ? idMap.get(parentNo) : undefined;
+        const parentId =
+          parentNo && idMap.has(parentNo) ? idMap.get(parentNo) : undefined;
         // 先行タスク（既存のタスクのNoであればそれを検索、なければ今回割り当てたUUID）
         const predecessors = predNos
-          .map((pn) => idMap.get(pn) || (importMode === "append" && tasks.find(t => t.id === pn || t.name === pn)?.id) || null)
+          .map(
+            (pn) =>
+              idMap.get(pn) ||
+              (importMode === "append" &&
+                tasks.find((t) => t.id === pn || t.name === pn)?.id) ||
+              null,
+          )
           .filter(Boolean) as string[];
 
         const resId = resourceName
@@ -79,8 +103,16 @@ export default function ImportModal({ isOpen, onClose }: { isOpen: boolean; onCl
           name,
           duration,
           type: "regular",
-          status: actualDuration >= duration ? "done" : actualDuration > 0 ? "in_progress" : "todo",
-          progress: duration > 0 ? Math.min(100, Math.round((actualDuration / duration) * 100)) : 0,
+          status:
+            actualDuration >= duration
+              ? "done"
+              : actualDuration > 0
+                ? "in_progress"
+                : "todo",
+          progress:
+            duration > 0
+              ? Math.min(100, Math.round((actualDuration / duration) * 100))
+              : 0,
           actualDuration,
           remainingDuration: Math.max(0, duration - actualDuration),
           parentId,
@@ -106,7 +138,10 @@ export default function ImportModal({ isOpen, onClose }: { isOpen: boolean; onCl
       setText("");
       setError(null);
     } catch (e: any) {
-      setError(e.message || "パースに失敗しました。TSV（タブ区切り）形式であることを確認してください。");
+      setError(
+        e.message ||
+          "パースに失敗しました。TSV（タブ区切り）形式であることを確認してください。",
+      );
     }
   };
 
@@ -139,53 +174,75 @@ export default function ImportModal({ isOpen, onClose }: { isOpen: boolean; onCl
               Excelやスプレッドシートのセル範囲をコピーして、そのまま下のテキストエリアに貼り付け（Ctrl+V）してください。
             </p>
             <div className="font-mono text-xs bg-white border border-slate-200 p-3 rounded-lg overflow-x-auto whitespace-pre">
-              <span className="text-slate-500 font-bold">No{'\t'}タスク名{'\t'}予定(h){'\t'}実績(h){'\t'}親No{'\t'}先行No{'\t'}担当者</span>
-              {'\n'}1{'\t'}要件定義フェーズ{'\t'}40{'\t'}0{'\t'}{'\t'}{'\t'}
-              {'\n'}2{'\t'}API仕様書作成{'\t'}16{'\t'}16{'\t'}1{'\t'}{'\t'}Alice
-              {'\n'}3{'\t'}DB設計{'\t'}24{'\t'}8{'\t'}1{'\t'}2{'\t'}Bob
+              <span className="text-slate-500 font-bold">
+                No{"\t"}タスク名{"\t"}予定(h){"\t"}実績(h){"\t"}親No{"\t"}先行No
+                {"\t"}担当者
+              </span>
+              {"\n"}1{"\t"}要件定義フェーズ{"\t"}40{"\t"}0{"\t"}
+              {"\t"}
+              {"\t"}
+              {"\n"}2{"\t"}API仕様書作成{"\t"}16{"\t"}16{"\t"}1{"\t"}
+              {"\t"}Alice
+              {"\n"}3{"\t"}DB設計{"\t"}24{"\t"}8{"\t"}1{"\t"}2{"\t"}Bob
             </div>
             <ul className="list-disc list-inside mt-3 space-y-1 text-slate-600">
-               <li><strong className="text-slate-800">無限階層</strong>: 「親No」に別のタスクのNoを指定することで、何階層でもネスト構造を作れます。</li>
-               <li><strong className="text-slate-800">複数リンク</strong>: 「先行No」にカンマ区切り（例: <code>1, 2</code>）で入力すると複数タスクを連結できます。</li>
-               <li>「No」は任意の文字列や数字（WBSコード等）が使えます（A-1, 1.1.1 など）。</li>
+              <li>
+                <strong className="text-slate-800">無限階層</strong>:
+                「親No」に別のタスクのNoを指定することで、何階層でもネスト構造を作れます。
+              </li>
+              <li>
+                <strong className="text-slate-800">複数リンク</strong>:
+                「先行No」にカンマ区切り（例: <code>1, 2</code>
+                ）で入力すると複数タスクを連結できます。
+              </li>
+              <li>
+                「No」は任意の文字列や数字（WBSコード等）が使えます（A-1, 1.1.1
+                など）。
+              </li>
             </ul>
           </div>
 
           <div className="flex flex-col gap-2">
-             <label className="text-sm font-semibold text-slate-800 flex items-center gap-2">
-                データ貼付エリア
-                <span className="text-xs font-normal text-slate-500">（TSV形式）</span>
-             </label>
-             <textarea
-               value={text}
-               onChange={(e) => setText(e.target.value)}
-               placeholder="ここにコピーしたデータを貼り付けてください"
-               className="w-full h-48 p-3 text-sm font-mono border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none resize-y"
-             />
+            <label className="text-sm font-semibold text-slate-800 flex items-center gap-2">
+              データ貼付エリア
+              <span className="text-xs font-normal text-slate-500">
+                （TSV形式）
+              </span>
+            </label>
+            <textarea
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              placeholder="ここにコピーしたデータを貼り付けてください"
+              className="w-full h-48 p-3 text-sm font-mono border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none resize-y"
+            />
           </div>
 
           <div className="flex items-center gap-6">
             <label className="flex items-center gap-2 text-sm cursor-pointer group">
-              <input 
-                type="radio" 
-                name="importMode" 
-                value="replace" 
-                checked={importMode === 'replace'} 
-                onChange={() => setImportMode('replace')}
-                className="w-4 h-4 text-blue-600 border-slate-300 focus:ring-blue-500" 
+              <input
+                type="radio"
+                name="importMode"
+                value="replace"
+                checked={importMode === "replace"}
+                onChange={() => setImportMode("replace")}
+                className="w-4 h-4 text-blue-600 border-slate-300 focus:ring-blue-500"
               />
-              <span className="text-slate-700 group-hover:text-slate-900">既存データを全て上書き（リセット）</span>
+              <span className="text-slate-700 group-hover:text-slate-900">
+                既存データを全て上書き（リセット）
+              </span>
             </label>
             <label className="flex items-center gap-2 text-sm cursor-pointer group">
-              <input 
-                type="radio" 
-                name="importMode" 
-                value="append" 
-                checked={importMode === 'append'} 
-                onChange={() => setImportMode('append')}
-                className="w-4 h-4 text-blue-600 border-slate-300 focus:ring-blue-500" 
+              <input
+                type="radio"
+                name="importMode"
+                value="append"
+                checked={importMode === "append"}
+                onChange={() => setImportMode("append")}
+                className="w-4 h-4 text-blue-600 border-slate-300 focus:ring-blue-500"
               />
-              <span className="text-slate-700 group-hover:text-slate-900">現在のデータに追加（追記）</span>
+              <span className="text-slate-700 group-hover:text-slate-900">
+                現在のデータに追加（追記）
+              </span>
             </label>
           </div>
         </div>

@@ -163,23 +163,19 @@ export default function Home() {
              </button>
           </div>
         </header>
-        <div className="flex-1 overflow-auto relative">
-          <div className="h-full w-full mx-auto p-2 sm:p-4">
-            <div className="h-full bg-white rounded-2xl shadow-sm border border-slate-200/60 overflow-hidden">
-               {activeView === 'dashboard' && <DashboardView />}
-               {activeView === 'wbs' && <WbsView />}
-               {activeView === 'gantt' && <GanttView />}
-               {activeView === 'pert' && <PertView />}
-               {activeView === 'kanban' && <KanbanView />}
-               {activeView === 'fever' && <FeverView />}
-               {activeView === 'evm' && <EvmView />}
-               {activeView === 'scrum' && <DailyScrumView />}
-               {activeView === 'resources' && <ResourceView />}
-               {activeView === 'status' && <StatusEntryView />}
-               {activeView === 'timesheet' && <TimesheetView />}
-               {activeView === 'logs' && <LogsView />}
-            </div>
-          </div>
+        <div className="flex-1 flex flex-col min-h-0 relative bg-white">
+           {activeView === 'dashboard' && <DashboardView />}
+           {activeView === 'wbs' && <WbsView />}
+           {activeView === 'gantt' && <GanttView />}
+           {activeView === 'pert' && <PertView />}
+           {activeView === 'kanban' && <KanbanView />}
+           {activeView === 'fever' && <FeverView />}
+           {activeView === 'evm' && <EvmView />}
+           {activeView === 'scrum' && <DailyScrumView />}
+           {activeView === 'resources' && <ResourceView />}
+           {activeView === 'status' && <StatusEntryView />}
+           {activeView === 'timesheet' && <TimesheetView />}
+           {activeView === 'logs' && <LogsView />}
         </div>
         <ImportModal isOpen={isImportModalOpen} onClose={() => setIsImportModalOpen(false)} />
 

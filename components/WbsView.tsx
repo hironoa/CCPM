@@ -200,6 +200,25 @@ export default function WbsView() {
     setColumns(newCols);
   };
 
+  // Determine sticky column positions
+  const stickyColumns = useMemo(() => {
+    const visibleCols = columns.filter((c) => c.visible);
+    const nameIndex = visibleCols.findIndex((c) => c.id === "name");
+    
+    let currentLeft = 48; // No. column width
+    const styles = new Map<string, { isSticky: boolean; left: number }>();
+    
+    visibleCols.forEach((col, index) => {
+      const isSticky = index <= nameIndex;
+      styles.set(col.id, { isSticky, left: currentLeft });
+      if (isSticky) {
+        currentLeft += col.width - 1; // overlap by 1px to prevent sub-pixel gaps
+      }
+    });
+    
+    return styles;
+  }, [columns]);
+
   // Excel-like selection state
   const [selectionStart, setSelectionStart] = useState<{
     r: number;
@@ -853,165 +872,163 @@ export default function WbsView() {
         : Math.max(0, t.duration - act);
     return acc + rem;
   }, 0);
-  const overallProgress =
-    totalExpected > 0 ? Math.round((totalActual / totalExpected) * 100) : 0;
+  
+  const overallProgress = totalExpected > 0 ? Math.round((totalActual / totalExpected) * 100) : 0;
 
   return (
-    <div className="p-4 h-full flex flex-col bg-slate-50/50">
-      <div className="flex items-center justify-between mb-4 shrink-0">
-        <div>
-          <h2 className="text-xl font-bold flex items-center gap-2">
-            WBS (Work Breakdown Structure)
-          </h2>
-          <p className="text-sm text-slate-500 mt-1">
-            エクセル風の操作感。矢印キーで移動でき、複数行のテキストをペースとするか一括でタスクが追加されます。
-          </p>
-        </div>
-        <div className="relative">
-          <button
-            onClick={() => setShowColSettings(!showColSettings)}
-            className="text-slate-500 hover:text-slate-800 p-2 rounded-md hover:bg-white shadow-sm border border-transparent hover:border-slate-200 transition-colors bg-slate-50 flex items-center gap-2 text-sm font-medium"
-            title="表示項目の設定"
-          >
-            <Columns className="w-4 h-4" /> 表示項目
-          </button>
-          {showColSettings && (
-            <div className="absolute right-0 mt-2 w-64 bg-white border border-slate-200 shadow-xl rounded-lg z-50 p-3">
-              <div className="flex justify-between items-center border-b border-slate-100 pb-2 mb-2">
-                <h3 className="text-sm font-bold text-slate-800">項目の設定</h3>
-                <button
-                  onClick={() => setShowColSettings(false)}
-                  className="text-slate-400 hover:text-slate-600"
-                >
-                  ✕
-                </button>
-              </div>
-              <div className="flex flex-col gap-1 max-h-64 overflow-y-auto pr-1">
-                {columns.map((col, idx) => (
-                  <div
-                    key={col.id}
-                    className={`flex items-center justify-between group p-1 rounded border border-transparent cursor-grab active:cursor-grabbing ${dragOverColId === col.id ? "bg-blue-50 border-blue-200 shadow-sm" : "hover:bg-slate-50"}`}
-                    draggable
-                    onDragStart={(e) => handleColDragStart(e, col.id)}
-                    onDragOver={(e) => handleColDragOver(e, col.id)}
-                    onDrop={(e) => handleColDrop(e, col.id)}
-                    onDragEnter={(e) => {
-                      if (draggedColId) {
-                        e.preventDefault();
-                        setDragOverColId(col.id);
-                      }
-                    }}
-                    onDragEnd={handleColDragEnd}
-                  >
-                    <div className="flex items-center gap-1.5 flex-1">
-                      <GripVertical className="w-3.5 h-3.5 text-slate-300 group-hover:text-slate-400" />
-                      <label className="flex items-center gap-2 cursor-pointer flex-1">
-                        <input
-                          type="checkbox"
-                          checked={col.visible}
-                          onChange={(e) => {
-                            const newCols = [...columns];
-                            newCols[idx].visible = e.target.checked;
-                            setColumns(newCols);
-                          }}
-                          disabled={col.id === "name"}
-                          className="accent-blue-500 rounded cursor-pointer"
-                        />
-                        <span
-                          className={`text-sm select-none ${col.id === "name" ? "text-slate-400" : "text-slate-700"}`}
-                        >
-                          {col.label}
-                        </span>
-                      </label>
-                    </div>
-                    <div className="flex items-center opacity-0 group-hover:opacity-100 transition-opacity">
-                      <button
-                        disabled={idx === 0}
-                        onClick={() => moveColumn(idx, "up")}
-                        className="p-0.5 text-slate-400 hover:text-blue-600 disabled:opacity-30"
-                      >
-                        <ArrowUp className="w-4 h-4" />
-                      </button>
-                      <button
-                        disabled={idx === columns.length - 1}
-                        onClick={() => moveColumn(idx, "down")}
-                        className="p-0.5 text-slate-400 hover:text-blue-600 disabled:opacity-30"
-                      >
-                        <ArrowDown className="w-4 h-4" />
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
+    <div className="flex flex-col h-full bg-white select-none relative">
+      <div
+        className={`flex-1 bg-slate-50/50 p-4 sm:p-6 pb-8 relative flex flex-col min-h-0 ${resizingColId ? "select-none pointer-events-none" : ""}`}
+      >
+        <div className="flex flex-col gap-3 relative z-[100] shrink-0 mb-3">
+          {targetParentTask && (
+            <div className="bg-blue-50 border border-blue-200 text-blue-800 px-4 py-2 rounded-md text-sm flex justify-between items-center">
+              <span>
+                「<strong>{targetParentTask.name}</strong>」のサブタスクを追加中
+              </span>
+              <button
+                onClick={() => setTargetParentId(undefined)}
+                className="text-blue-500 hover:text-blue-700 font-medium"
+              >
+                キャンセル
+              </button>
             </div>
           )}
-        </div>
-      </div>
+          
+          <div className="flex justify-between items-end w-full">
+            <div className="flex gap-4 items-end">
+              <div className="w-[300px]">
+                <label className="block text-xs font-medium text-slate-700 mb-1 flex items-center gap-2">
+                  <span>タスク一括追加</span>
+                  <span className="text-[10px] font-normal text-slate-400 bg-slate-100 px-1.5 py-0.5 rounded">
+                    複数セルのコピペにも対応してます
+                  </span>
+                </label>
+                <input
+                  type="text"
+                  value={newTaskName}
+                  onChange={(e) => setNewTaskName(e.target.value)}
+                  className="w-full border border-slate-200 rounded-md px-3 py-1.5 text-xs focus:ring-1 focus:ring-blue-500 outline-none"
+                  placeholder="新しいタスク名 (Enterで追加)..."
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") handleAddTask();
+                  }}
+                />
+              </div>
+              <button
+                onClick={handleAddTask}
+                className="bg-blue-600 text-white px-3 py-1.5 rounded-md hover:bg-blue-700 flex items-center gap-1.5 text-xs font-medium shrink-0 h-[32px]"
+              >
+                <Plus className="w-4 h-4" /> 追加
+              </button>
+            </div>
 
-      <div className="bg-white p-4 border border-slate-200 rounded-lg shadow-sm mb-4 shrink-0 flex flex-col gap-4">
-        {targetParentTask && (
-          <div className="bg-blue-50 border border-blue-200 text-blue-800 px-4 py-2 rounded-md text-sm flex justify-between items-center">
-            <span>
-              「<strong>{targetParentTask.name}</strong>」のサブタスクを追加中
-            </span>
-            <button
-              onClick={() => setTargetParentId(undefined)}
-              className="text-blue-500 hover:text-blue-700 font-medium"
-            >
-              キャンセル
-            </button>
+            <div className="relative shrink-0">
+              <button
+                onClick={() => setShowColSettings(!showColSettings)}
+                className="text-slate-600 hover:text-slate-900 px-3 py-1.5 rounded-md bg-white border border-slate-200 shadow-sm hover:bg-slate-50 transition-colors flex items-center gap-2 text-xs font-medium"
+                title="表示項目の設定"
+              >
+                <Columns className="w-3.5 h-3.5" /> 表示項目
+              </button>
+              {showColSettings && (
+                <div className="absolute right-0 top-full mt-1 w-64 bg-white border border-slate-200 shadow-xl rounded-lg z-[100] p-3">
+                  <div className="flex justify-between items-center border-b border-slate-100 pb-2 mb-2">
+                    <h3 className="text-sm font-bold text-slate-800">項目の設定</h3>
+                    <button
+                      onClick={() => setShowColSettings(false)}
+                      className="text-slate-400 hover:text-slate-600 rounded-md p-1 hover:bg-slate-100 transition-colors"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                  <div className="flex flex-col gap-1 max-h-[60vh] overflow-y-auto pr-1">
+                    {columns.map((col, idx) => (
+                      <div
+                      key={col.id}
+                      className={`flex items-center justify-between group p-1 rounded border border-transparent cursor-grab active:cursor-grabbing ${dragOverColId === col.id ? "bg-blue-50 border-blue-200 shadow-sm" : "hover:bg-slate-50"}`}
+                      draggable
+                      onDragStart={(e) => handleColDragStart(e, col.id)}
+                      onDragOver={(e) => handleColDragOver(e, col.id)}
+                      onDrop={(e) => handleColDrop(e, col.id)}
+                      onDragEnter={(e) => {
+                        if (draggedColId) {
+                          e.preventDefault();
+                          setDragOverColId(col.id);
+                        }
+                      }}
+                      onDragEnd={handleColDragEnd}
+                    >
+                      <div className="flex items-center gap-1.5 flex-1">
+                        <GripVertical className="w-3.5 h-3.5 text-slate-300 group-hover:text-slate-400" />
+                        <label className="flex items-center gap-2 cursor-pointer flex-1">
+                          <input
+                            type="checkbox"
+                            checked={col.visible}
+                            onChange={(e) => {
+                              const newCols = [...columns];
+                              newCols[idx].visible = e.target.checked;
+                              setColumns(newCols);
+                            }}
+                            disabled={col.id === "name"}
+                            className="accent-blue-500 rounded cursor-pointer"
+                          />
+                          <span
+                            className={`text-sm select-none ${col.id === "name" ? "text-slate-400" : "text-slate-700"}`}
+                          >
+                            {col.label}
+                          </span>
+                        </label>
+                      </div>
+                      <div className="flex items-center opacity-0 group-hover:opacity-100 transition-opacity">
+                        <button
+                          disabled={idx === 0}
+                          onClick={() => moveColumn(idx, "up")}
+                          className="p-0.5 text-slate-400 hover:text-blue-600 disabled:opacity-30"
+                        >
+                          <ArrowUp className="w-4 h-4" />
+                        </button>
+                        <button
+                          disabled={idx === columns.length - 1}
+                          onClick={() => moveColumn(idx, "down")}
+                          className="p-0.5 text-slate-400 hover:text-blue-600 disabled:opacity-30"
+                        >
+                          <ArrowDown className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
-        )}
-        <div className="flex gap-4 items-end">
-          <div className="flex-1">
-            <label className="block text-sm font-medium text-slate-700 mb-1 flex items-center gap-2">
-              <span>タスク一括追加</span>
-              <span className="text-[10px] font-normal text-slate-400 bg-slate-100 px-1.5 py-0.5 rounded">
-                複数セルのコピペにも対応してます
-              </span>
-            </label>
-            <input
-              type="text"
-              value={newTaskName}
-              onChange={(e) => setNewTaskName(e.target.value)}
-              className="w-full border rounded-md px-3 py-1.5 text-sm"
-              placeholder="新しいタスク名 (Enterで追加)..."
-              onKeyDown={(e) => {
-                if (e.key === "Enter") handleAddTask();
-              }}
-            />
-          </div>
-          <button
-            onClick={handleAddTask}
-            className="bg-blue-600 text-white px-4 py-1.5 rounded-md hover:bg-blue-700 flex items-center gap-2 text-sm font-medium h-[34px]"
-          >
-            <Plus className="w-4 h-4" /> 追加
-          </button>
         </div>
-      </div>
-
-      <div
-        className={`flex-1 overflow-auto bg-white border border-slate-200 rounded-lg shadow-sm ${resizingColId ? "select-none pointer-events-none" : ""}`}
-      >
-        <table
-          className="text-left border-collapse min-w-full table-fixed wbs-table-container select-none"
-          style={{ width: "max-content" }}
-        >
-          <thead>
-            <tr className="bg-slate-100/80 border-b border-slate-200 text-xs text-slate-500 sticky top-0 z-20 font-bold backdrop-blur-md">
-              <th className="p-0 border-r border-slate-200/60 sticky left-0 z-30 bg-slate-100/90 w-12 min-w-[48px] max-w-[48px]">
+        </div>
+        <div className="bg-white rounded-xl shadow-sm border border-slate-200 flex-1 overflow-hidden flex flex-col min-h-0">
+          <div className="flex-1 overflow-auto hide-scrollbar relative">
+            <div className="inline-block min-w-full align-top">
+              <table
+                className="text-left border-separate border-spacing-0 min-w-full table-fixed wbs-table-container select-none"
+                style={{ width: "max-content" }}
+              >
+            <thead>
+              <tr className="bg-slate-50 border-b border-slate-200 text-xs text-slate-500 font-bold sticky top-0 z-[60]">
+              <th className="p-0 border-r border-slate-200 sticky left-0 z-[70] bg-slate-100 w-12 min-w-[48px] max-w-[48px] shadow-[1px_0_0_0_#e2e8f0]">
                 <div className="px-2 py-2 text-center">No.</div>
               </th>
               {columns
                 .filter((c) => c.visible)
-                .map((col) => (
+                .map((col) => {
+                  const stickyInfo = stickyColumns.get(col.id);
+                  return (
                   <th
                     key={col.id}
-                    className={`p-0 border-r border-slate-200/60 relative ${dragOverColId === col.id ? "bg-blue-100 border-l-2 border-l-blue-400" : ""}`}
+                    className={`p-0 border-r border-slate-200 ${dragOverColId === col.id ? "bg-blue-100 border-l-2 border-l-blue-400" : ""} ${stickyInfo?.isSticky ? "sticky z-[60] bg-slate-100 shadow-[1px_0_0_0_#e2e8f0]" : "relative"}`}
                     style={{
                       width: col.width,
                       minWidth: col.width,
                       maxWidth: col.width,
+                      left: stickyInfo?.isSticky ? stickyInfo.left : undefined,
                     }}
                   >
                     <div
@@ -1042,8 +1059,9 @@ export default function WbsView() {
                       style={{ transform: "translateX(2px)" }}
                     />
                   </th>
-                ))}
-              <th className="p-0 border-b border-slate-200/60 w-full min-w-[40px]" />
+                  );
+                })}
+              <th className="p-0 border-b border-slate-200 w-full min-w-[40px]" />
             </tr>
           </thead>
           <tbody
@@ -1081,30 +1099,39 @@ export default function WbsView() {
               return (
                 <tr
                   key={`${task.id}-${index}`}
-                  className={`border-b border-slate-100/50 hover:bg-blue-50/30 transition-colors group ${isParent ? "bg-slate-50/60" : ""} ${dragClass} ${activeRect && index >= activeRect.top && index <= activeRect.bottom ? "bg-blue-50/20" : ""}`}
+                  className={`border-b border-slate-100 hover:bg-blue-50/30 transition-colors group ${isParent ? "bg-slate-50/60" : ""} ${dragClass} ${activeRect && index >= activeRect.top && index <= activeRect.bottom ? "bg-blue-50/20" : ""}`}
                   onDragOver={(e) => handleDragOver(e, task.id)}
                   onDragLeave={handleDragLeave}
                   onDrop={(e) => handleDrop(e, task.id)}
                 >
-                  <td className="p-0 border-r border-slate-100 sticky left-0 z-10 bg-white/90 group-hover:bg-blue-50/90 text-center text-xs text-slate-400 font-mono">
+                  <td className={`p-0 border-r border-slate-100 sticky left-0 z-[55] ${isParent ? "bg-slate-50" : "bg-white"} group-hover:bg-blue-50 text-center text-xs text-slate-400 font-mono shadow-[1px_0_0_0_#f1f5f9]`}>
                     {wbsNumbers.get(task.id)}
                   </td>
                   {columns
                     .filter((c) => c.visible)
                     .map((col, cIndex) => {
+                      const stickyInfo = stickyColumns.get(col.id);
+                      const bgClass = isParent ? "bg-slate-50" : "bg-white";
+                      const isSticky = stickyInfo?.isSticky;
+                      const stickyClass = isSticky 
+                        ? `sticky ${bgClass} group-hover:bg-blue-50 shadow-[1px_0_0_0_#f1f5f9]` 
+                        : "relative bg-transparent";
                       const isSelected =
                         activeRect &&
                         index >= activeRect.top &&
                         index <= activeRect.bottom &&
                         cIndex >= activeRect.left &&
                         cIndex <= activeRect.right;
-                      const cellClass = `p-0 border-r border-slate-100 relative ${isSelected ? "bg-blue-100/30 ring-2 ring-inset ring-blue-500/60 z-10" : ""}`;
+                      const baseZ = isSticky ? (isSelected ? "z-[45]" : "z-40") : (isSelected ? "z-20" : "");
+                      const cellClass = `p-0 border-r border-slate-100 ${stickyClass} ${baseZ} ${isSelected ? "bg-blue-100/40 ring-2 ring-inset ring-blue-500/60" : ""}`;
+                      const cellStyle = { left: isSticky ? stickyInfo.left : undefined };
                       switch (col.id) {
                         case "name":
                           return (
                             <td
                               key={col.id}
                               className={cellClass}
+                              style={cellStyle}
                               onMouseDown={(e) => {
                                 if (
                                   editingCell?.r !== index ||
@@ -1198,6 +1225,7 @@ export default function WbsView() {
                             <td
                               key={col.id}
                               className={cellClass}
+                              style={cellStyle}
                               onMouseDown={(e) => {
                                 if (
                                   editingCell?.r !== index ||
@@ -1267,6 +1295,7 @@ export default function WbsView() {
                             <td
                               key={col.id}
                               className={cellClass}
+                              style={cellStyle}
                               onMouseDown={(e) => {
                                 if (
                                   editingCell?.r !== index ||
@@ -1316,6 +1345,7 @@ export default function WbsView() {
                             <td
                               key={col.id}
                               className={cellClass}
+                              style={cellStyle}
                               onMouseDown={(e) => {
                                 if (
                                   editingCell?.r !== index ||
@@ -1414,6 +1444,7 @@ export default function WbsView() {
                               className={
                                 cellClass + " text-center font-mono text-xs"
                               }
+                              style={cellStyle}
                               onMouseDown={(e) => {
                                 if (
                                   editingCell?.r !== index ||
@@ -1496,6 +1527,7 @@ export default function WbsView() {
                               className={
                                 cellClass + " text-center font-mono text-xs"
                               }
+                              style={cellStyle}
                               onMouseDown={(e) => {
                                 if (
                                   editingCell?.r !== index ||
@@ -1576,6 +1608,7 @@ export default function WbsView() {
                               className={
                                 cellClass + " text-center font-mono text-xs"
                               }
+                              style={cellStyle}
                               onMouseDown={(e) => {
                                 if (
                                   editingCell?.r !== index ||
@@ -1652,6 +1685,7 @@ export default function WbsView() {
                               className={
                                 cellClass + " text-center font-mono text-xs"
                               }
+                              style={cellStyle}
                               onMouseDown={(e) => {
                                 if (
                                   editingCell?.r !== index ||
@@ -1726,6 +1760,7 @@ export default function WbsView() {
                             <td
                               key={col.id}
                               className={cellClass}
+                              style={cellStyle}
                               onMouseDown={(e) => {
                                 if (
                                   editingCell?.r !== index ||
@@ -1804,6 +1839,7 @@ export default function WbsView() {
                             <td
                               key={col.id}
                               className={cellClass + " text-center"}
+                              style={cellStyle}
                               onMouseDown={(e) => {
                                 if (
                                   editingCell?.r !== index ||
@@ -1888,6 +1924,7 @@ export default function WbsView() {
                             <td
                               key={col.id}
                               className={cellClass + " p-0 text-center"}
+                              style={cellStyle}
                               onMouseDown={(e) =>
                                 handleCellMouseDown(e, index, cIndex)
                               }
@@ -1945,7 +1982,7 @@ export default function WbsView() {
                           return null;
                       }
                     })}
-                  <td className="p-0 border-b border-slate-100/50" />
+                  <td className="p-0 border-b border-slate-100" />
                 </tr>
               );
             })}
@@ -1961,16 +1998,23 @@ export default function WbsView() {
             )}
 
             {/* New Task Row */}
-            <tr className="border-b border-slate-100/50 hover:bg-slate-50 transition-colors">
-              <td className="p-0 border-r border-slate-100 bg-slate-50 sticky left-0 z-10" />
+            <tr className="border-b border-slate-100 hover:bg-slate-50 transition-colors">
+              <td className="p-0 border-r border-slate-100 bg-slate-50 sticky left-0 z-[55] shadow-[1px_0_0_0_#f1f5f9]" />
               {columns
                 .filter((c) => c.visible)
                 .map((col, cIndex) => {
+                  const stickyInfo = stickyColumns.get(col.id);
+                  const isSticky = stickyInfo?.isSticky;
+                  const stickyClass = isSticky 
+                    ? "sticky z-40 bg-slate-50 shadow-[1px_0_0_0_#f1f5f9]" 
+                    : "relative";
+                  const cellStyle = { left: isSticky ? stickyInfo.left : undefined };
                   if (col.id === "name") {
                     return (
                       <td
                         key={col.id}
-                        className="p-0 border-r border-slate-100 relative"
+                        className={`p-0 border-r border-slate-100 ${stickyClass}`}
+                        style={cellStyle}
                       >
                         <div className="flex items-center w-full h-full min-h-[30px] pl-8">
                           <input
@@ -2015,7 +2059,8 @@ export default function WbsView() {
                   return (
                     <td
                       key={col.id}
-                      className="p-0 border-r border-slate-100"
+                      className={`p-0 border-r border-slate-100 ${stickyClass}`}
+                      style={cellStyle}
                       data-row={visibleTasks.length}
                       data-col={cIndex}
                       tabIndex={0}
@@ -2028,18 +2073,22 @@ export default function WbsView() {
               <td className="p-0" />
             </tr>
           </tbody>
-          <tfoot className="bg-slate-100 font-bold text-slate-700 sticky bottom-0 z-10 shadow-[0_-1px_3px_rgba(0,0,0,0.05)] border-t border-slate-300">
+          <tfoot className="bg-slate-100 font-bold text-slate-700 sticky bottom-0 z-[60] shadow-[0_-1px_3px_rgba(0,0,0,0.05)] border-t border-slate-300">
             <tr>
+              <td className="p-0 border-r border-slate-200 bg-slate-100 sticky left-0 z-[70] shadow-[1px_0_0_0_#e2e8f0]" />
               {columns
                 .filter((c) => c.visible)
                 .map((col, idx) => {
+                  const stickyInfo = stickyColumns.get(col.id);
+                  const stickyClass = stickyInfo?.isSticky ? "sticky z-[60] bg-slate-100 shadow-[1px_0_0_0_#cbd5e1]" : "relative";
+                  const cellStyle = { left: stickyInfo?.isSticky ? stickyInfo.left : undefined };
                   switch (col.id) {
                     case "name":
                       return (
                         <td
                           key={col.id}
-                          colSpan={idx === 0 ? 2 : 1}
-                          className={`p-2 px-3 border-r border-slate-200 text-right text-xs ${idx === 0 ? "sticky left-0 z-10 bg-slate-100/90" : ""}`}
+                          className={`p-2 px-3 border-r border-slate-200 text-right text-xs ${stickyClass}`}
+                          style={cellStyle}
                         >
                           プロジェクト全体合算
                         </td>
@@ -2048,7 +2097,8 @@ export default function WbsView() {
                       return (
                         <td
                           key={col.id}
-                          className="p-2 border-r border-slate-200 text-right font-mono text-sm"
+                          className={`p-2 border-r border-slate-200 text-right font-mono text-sm ${stickyClass}`}
+                          style={cellStyle}
                         >
                           {Math.round(totalDuration * 10) / 10}
                         </td>
@@ -2057,7 +2107,8 @@ export default function WbsView() {
                       return (
                         <td
                           key={col.id}
-                          className="p-2 border-r border-slate-200 text-right font-mono text-sm"
+                          className={`p-2 border-r border-slate-200 text-right font-mono text-sm ${stickyClass}`}
+                          style={cellStyle}
                         >
                           {Math.round(totalActual * 10) / 10}
                         </td>
@@ -2066,7 +2117,8 @@ export default function WbsView() {
                       return (
                         <td
                           key={col.id}
-                          className="p-2 border-r border-slate-200 text-right font-mono text-sm"
+                          className={`p-2 border-r border-slate-200 text-right font-mono text-sm ${stickyClass}`}
+                          style={cellStyle}
                         >
                           {Math.round(totalRemaining * 10) / 10}
                         </td>
@@ -2075,7 +2127,8 @@ export default function WbsView() {
                       return (
                         <td
                           key={col.id}
-                          className="p-2 border-r border-slate-200 text-center text-[10px] text-slate-500 font-normal"
+                          className={`p-2 border-r border-slate-200 text-center text-[10px] text-slate-500 font-normal ${stickyClass}`}
+                          style={cellStyle}
                         >
                           総作業見込み: {Math.round(totalExpected * 10) / 10}h
                         </td>
@@ -2084,7 +2137,8 @@ export default function WbsView() {
                       return (
                         <td
                           key={col.id}
-                          className="p-2 border-r border-slate-200"
+                          className={`p-2 border-r border-slate-200 ${stickyClass}`}
+                          style={cellStyle}
                         >
                           <div className="flex items-center gap-2 pl-1">
                             <span className="font-mono text-slate-600 text-[10px] w-5 text-right shrink-0">
@@ -2103,7 +2157,8 @@ export default function WbsView() {
                       return (
                         <td
                           key={col.id}
-                          className="p-2 text-center text-xs border-r border-slate-200"
+                          className={`p-2 text-center text-xs border-r border-slate-200 ${stickyClass}`}
+                          style={cellStyle}
                         >
                           {overallProgress === 100 ? "完了" : "進行中"}
                         </td>
@@ -2114,14 +2169,16 @@ export default function WbsView() {
                       return (
                         <td
                           key={col.id}
-                          className="p-2 border-r border-slate-200"
+                          className={`p-2 border-r border-slate-200 ${stickyClass}`}
+                          style={cellStyle}
                         ></td>
                       );
                     default:
                       return (
                         <td
                           key={col.id}
-                          className="p-2 border-r border-slate-200"
+                          className={`p-2 border-r border-slate-200 ${stickyClass}`}
+                          style={cellStyle}
                         ></td>
                       );
                   }
@@ -2130,6 +2187,9 @@ export default function WbsView() {
             </tr>
           </tfoot>
         </table>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   );

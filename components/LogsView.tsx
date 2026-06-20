@@ -35,13 +35,9 @@ export default function LogsView() {
   }, [feverHistory]);
 
   return (
-    <div className="p-6 h-full flex flex-col bg-white rounded-xl">
-      <div className="flex items-center justify-between mb-6 shrink-0">
-        <h2 className="text-xl font-bold flex items-center gap-2">
-          <History className="w-5 h-5 text-blue-600" />
-          全履歴・ログ
-        </h2>
-        <div className="flex bg-slate-100 rounded-lg p-1 border border-slate-200">
+    <div className="flex flex-col h-full bg-white select-none">
+      <div className="flex justify-end p-4 sm:p-6 shrink-0 bg-slate-50/30">
+        <div className="flex bg-slate-100 rounded-lg p-1 border border-slate-200/60 shadow-sm bg-white">
           <button
             onClick={() => setActiveTab("project")}
             className={`px-4 py-2 text-sm font-medium rounded-md transition-all ${
@@ -75,7 +71,8 @@ export default function LogsView() {
         </div>
       </div>
 
-      <div className="flex-1 overflow-auto bg-white border border-slate-200 rounded-xl shadow-sm">
+      <div className="flex-1 overflow-hidden flex flex-col bg-slate-50/30 p-4 sm:p-6">
+        <div className="flex-1 overflow-auto bg-white border border-slate-200/60 rounded-xl shadow-sm">
         {activeTab === "project" && (
           <table className="w-full text-left border-collapse text-sm whitespace-nowrap">
             <thead className="bg-slate-50/80 sticky top-0 z-10 shadow-sm backdrop-blur-md">
@@ -234,6 +231,7 @@ export default function LogsView() {
             </pre>
           </div>
         )}
+      </div>
       </div>
     </div>
   );

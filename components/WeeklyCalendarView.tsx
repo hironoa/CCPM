@@ -166,24 +166,33 @@ export default function WeeklyCalendarView({
         <div className="p-4 border-b border-slate-100 bg-slate-50">
           <div className="flex items-center gap-3">
             <h3 className="font-semibold text-slate-800 text-sm whitespace-nowrap">
-              {selectedResourceId === 'all' ? 'すべてのタスク' : selectedResourceId === 'unassigned' ? '担当者未設定のタスク' : `${resources.find(r => r.id === selectedResourceId)?.name || ''} のタスク`}
+              {selectedResourceId === "all"
+                ? "すべてのタスク"
+                : selectedResourceId === "unassigned"
+                  ? "担当者未設定のタスク"
+                  : `${resources.find((r) => r.id === selectedResourceId)?.name || ""} のタスク`}
             </h3>
           </div>
-          <p className="text-[10px] text-slate-500 mt-2 leading-tight">タスクを右側のカレンダーにドラッグ＆ドロップして配置します</p>
+          <p className="text-[10px] text-slate-500 mt-2 leading-tight">
+            タスクを右側のカレンダーにドラッグ＆ドロップして配置します
+          </p>
         </div>
         <div className="flex-1 overflow-y-auto p-2 flex flex-col gap-2 min-h-0">
           {assignedTasks.length > 0 && (
             <div className="text-xs font-bold text-slate-500 uppercase tracking-wider px-1 pt-1">
-              {selectedResourceId === 'all' || selectedResourceId === 'unassigned' ? 'タスク一覧' : 'アサイン済み'}
+              {selectedResourceId === "all" ||
+              selectedResourceId === "unassigned"
+                ? "タスク一覧"
+                : "アサイン済み"}
             </div>
           )}
-          
-          {assignedTasks.map(task => (
-            <div 
-              key={task.id} 
-              draggable 
+
+          {assignedTasks.map((task) => (
+            <div
+              key={task.id}
+              draggable
               onDragStart={(e) => {
-                e.dataTransfer.setData('taskId', task.id);
+                e.dataTransfer.setData("taskId", task.id);
                 draggingTaskIdRef.current = task.id;
               }}
               onDragEnd={() => {
@@ -192,13 +201,15 @@ export default function WeeklyCalendarView({
               }}
               className="text-left p-3 rounded-lg border border-slate-200 bg-white text-sm hover:shadow-md transition-all cursor-grab active:cursor-grabbing hover:border-blue-300 flex flex-col shadow-sm text-slate-700"
             >
-               <div className="font-medium leading-tight">{task.name}</div>
-               <div className="text-[10px] text-slate-500 mt-1 flex items-center gap-2 font-mono">
-                 <div className="flex items-center gap-1"><Clock className="w-3 h-3" /></div>
-                 <span>見積: {task.duration}h</span>
-                 <span className="text-slate-300">|</span>
-                 <span>実績: {task.actualDuration || 0}h</span>
-               </div>
+              <div className="font-medium leading-tight">{task.name}</div>
+              <div className="text-[10px] text-slate-500 mt-1 flex items-center gap-2 font-mono">
+                <div className="flex items-center gap-1">
+                  <Clock className="w-3 h-3" />
+                </div>
+                <span>見積: {task.duration}h</span>
+                <span className="text-slate-300">|</span>
+                <span>実績: {task.actualDuration || 0}h</span>
+              </div>
             </div>
           ))}
 
@@ -206,21 +217,26 @@ export default function WeeklyCalendarView({
             <>
               <div className="my-2 border-t border-slate-200 border-dashed" />
               <div className="text-xs font-bold text-slate-500 uppercase tracking-wider px-1">
-                {selectedResourceId !== 'all' && selectedResourceId !== 'unassigned' ? '未アサイン・他担当' : '未アサイン'}
+                {selectedResourceId !== "all" &&
+                selectedResourceId !== "unassigned"
+                  ? "未アサイン・他担当"
+                  : "未アサイン"}
               </div>
             </>
           )}
 
           {assignedTasks.length === 0 && unassignedTasks.length === 0 && (
-            <div className="p-4 text-center text-xs text-slate-400">タスクがありません</div>
+            <div className="p-4 text-center text-xs text-slate-400">
+              タスクがありません
+            </div>
           )}
-          
-          {unassignedTasks.map(task => (
-            <div 
-              key={task.id} 
-              draggable 
+
+          {unassignedTasks.map((task) => (
+            <div
+              key={task.id}
+              draggable
               onDragStart={(e) => {
-                e.dataTransfer.setData('taskId', task.id);
+                e.dataTransfer.setData("taskId", task.id);
                 draggingTaskIdRef.current = task.id;
               }}
               onDragEnd={() => {
@@ -229,13 +245,15 @@ export default function WeeklyCalendarView({
               }}
               className="text-left p-3 rounded-lg border border-slate-200 bg-slate-50/50 text-sm hover:shadow-md transition-all cursor-grab active:cursor-grabbing hover:border-blue-300 flex flex-col opacity-80 hover:opacity-100 shadow-sm text-slate-700"
             >
-               <div className="font-medium leading-tight">{task.name}</div>
-               <div className="text-[10px] text-slate-500 mt-1 flex items-center gap-2 font-mono">
-                 <div className="flex items-center gap-1"><Clock className="w-3 h-3" /></div>
-                 <span>見積: {task.duration}h</span>
-                 <span className="text-slate-300">|</span>
-                 <span>実績: {task.actualDuration || 0}h</span>
-               </div>
+              <div className="font-medium leading-tight">{task.name}</div>
+              <div className="text-[10px] text-slate-500 mt-1 flex items-center gap-2 font-mono">
+                <div className="flex items-center gap-1">
+                  <Clock className="w-3 h-3" />
+                </div>
+                <span>見積: {task.duration}h</span>
+                <span className="text-slate-300">|</span>
+                <span>実績: {task.actualDuration || 0}h</span>
+              </div>
             </div>
           ))}
         </div>
@@ -247,14 +265,23 @@ export default function WeeklyCalendarView({
         <div className="flex border-b border-slate-200 bg-slate-50 sticky top-0 z-20 shadow-sm shrink-0">
           <div className="w-16 border-r border-slate-200 shrink-0 bg-slate-50" />
           <div className="flex flex-1">
-            {currentWeekDays.map(wd => {
-               const isWeekend = wd.shortName === '土' || wd.shortName === '日';
-               return (
-                 <div key={wd.dateStr} className={`flex-1 flex flex-col items-center py-3 border-r border-slate-100 last:border-r-0 ${isWeekend ? 'bg-slate-100/50' : ''}`}>
-                   <span className={`text-xs font-medium ${wd.shortName === '土' ? 'text-blue-600' : wd.shortName === '日' ? 'text-red-500' : 'text-slate-500'}`}>{wd.shortName}</span>
-                   <span className="text-lg font-bold text-slate-800">{wd.dayStr.split('/')[1]}</span>
-                 </div>
-               );
+            {currentWeekDays.map((wd) => {
+              const isWeekend = wd.shortName === "土" || wd.shortName === "日";
+              return (
+                <div
+                  key={wd.dateStr}
+                  className={`flex-1 flex flex-col items-center py-3 border-r border-slate-100 last:border-r-0 ${isWeekend ? "bg-slate-100/50" : ""}`}
+                >
+                  <span
+                    className={`text-xs font-medium ${wd.shortName === "土" ? "text-blue-600" : wd.shortName === "日" ? "text-red-500" : "text-slate-500"}`}
+                  >
+                    {wd.shortName}
+                  </span>
+                  <span className="text-lg font-bold text-slate-800">
+                    {wd.dayStr.split("/")[1]}
+                  </span>
+                </div>
+              );
             })}
           </div>
         </div>
@@ -264,8 +291,14 @@ export default function WeeklyCalendarView({
           {/* Time scale */}
           <div className="w-16 shrink-0 border-r border-slate-200 bg-white sticky left-0 z-10">
             {Array.from({ length: HOURS_TOTAL }).map((_, i) => (
-              <div key={i} className="relative text-[10px] font-mono text-slate-400 text-right pr-2" style={{ height: HOUR_HEIGHT }}>
-                <span className="absolute -top-2 right-2">{HOURS_START + i}:00</span>
+              <div
+                key={i}
+                className="relative text-[10px] font-mono text-slate-400 text-right pr-2"
+                style={{ height: HOUR_HEIGHT }}
+              >
+                <span className="absolute -top-2 right-2">
+                  {HOURS_START + i}:00
+                </span>
               </div>
             ))}
           </div>
@@ -280,7 +313,11 @@ export default function WeeklyCalendarView({
               >
                 {/* Horizontal grid lines */}
                 {Array.from({ length: HOURS_TOTAL }).map((_, i) => (
-                  <div key={i} className="border-b border-slate-100 pointer-events-none" style={{ height: HOUR_HEIGHT }} />
+                  <div
+                    key={i}
+                    className="border-b border-slate-100 pointer-events-none"
+                    style={{ height: HOUR_HEIGHT }}
+                  />
                 ))}
 
                 {/* Blocks */}
@@ -314,13 +351,13 @@ export default function WeeklyCalendarView({
                 {dragPreview?.date === wd.dateStr && (
                   <div
                     className="absolute left-1 right-1 rounded border-2 border-dashed shadow-sm flex flex-col z-20 transition-colors bg-blue-100/60 border-blue-500 text-blue-900 pointer-events-none"
-                    style={{ 
-                      top: (dragPreview.hour - HOURS_START) * HOUR_HEIGHT, 
-                      height: dragPreview.duration * HOUR_HEIGHT 
+                    style={{
+                      top: (dragPreview.hour - HOURS_START) * HOUR_HEIGHT,
+                      height: dragPreview.duration * HOUR_HEIGHT,
                     }}
                   >
                     <div className="flex-1 overflow-hidden px-1 py-1 text-[11px] leading-tight font-bold opacity-80 flex items-center justify-center text-center bg-white/30 backdrop-blur-sm">
-                       ここに配置
+                      ここに配置
                     </div>
                   </div>
                 )}
@@ -424,35 +461,39 @@ function CalendarBlock({
   const topPx = (localStart - HOURS_START) * HOUR_HEIGHT;
   const heightPx = localHours * HOUR_HEIGHT;
 
-  const bgClass = isConflicting 
-    ? "bg-red-100 border-red-300 text-red-900" 
+  const bgClass = isConflicting
+    ? "bg-red-100 border-red-300 text-red-900"
     : "bg-blue-100 border-blue-300 text-blue-900";
 
   return (
     <div
-      className={`absolute left-1 right-1 rounded border shadow-sm flex flex-col transition-colors ${bgClass} ${isHovered ? 'z-30 shadow-md ring-1 ring-blue-400' : 'z-10'}`}
+      className={`absolute left-1 right-1 rounded border shadow-sm flex flex-col transition-colors ${bgClass} ${isHovered ? "z-30 shadow-md ring-1 ring-blue-400" : "z-10"}`}
       style={{ top: topPx, height: heightPx }}
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
       onPointerDown={(e) => handlePointerDown("move", e)}
     >
-      <div 
+      <div
         className="h-2 w-full cursor-ns-resize shrink-0 flex justify-center items-center group"
-        onPointerDown={(e) => handlePointerDown('top', e)}
+        onPointerDown={(e) => handlePointerDown("top", e)}
       >
-         <div className="w-8 h-1 rounded-full bg-black/10 group-hover:bg-black/20" />
+        <div className="w-8 h-1 rounded-full bg-black/10 group-hover:bg-black/20" />
       </div>
 
       <div className="flex-1 overflow-hidden px-1.5 py-0 cursor-move pointer-events-none select-none text-[10px] leading-tight font-medium">
         {taskName}
-        {localHours >= 0.5 && <div className="opacity-70 text-[9px] mt-0.5">{localHours.toFixed(1)}h</div>}
+        {localHours >= 0.5 && (
+          <div className="opacity-70 text-[9px] mt-0.5">
+            {localHours.toFixed(1)}h
+          </div>
+        )}
       </div>
 
-      <div 
+      <div
         className="h-2 w-full cursor-ns-resize shrink-0 flex justify-center items-center group"
-        onPointerDown={(e) => handlePointerDown('bottom', e)}
+        onPointerDown={(e) => handlePointerDown("bottom", e)}
       >
-         <div className="w-8 h-1 rounded-full bg-black/10 group-hover:bg-black/20" />
+        <div className="w-8 h-1 rounded-full bg-black/10 group-hover:bg-black/20" />
       </div>
 
       {isHovered && (
@@ -469,9 +510,12 @@ function CalendarBlock({
 
           {/* Tooltip / Expanded view */}
           <div className="absolute top-1/2 left-[calc(100%+8px)] -translate-y-1/2 p-2.5 bg-slate-800 text-white shadow-xl rounded-md z-50 pointer-events-none min-w-[140px] max-w-[220px] text-xs">
-            <div className="font-semibold text-slate-50 leading-tight">{taskName}</div>
+            <div className="font-semibold text-slate-50 leading-tight">
+              {taskName}
+            </div>
             <div className="text-slate-300 mt-1 font-mono text-[11px]">
-              {formatTime(localStart)}〜{formatTime(localStart + localHours)}  {localHours}h
+              {formatTime(localStart)}〜{formatTime(localStart + localHours)}{" "}
+              {localHours}h
             </div>
             {/* Tooltip arrow */}
             <div className="absolute top-1/2 -left-1 -translate-y-1/2 w-2 h-2 bg-slate-800 rotate-45"></div>

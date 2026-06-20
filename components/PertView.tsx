@@ -150,6 +150,11 @@ const CustomDeletableEdge = ({
         style={{ pointerEvents: "stroke", cursor: "pointer" }}
         onMouseEnter={handleMouseEnter}
         onMouseLeave={handleMouseLeave}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          handleDelete();
+        }}
       />
 
       <EdgeLabelRenderer>
