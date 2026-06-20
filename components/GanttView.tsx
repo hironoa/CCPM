@@ -1351,34 +1351,124 @@ export default function GanttView() {
 
   return (
     <div className="flex flex-col h-full bg-white select-none relative">
-      <div className="flex items-center gap-4 p-3 sm:px-4 bg-white border-b border-slate-200 z-50 shrink-0 text-xs overflow-x-auto hide-scrollbar">
-        <div className="flex items-center gap-3 w-full justify-between min-w-max">
-          <div className="flex items-center gap-3">
-            <div className="flex items-center bg-slate-100 p-1 rounded-md border border-slate-200 pointer-events-auto">
-              <button
-                className={`px-3 py-1.5 rounded text-xs font-medium transition-colors ${viewMode === "wbs" ? "bg-white shadow-sm text-blue-600" : "text-slate-600 hover:text-slate-900"}`}
-                onClick={() => setViewMode("wbs")}
-              >
-                ツリー表示
-              </button>
-              <button
-                className={`px-3 py-1.5 rounded text-xs font-medium transition-colors ${viewMode === "resource" ? "bg-white shadow-sm text-blue-600" : "text-slate-600 hover:text-slate-900"}`}
-                onClick={() => setViewMode("resource")}
-              >
-                担当別表示
-              </button>
+      <div className="flex-1 bg-slate-50/50 p-4 sm:p-6 pb-8 relative flex flex-col min-h-0">
+        <div className="flex flex-col gap-3 relative z-50 shrink-0 mb-3 w-full">
+          <div className="flex justify-between items-end w-full">
+            <div className="flex gap-4 items-end flex-wrap">
+              
+              {/* Toggles */}
+              <div className="flex items-center bg-slate-100 p-1 rounded-md border border-slate-200 pointer-events-auto h-[32px] shrink-0">
+                <button
+                  className={`px-3 py-1 text-xs font-medium transition-colors ${viewMode === "wbs" ? "bg-white shadow-sm text-blue-600 rounded" : "text-slate-600 hover:text-slate-900"}`}
+                  onClick={() => setViewMode("wbs")}
+                >
+                  ツリー表示
+                </button>
+                <button
+                  className={`px-3 py-1 text-xs font-medium transition-colors ${viewMode === "resource" ? "bg-white shadow-sm text-blue-600 rounded" : "text-slate-600 hover:text-slate-900"}`}
+                  onClick={() => setViewMode("resource")}
+                >
+                  担当別表示
+                </button>
+              </div>
+
+              {/* Add Task input container */}
+              <div className="flex items-center gap-2 h-[32px] shrink-0">
+                <input
+                  type="text"
+                  value={newTaskName}
+                  onChange={(e) => setNewTaskName(e.target.value)}
+                  placeholder="新規タスク名 (Enterで追加)..."
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") handleAddTask();
+                  }}
+                  className="w-[200px] border border-slate-200 px-3 py-1.5 rounded-md text-xs focus:ring-1 focus:ring-blue-500 outline-none h-full"
+                />
+                <button
+                  onClick={handleAddTask}
+                  className="bg-blue-600 text-white px-3 py-1.5 rounded-md hover:bg-blue-700 flex items-center gap-1.5 text-xs font-medium h-full"
+                >
+                  <Plus className="w-4 h-4" /> 追加
+                </button>
+              </div>
+
+              {/* Buffer settings box */}
+              <div className="flex items-center bg-white p-1 rounded-md border border-slate-200 shadow-sm shrink-0 flex-wrap text-[11px] h-[32px]">
+                <div className="flex items-center gap-1 border-r border-slate-200 pr-2">
+                  <span className="text-slate-500 font-medium">Pバッファ:</span>
+                  <select
+                    value={bufferConfig.type}
+                    onChange={(e) => setBufferConfig({ type: e.target.value as any })}
+                    className="border-none bg-transparent outline-none cursor-pointer"
+                  >
+                    <option value="ratio">比率</option>
+                    <option value="hours">時間</option>
+                    <option value="endDate">終了日</option>
+                  </select>
+                  {bufferConfig.type === "ratio" && (
+                    <div className="flex items-center bg-slate-50 border border-slate-200 rounded px-1">
+                      <input type="number" min="0" max="200" value={bufferConfig.ratio} onChange={(e) => setBufferConfig({ ratio: Number(e.target.value) || 0 })} className="w-8 outline-none text-right font-mono bg-transparent" />
+                      <span className="text-slate-500 ml-0.5">%</span>
+                    </div>
+                  )}
+                  {bufferConfig.type === "hours" && (
+                    <div className="flex items-center bg-slate-50 border border-slate-200 rounded px-1">
+                      <input type="number" min="0" value={bufferConfig.hours} onChange={(e) => setBufferConfig({ hours: Number(e.target.value) || 0 })} className="w-8 outline-none text-right font-mono bg-transparent" />
+                      <span className="text-slate-500 ml-0.5">h</span>
+                    </div>
+                  )}
+                  {bufferConfig.type === "endDate" && (
+                    <input type="date" value={bufferConfig.endDate ? new Date(bufferConfig.endDate).toISOString().split("T")[0] : ""} onChange={(e) => {
+                      if (!e.target.value) setBufferConfig({ endDate: null });
+                      else {
+                        const [y, m, d] = e.target.value.split("-").map(Number);
+                        setBufferConfig({ endDate: new Date(y, m - 1, d) });
+                      }
+                    }} className="outline-none bg-slate-50 border border-slate-200 rounded px-1" />
+                  )}
+                </div>
+
+                <div className="flex items-center gap-1 border-r border-slate-200 px-2">
+                  <span className="text-slate-500 font-medium">合流バッファ設定:</span>
+                  <select
+                    value={bufferConfig.feedingBufferMode || "task"}
+                    onChange={(e) => setBufferConfig({ feedingBufferMode: e.target.value as any })}
+                    className="border-none bg-transparent outline-none cursor-pointer"
+                  >
+                    <option value="task">タスク生成 (案1)</option>
+                    <option value="edge">リンク描画 (案2)</option>
+                  </select>
+                  <div className="flex items-center bg-slate-50 border border-slate-200 rounded px-1">
+                    <input type="number" min="0" max="100" value={bufferConfig.feedingBufferRatio || 50} onChange={(e) => setBufferConfig({ feedingBufferRatio: Number(e.target.value) || 0 })} className="w-8 outline-none text-right font-mono bg-transparent" />
+                    <span className="text-slate-500 ml-0.5">%</span>
+                  </div>
+                  <button
+                    onClick={() => useStore.getState().autoPlaceFeedingBuffers()}
+                    disabled={bufferConfig.feedingBufferMode !== "task"}
+                    className="px-1.5 py-0.5 bg-indigo-50 text-indigo-600 hover:bg-indigo-100 disabled:opacity-50 disabled:cursor-not-allowed rounded border border-indigo-200 transition-colors"
+                  >
+                    配置実行
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-2 pl-2 pr-1 font-mono font-bold">
+                  <span>総バッファ: {projectBuffer.toFixed(1)}h</span>
+                  <span>残: <span className={remainingBuffer < 0 ? "text-red-600" : "text-blue-600"}>{remainingBuffer.toFixed(1)}h</span></span>
+                </div>
+              </div>
             </div>
 
-            <div className="relative" ref={columnMenuRef}>
+            <div className="relative shrink-0 ml-auto">
+              {/* Columns Toggle on the Right */}
               <button
                 onClick={() => setShowColumnMenu(!showColumnMenu)}
-                className="flex items-center gap-1.5 px-3 py-1.5 text-slate-600 bg-white border border-slate-200 rounded-md hover:bg-slate-50 transition-colors text-xs font-medium focus:ring-2 focus:ring-blue-100"
+                className="text-slate-600 hover:text-slate-900 px-3 py-1.5 rounded-md bg-white border border-slate-200 shadow-sm hover:bg-slate-50 transition-colors flex items-center gap-2 text-xs font-medium h-[32px]"
+                title="表示項目の設定"
               >
-                <Columns className="w-3.5 h-3.5" />
-                表示項目
+                <Columns className="w-3.5 h-3.5" /> 表示項目
               </button>
               {showColumnMenu && (
-                <div className="absolute left-0 top-full mt-1 w-40 bg-white shadow-xl border border-slate-200 rounded-lg p-2 z-50 flex flex-col gap-1">
+                <div className="absolute right-0 top-full mt-1 w-40 bg-white shadow-xl border border-slate-200 rounded-lg p-2 z-50 flex flex-col gap-1">
                   <div className="text-[10px] text-slate-500 font-bold px-2 py-1 uppercase tracking-wider mb-1">
                     表示を切り替え
                   </div>
@@ -1408,235 +1498,65 @@ export default function GanttView() {
                 </div>
               )}
             </div>
+          </div>
 
-            {viewMode === "resource" && (
-              <div className="flex items-center gap-1.5 border-r pr-3 mr-1 shrink-0">
-                {resources.map((res) => {
-                  const isSelected =
-                    selectedResources.length === 0 ||
-                    selectedResources.includes(res.id);
-                  return (
-                    <button
-                      key={res.id}
-                      onClick={() => {
-                        if (selectedResources.length === 0) {
-                          setSelectedResources([res.id]);
-                        } else if (selectedResources.includes(res.id)) {
-                          const next = selectedResources.filter(
-                            (id) => id !== res.id,
-                          );
-                          setSelectedResources(next);
-                        } else {
-                          setSelectedResources([...selectedResources, res.id]);
-                        }
-                      }}
-                      className={`px-2 py-0.5 rounded-full text-[10px] font-medium border transition-colors whitespace-nowrap ${
-                        isSelected
-                          ? "bg-blue-100 text-blue-700 border-blue-200"
-                          : "bg-slate-50 text-slate-400 border-slate-200 hover:bg-slate-100"
-                      }`}
-                    >
-                      {res.name}
-                    </button>
-                  );
-                })}
-                <button
-                  onClick={() => {
-                    if (selectedResources.length === 0) {
-                      setSelectedResources(["unassigned"]);
-                    } else if (selectedResources.includes("unassigned")) {
-                      setSelectedResources(
-                        selectedResources.filter((id) => id !== "unassigned"),
-                      );
-                    } else {
-                      setSelectedResources([
-                        ...selectedResources,
-                        "unassigned",
-                      ]);
-                    }
-                  }}
-                  className={`px-2 py-0.5 rounded-full text-[10px] font-medium border transition-colors whitespace-nowrap ${
-                    selectedResources.length === 0 ||
-                    selectedResources.includes("unassigned")
-                      ? "bg-slate-200 text-slate-700 border-slate-300"
-                      : "bg-slate-50 text-slate-400 border-slate-200 hover:bg-slate-100"
-                  }`}
-                >
-                  未割当
-                </button>
-                {selectedResources.length > 0 && (
+          {viewMode === "resource" && (
+            <div className="flex items-center gap-1.5 border-t border-slate-200 pt-3 flex-wrap">
+              <span className="text-xs font-medium text-slate-500 mr-2">担当者フィルター:</span>
+              {resources.map((res) => {
+                const isSelected = selectedResources.length === 0 || selectedResources.includes(res.id);
+                return (
                   <button
-                    onClick={() => setSelectedResources([])}
-                    className="px-2 py-0.5 rounded-full text-[10px] whitespace-nowrap font-medium border border-transparent text-slate-500 hover:text-slate-800 underline transition-colors"
-                  >
-                    クリア
-                  </button>
-                )}
-              </div>
-            )}
-
-            <div className="flex items-center gap-2 border-r pr-3">
-              <label className="text-slate-600 font-medium text-xs truncate">
-                Pバッファ:
-              </label>
-              <select
-                value={bufferConfig.type}
-                onChange={(e) =>
-                  setBufferConfig({ type: e.target.value as any })
-                }
-                className="border border-slate-300 rounded-md bg-white px-2 py-0.5 outline-none text-xs"
-              >
-                <option value="ratio">比率</option>
-                <option value="hours">時間</option>
-                <option value="endDate">終了日</option>
-              </select>
-
-              {bufferConfig.type === "ratio" && (
-                <div className="flex items-center border border-slate-300 rounded-md bg-white px-2 py-0.5 mr-2">
-                  <input
-                    type="number"
-                    min="0"
-                    max="200"
-                    value={bufferConfig.ratio}
-                    onChange={(e) =>
-                      setBufferConfig({ ratio: Number(e.target.value) || 0 })
-                    }
-                    className="w-10 outline-none text-right font-mono text-xs"
-                  />
-                  <span className="text-xs font-mono text-slate-500 ml-1">
-                    %
-                  </span>
-                </div>
-              )}
-              {bufferConfig.type === "hours" && (
-                <div className="flex items-center border border-slate-300 rounded-md bg-white px-2 py-0.5 mr-2">
-                  <input
-                    type="number"
-                    min="0"
-                    value={bufferConfig.hours}
-                    onChange={(e) =>
-                      setBufferConfig({ hours: Number(e.target.value) || 0 })
-                    }
-                    className="w-10 outline-none text-right font-mono text-xs"
-                  />
-                  <span className="text-xs font-mono text-slate-500 ml-1">
-                    h
-                  </span>
-                </div>
-              )}
-              {bufferConfig.type === "endDate" && (
-                <div className="flex items-center border border-slate-300 rounded-md bg-white px-2 py-0.5">
-                  <input
-                    type="date"
-                    value={
-                      bufferConfig.endDate
-                        ? (() => {
-                            const d = new Date(bufferConfig.endDate);
-                            d.setMinutes(
-                              d.getMinutes() - d.getTimezoneOffset(),
-                            );
-                            return d.toISOString().split("T")[0];
-                          })()
-                        : ""
-                    }
-                    onChange={(e) => {
-                      if (!e.target.value) {
-                        setBufferConfig({ endDate: null });
-                      } else {
-                        const [y, m, d] = e.target.value.split("-").map(Number);
-                        const localDate = new Date(y, m - 1, d);
-                        setBufferConfig({ endDate: localDate });
-                      }
+                    key={res.id}
+                    onClick={() => {
+                      if (selectedResources.length === 0) setSelectedResources([res.id]);
+                      else if (selectedResources.includes(res.id)) setSelectedResources(selectedResources.filter((id) => id !== res.id));
+                      else setSelectedResources([...selectedResources, res.id]);
                     }}
-                    className="outline-none text-xs"
-                  />
-                </div>
+                    className={`px-2 py-1 rounded-full text-[10px] font-medium border transition-colors whitespace-nowrap ${
+                      isSelected ? "bg-blue-100 text-blue-700 border-blue-200" : "bg-white text-slate-400 border-slate-200 hover:bg-slate-50"
+                    }`}
+                  >
+                    {res.name}
+                  </button>
+                );
+              })}
+              <button
+                onClick={() => {
+                  if (selectedResources.length === 0) setSelectedResources(["unassigned"]);
+                  else if (selectedResources.includes("unassigned")) setSelectedResources(selectedResources.filter((id) => id !== "unassigned"));
+                  else setSelectedResources([...selectedResources, "unassigned"]);
+                }}
+                className={`px-2 py-1 rounded-full text-[10px] font-medium border transition-colors whitespace-nowrap ${
+                  selectedResources.length === 0 || selectedResources.includes("unassigned")
+                    ? "bg-slate-200 text-slate-700 border-slate-300"
+                    : "bg-white text-slate-400 border-slate-200 hover:bg-slate-50"
+                }`}
+              >
+                未割当
+              </button>
+              {selectedResources.length > 0 && (
+                <button onClick={() => setSelectedResources([])} className="px-2 py-1 rounded-full text-[10px] whitespace-nowrap font-medium border border-transparent text-slate-500 hover:text-slate-800 underline transition-colors">
+                  クリア
+                </button>
               )}
             </div>
-
-            <div className="flex items-center gap-2 border-r pr-3">
-              <label className="text-slate-600 font-medium text-xs truncate">
-                合流バッファ設定:
-              </label>
-              <select
-                value={bufferConfig.feedingBufferMode || "task"}
-                onChange={(e) =>
-                  setBufferConfig({ feedingBufferMode: e.target.value as any })
-                }
-                className="border border-slate-300 rounded-md bg-white px-2 py-0.5 outline-none text-xs"
-              >
-                <option value="task">タスク生成 (案1)</option>
-                <option value="edge">リンク描画 (案2)</option>
-              </select>
-              <div className="flex items-center border border-slate-300 rounded-md bg-white px-2 py-0.5">
-                <input
-                  type="number"
-                  min="0"
-                  max="100"
-                  value={bufferConfig.feedingBufferRatio || 50}
-                  onChange={(e) =>
-                    setBufferConfig({
-                      feedingBufferRatio: Number(e.target.value) || 0,
-                    })
-                  }
-                  className="w-10 outline-none text-right font-mono text-xs"
-                />
-                <span className="text-xs font-mono text-slate-500 ml-1">%</span>
-              </div>
-              <button
-                onClick={() => useStore.getState().autoPlaceFeedingBuffers()}
-                disabled={bufferConfig.feedingBufferMode !== "task"}
-                className="px-2 py-0.5 text-xs bg-indigo-50 text-indigo-600 hover:bg-indigo-100 disabled:opacity-50 disabled:cursor-not-allowed rounded border border-indigo-200 transition-colors whitespace-nowrap cursor-pointer flex gap-1 items-center"
-                title="非クリティカルパスの末端に合流バッファを自動配置します (案1)"
-              >
-                配置実行
-              </button>
-            </div>
-
-            <span className="bg-slate-100 px-3 py-1 rounded font-mono text-xs font-bold whitespace-nowrap ml-2">
-              総バッファ: {projectBuffer.toFixed(1)}h
-            </span>
-            <span className="bg-slate-100 px-3 py-1 rounded font-mono text-xs font-bold whitespace-nowrap">
-              残:{" "}
-              <span
-                className={
-                  remainingBuffer < 0 ? "text-red-600" : "text-blue-600"
-                }
-              >
-                {remainingBuffer.toFixed(1)}h
-              </span>
-            </span>
-          </div>
-          <div className="flex items-center gap-2 ml-auto shrink-0">
-            <input
-              type="text"
-              value={newTaskName}
-              onChange={(e) => setNewTaskName(e.target.value)}
-              placeholder="新規タスク名..."
-              className="border border-slate-200 px-3 py-1.5 rounded-md text-xs pointer-events-auto"
-            />
-            <button
-              onClick={handleAddTask}
-              className="bg-blue-600 text-white p-1.5 rounded-md hover:bg-blue-700 pointer-events-auto"
-            >
-              <Plus className="w-4 h-4" />
-            </button>
-          </div>
+          )}
         </div>
-      </div>
 
-      <div
-        id="gantt-scroll-container"
-        ref={scrollRef}
-        onScroll={handleScroll}
-        onMouseDown={handlePanStart}
-        onMouseMove={handlePanMove}
-        onMouseUp={handlePanEnd}
-        onMouseLeave={handlePanEnd}
-        onKeyDown={handleKeyDown}
-        className={`flex-1 overflow-auto bg-slate-50/20 relative ${isPanning ? "cursor-grabbing select-none" : ""}`}
-        style={{ overflowAnchor: "none" }}
-      >
+        <div className="bg-white rounded-xl shadow-sm border border-slate-200 flex-1 overflow-hidden flex flex-col min-h-0 relative">
+          <div
+            id="gantt-scroll-container"
+            ref={scrollRef}
+            onScroll={handleScroll}
+            onMouseDown={handlePanStart}
+            onMouseMove={handlePanMove}
+            onMouseUp={handlePanEnd}
+            onMouseLeave={handlePanEnd}
+            onKeyDown={handleKeyDown}
+            className={`flex-1 overflow-auto bg-slate-50/20 relative ${isPanning ? "cursor-grabbing select-none" : ""}`}
+            style={{ overflowAnchor: "none" }}
+          >
         <div className="min-w-max">
           {/* Header */}
           <div className="flex items-center h-8 border-b border-slate-200 bg-slate-50 sticky top-0 z-30 font-medium text-xs text-slate-500 backdrop-blur-sm">
@@ -2167,16 +2087,27 @@ export default function GanttView() {
                         )}
                         {visibleColumns.expected && (
                           <div
-                            tabIndex={0}
-                            data-row={index}
-                            data-col="expected"
-                            onMouseDown={() =>
-                              setSelectedCell({ r: index, c: "expected" })
-                            }
-                            className={`cursor-not-allowed flex flex-col justify-center items-end h-full text-right pr-2 text-xs font-mono text-slate-600 border-l border-slate-100/50 shrink-0 outline-none relative ${selectedCell?.r === index && selectedCell?.c === "expected" ? "ring-2 ring-inset ring-blue-500 z-10 bg-blue-50/10" : ""}`}
+                            className="flex flex-col justify-center h-full border-l border-slate-100/50 relative shrink-0"
                             style={{ width: expectedWidth }}
                           >
-                            {formatNum(task.duration)}h
+                            <div className="flex items-center absolute inset-0 group/input">
+                              <div
+                                tabIndex={0}
+                                data-row={index}
+                                data-col="expected"
+                                onMouseDown={() =>
+                                  setSelectedCell({ r: index, c: "expected" })
+                                }
+                                className={`cursor-not-allowed w-full h-full bg-transparent flex justify-end items-center font-mono text-xs text-slate-600 outline-none px-1 py-1 min-w-0 transition-colors relative ${selectedCell?.r === index && selectedCell?.c === "expected" ? "ring-2 ring-inset ring-blue-500 z-10 bg-blue-50/10" : ""}`}
+                              >
+                                {formatNum(task.duration) !== ""
+                                  ? formatNum(task.duration)
+                                  : 0}
+                              </div>
+                              <span className="text-[10px] text-slate-400 shrink-0 pointer-events-none pr-1">
+                                h
+                              </span>
+                            </div>
                           </div>
                         )}
                         {visibleColumns.actual && (
@@ -2192,7 +2123,7 @@ export default function GanttView() {
                                 onMouseDown={() =>
                                   setSelectedCell({ r: index, c: "actual" })
                                 }
-                                className={`cursor-not-allowed w-full h-full bg-transparent flex justify-end items-center font-mono text-xs outline-none px-1 py-1 min-w-0 transition-colors relative ${selectedCell?.r === index && selectedCell?.c === "actual" ? "ring-2 ring-inset ring-blue-500 z-10 bg-blue-50/10" : ""}`}
+                                className={`cursor-not-allowed w-full h-full bg-transparent flex justify-end items-center font-mono text-xs text-slate-600 outline-none px-1 py-1 min-w-0 transition-colors relative ${selectedCell?.r === index && selectedCell?.c === "actual" ? "ring-2 ring-inset ring-blue-500 z-10 bg-blue-50/10" : ""}`}
                               >
                                 {formatNum(task.actualDuration) !== ""
                                   ? formatNum(task.actualDuration)
@@ -2289,34 +2220,62 @@ export default function GanttView() {
                       <>
                         {visibleColumns.progress && (
                           <div
-                            className="flex flex-col justify-center items-end h-full text-right pr-2 text-xs border-l border-slate-100/50 shrink-0 font-bold"
+                            className="flex flex-col justify-center h-full border-l border-slate-100/50 relative shrink-0"
                             style={{ width: progressWidth }}
                           >
-                            {formatNum(totals.progress!)}%
+                            <div className="flex items-center absolute inset-0 group/input">
+                              <div className="w-full h-full bg-transparent flex justify-end items-center font-mono text-xs font-bold outline-none px-1 py-1 min-w-0 transition-colors relative">
+                                {formatNum(totals.progress!)}
+                              </div>
+                              <span className="text-[10px] text-slate-400 shrink-0 pointer-events-none pr-1">
+                                %
+                              </span>
+                            </div>
                           </div>
                         )}
                         {visibleColumns.expected && (
                           <div
-                            className="flex flex-col justify-center items-end h-full text-right pr-2 text-xs font-mono text-slate-600 border-l border-slate-100/50 shrink-0"
+                            className="flex flex-col justify-center h-full border-l border-slate-100/50 relative shrink-0"
                             style={{ width: expectedWidth }}
                           >
-                            {formatNum(totals.duration)}h
+                            <div className="flex items-center absolute inset-0 group/input">
+                              <div className="w-full h-full bg-transparent flex justify-end items-center font-mono text-xs font-bold text-slate-600 outline-none px-1 py-1 min-w-0 transition-colors relative">
+                                {formatNum(totals.duration)}
+                              </div>
+                              <span className="text-[10px] text-slate-400 shrink-0 pointer-events-none pr-1">
+                                h
+                              </span>
+                            </div>
                           </div>
                         )}
                         {visibleColumns.actual && (
                           <div
-                            className="flex flex-col justify-center items-end h-full text-right pr-2 text-xs font-mono text-slate-600 border-l border-slate-100/50 shrink-0"
+                            className="flex flex-col justify-center h-full bg-slate-50/50 border-l border-slate-100 relative shrink-0"
                             style={{ width: actualWidth }}
                           >
-                            {formatNum(totals.actual)}h
+                            <div className="flex items-center absolute inset-0 group/input">
+                              <div className="w-full h-full bg-transparent flex justify-end items-center font-mono text-xs font-bold text-slate-600 outline-none px-1 py-1 min-w-0 transition-colors relative">
+                                {formatNum(totals.actual)}
+                              </div>
+                              <span className="text-[10px] text-slate-400 shrink-0 pointer-events-none pr-1">
+                                h
+                              </span>
+                            </div>
                           </div>
                         )}
                         {visibleColumns.remaining && (
                           <div
-                            className="flex flex-col justify-center items-end h-full text-right pr-2 text-xs font-mono text-blue-700 bg-blue-50/20 border-l border-slate-100/50 shrink-0"
+                            className="flex flex-col justify-center h-full bg-blue-50/30 border-l border-slate-100 relative shrink-0 text-blue-700"
                             style={{ width: remainingWidth }}
                           >
-                            {formatNum(totals.remaining)}h
+                            <div className="flex items-center absolute inset-0 group/input">
+                              <div className="w-full h-full bg-transparent flex justify-end items-center font-mono text-xs font-bold outline-none px-1 py-1 min-w-0 transition-colors relative text-inherit">
+                                {formatNum(totals.remaining)}
+                              </div>
+                              <span className="text-[10px] text-blue-400/70 shrink-0 pointer-events-none pr-2">
+                                h
+                              </span>
+                            </div>
                           </div>
                         )}
                       </>
@@ -2372,6 +2331,8 @@ export default function GanttView() {
             {/* Redundant Project Buffer Row logic Removed */}
           </div>
         </div>
+      </div>
+      </div>
       </div>
 
       {/* Custom Confirm Modal for Dependency Deletion */}
