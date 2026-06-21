@@ -2,6 +2,8 @@
 import { useStore, Resource, isWorkingDay } from "@/lib/store";
 import { useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
+import * as JapaneseHolidays from "japanese-holidays";
+
 import {
   BarChart,
   Bar,
@@ -69,9 +71,7 @@ export default function ResourceView() {
   const dailyDates: Date[] = [];
   for (let i = 0; i < maxDays; i++) {
     const d = new Date(currentD.getTime() + i * 24 * 60 * 60 * 1000);
-    if (isWorkingDay(d)) {
-      dailyDates.push(d);
-    }
+    dailyDates.push(d);
   }
 
   // Calculate daily load
@@ -99,7 +99,7 @@ export default function ResourceView() {
     dailyDates.forEach((d, idx) => {
       const dTime = d.getTime();
       const dEnd = d.getTime() + 24 * 60 * 60 * 1000 - 1;
-      if (dEnd >= tStart && dTime <= tEnd) {
+      if (dEnd >= tStart && dTime <= tEnd && isWorkingDay(d)) {
         taskWorkingDaysIndices.push(idx);
       }
     });
@@ -309,12 +309,11 @@ export default function ResourceView() {
 
       {/* Load Display (Timeline) */}
       <div
-        className="flex-1 overflow-auto flex flex-col bg-slate-50/30 p-4 sm:p-6"
+        className="flex-1 flex flex-col bg-white overflow-hidden"
         style={{ display: activeMainTab === "load" ? "flex" : "none" }}
       >
-        <div className="w-full h-full bg-white p-4 sm:p-6 border border-slate-200/60 rounded-xl shadow-sm flex flex-col min-w-[500px] overflow-hidden">
-          <div className="flex justify-end items-end mb-6">
-            <div className="flex bg-slate-100 p-1 rounded-md shadow-sm border border-slate-200/60">
+        <div className="flex justify-end p-4 sm:p-6 shrink-0">
+          <div className="flex bg-slate-100 p-1 rounded-md shadow-sm border border-slate-200/60">
               <button
                 onClick={() => setActiveTab("daily")}
                 className={`px-4 py-1.5 text-sm font-medium rounded-sm transition-colors ${activeTab === "daily" ? "bg-white text-blue-600 shadow-sm" : "text-slate-500 hover:text-slate-700"}`}
@@ -330,25 +329,47 @@ export default function ResourceView() {
             </div>
           </div>
 
-          <div className="flex-1 overflow-auto bg-slate-50 rounded-lg border border-slate-200">
-            {activeTab === "daily" && (
-              <table className="w-full border-collapse">
+          <div className="flex-1 overflow-auto px-4 sm:px-6 pb-8 min-h-0 flex flex-col relative w-full">
+            <div className="flex-1 overflow-auto hide-scrollbar border border-slate-200 rounded-lg">
+              <div className="min-w-[800px] w-full inline-block align-top">
+                {activeTab === "daily" && (
+                    <table className="min-w-full w-full text-left border-collapse">
                 <thead>
                   <tr className="bg-slate-100 sticky top-0 z-10 shadow-sm text-slate-600 text-sm">
                     <th className="p-3 text-left font-bold border-b border-slate-200 min-w-[120px] sticky left-0 bg-slate-100">
                       リソース
                     </th>
-                    {dailyDates.map((d, i) => (
-                      <th
-                        key={i}
-                        className="p-2 text-center font-medium border-b border-l border-slate-200 min-w-[50px]"
-                      >
-                        <div className="text-[10px] text-slate-400">
-                          {format(d, "M/d")}
-                        </div>
-                        <div className="text-xs">{format(d, "E")}</div>
-                      </th>
-                    ))}
+                    {dailyDates.map((d, i) => {
+                      const isSaturday = d.getDay() === 6;
+                      const isSundayOrHoliday =
+                        d.getDay() === 0 || !!JapaneseHolidays.isHoliday(d);
+
+                      let headerBg = "";
+                      let headerText = "text-slate-600";
+                      let subText = "text-slate-400";
+                      
+                      if (isSundayOrHoliday) {
+                        headerBg = "bg-rose-50/60";
+                        headerText = "text-rose-600";
+                        subText = "text-rose-400";
+                      } else if (isSaturday) {
+                        headerBg = "bg-blue-50/60";
+                        headerText = "text-blue-600";
+                        subText = "text-blue-400";
+                      }
+                      
+                      return (
+                        <th
+                          key={i}
+                          className={`p-2 text-center font-medium border-b border-l border-slate-200 min-w-[50px] ${headerBg} ${headerText}`}
+                        >
+                          <div className={`text-[10px] ${subText}`}>
+                            {format(d, "M/d")}
+                          </div>
+                          <div className="text-xs">{format(d, "E")}</div>
+                        </th>
+                      );
+                    })}
                   </tr>
                 </thead>
                 <tbody>
@@ -366,10 +387,18 @@ export default function ResourceView() {
                         {loads.map((load, i) => {
                           const act = actuals[i];
                           const isOverload = load > res.capacity;
+                          const d = dailyDates[i];
+                          const isSaturday = d.getDay() === 6;
+                          const isSundayOrHoliday = d.getDay() === 0 || !!JapaneseHolidays.isHoliday(d);
+                          
+                          let cellBg = "";
+                          if (isSundayOrHoliday) cellBg = "bg-rose-50/20";
+                          else if (isSaturday) cellBg = "bg-blue-50/20";
+
                           return (
                             <td
                               key={i}
-                              className="p-1.5 border-l border-slate-200 align-top min-w-[60px]"
+                              className={`p-1.5 border-l border-slate-200 align-top min-w-[60px] ${cellBg}`}
                             >
                               <div className="flex flex-col gap-1 w-full text-[10px]">
                                 <div className="flex justify-between items-center px-1">
@@ -432,7 +461,7 @@ export default function ResourceView() {
             )}
 
             {activeTab === "weekly" && (
-              <table className="w-full border-collapse">
+              <table className="min-w-full w-full text-left border-collapse">
                 <thead>
                   <tr className="bg-slate-100 sticky top-0 z-10 shadow-sm text-slate-600 text-sm">
                     <th className="p-3 text-left font-bold border-b border-slate-200 min-w-[120px]">
@@ -543,8 +572,9 @@ export default function ResourceView() {
                 </tbody>
               </table>
             )}
-          </div>
-        </div>
+                </div>
+              </div>
+            </div>
       </div>
     </div>
   );

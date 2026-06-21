@@ -13,7 +13,7 @@ import ImportModal from '@/components/ImportModal';
 import LogsView from '@/components/LogsView';
 import StatusEntryView from '@/components/StatusEntryView';
 
-import TimesheetView from '@/components/TimesheetView';
+const TimesheetView = dynamic(() => import('@/components/TimesheetView'), { ssr: false });
 
 const GanttView = dynamic(() => import('@/components/GanttView'), { ssr: false });
 const PertView = dynamic(() => import('@/components/PertView'), { ssr: false });
