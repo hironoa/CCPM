@@ -99,7 +99,7 @@ export default function ResourceView() {
     dailyDates.forEach((d, idx) => {
       const dTime = d.getTime();
       const dEnd = d.getTime() + 24 * 60 * 60 * 1000 - 1;
-      if (dEnd >= tStart && dTime <= tEnd && isWorkingDay(d)) {
+      if (dEnd >= tStart && dTime <= tEnd) {
         taskWorkingDaysIndices.push(idx);
       }
     });

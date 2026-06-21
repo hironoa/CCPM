@@ -66,12 +66,6 @@ export default function TimesheetView() {
   const activeTasks = useMemo(() => {
     const currentWeekDates = currentWeekDays.map((w) => w.dateStr);
     return leafTasks.filter((t) => {
-      // 担当者フィルター (カレンダー表示時はWeeklyCalendarView側でアサイン/未アサインを振り分けるためスキップ)
-      if (viewMode !== "calendar" && selectedResourceId !== "all") {
-        const resId = t.resourceId || "unassigned";
-        if (selectedResourceId !== resId) return false;
-      }
-
       // ステータスフィルター
       if (selectedStatus !== "all") {
         if (t.status !== selectedStatus) return false;
@@ -274,109 +268,147 @@ export default function TimesheetView() {
                       </tr>
                     </thead>
                     <tbody className="bg-white">
-                      {activeTasks.map((task) => {
-                        const allTaskLogs = taskStatusLogs
-                          .filter((l) => l.taskId === task.id)
-                          .sort((a, b) => b.date.localeCompare(a.date));
-                        const overallLatestRemaining =
-                          allTaskLogs.length > 0 ? allTaskLogs[0].remainingDuration : Math.max(0, task.duration - (task.actualDuration || 0));
+                      {(() => {
+                        const assigned: typeof activeTasks = [];
+                        const unassigned: typeof activeTasks = [];
+                        if (selectedResourceId === "all") {
+                          assigned.push(...activeTasks);
+                        } else {
+                          activeTasks.forEach((t) => {
+                            const resId = t.resourceId || "unassigned";
+                            if (resId === selectedResourceId) {
+                              assigned.push(t);
+                            } else {
+                              unassigned.push(t);
+                            }
+                          });
+                        }
+
+                        const renderTaskRow = (task: typeof activeTasks[0]) => {
+                          const allTaskLogs = taskStatusLogs
+                            .filter((l) => l.taskId === task.id)
+                            .sort((a, b) => b.date.localeCompare(a.date));
+                          const overallLatestRemaining =
+                            allTaskLogs.length > 0 ? allTaskLogs[0].remainingDuration : Math.max(0, task.duration - (task.actualDuration || 0));
+
+                          return (
+                            <tr key={task.id} className="hover:bg-slate-50/50 transition-colors group">
+                              <td className="p-4 pl-6 border-b border-slate-300">
+                                <div className="font-medium text-sm text-slate-800 leading-tight">{task.name}</div>
+                                <div className="flex gap-2 mt-2 items-center flex-wrap">
+                                  <span
+                                    className={`px-1.5 py-0.5 rounded text-[10px] font-medium leading-none ${
+                                      task.status === "in_progress"
+                                        ? "bg-blue-100 text-blue-700"
+                                        : task.status === "done"
+                                          ? "bg-emerald-100 text-emerald-700"
+                                          : "bg-slate-100 text-slate-600"
+                                    }`}
+                                  >
+                                    {task.status === "in_progress" ? "進行中" : task.status === "done" ? "完了" : "未着手"}
+                                  </span>
+                                  {task.resourceId ? (
+                                    <span className="text-[10px] bg-slate-100 px-1.5 py-0.5 rounded text-slate-500 border border-slate-200">
+                                      {resources.find((r) => r.id === task.resourceId)?.name || "未設定"}
+                                    </span>
+                                  ) : (
+                                    <span className="text-[10px] bg-orange-50 px-1.5 py-0.5 rounded text-orange-600 border border-orange-100 font-medium">
+                                      未アサイン
+                                    </span>
+                                  )}
+                                </div>
+                              </td>
+                              <td className="p-2 font-mono text-slate-500 text-center text-sm border-l border-b border-slate-300">
+                                {task.duration}
+                                <span className="text-[10px] text-slate-400 ml-0.5">h</span>
+                              </td>
+                              {currentWeekDays.map((wd) => {
+                                const dayLogs = getLogsForDate(task.id, wd.dateStr);
+                                const totalHours = dayLogs.reduce((acc, l) => acc + l.hours, 0);
+                                const hoursStr = totalHours > 0 ? totalHours : "";
+                                const isSelected = selectedDate === wd.dateStr;
+                                return (
+                                  <td
+                                    key={wd.dateStr}
+                                    className={`p-0 border-l border-b border-slate-300 h-[64px] ${isSelected ? "bg-slate-50" : ""}`}
+                                  >
+                                    <div className="flex flex-col h-full relative group/cell">
+                                      <input
+                                        title="実績工数"
+                                        type="number"
+                                        min={0}
+                                        step={0.25}
+                                        value={hoursStr}
+                                        placeholder="-"
+                                        onChange={(e) => {
+                                          const valStr = e.target.value;
+                                          const valNum = Number(valStr) || 0;
+                                          const startTime = dayLogs.length > 0 ? dayLogs[0].startTime : undefined;
+                                          const targetResourceId =
+                                            selectedResourceId !== "all" && selectedResourceId !== "unassigned" ? selectedResourceId : task.resourceId;
+                                          updateDailyLog(task.id, wd.dateStr, valStr === "" ? 0 : valNum, startTime, targetResourceId);
+                                        }}
+                                        className="flex-1 w-full bg-transparent hover:bg-black/5 focus:bg-white text-center font-mono text-sm font-semibold text-slate-700 outline-none focus:ring-1 focus:ring-blue-400 transition-all border-b border-dashed border-slate-300 placeholder:text-slate-300"
+                                      />
+                                      <input
+                                        title="残工数"
+                                        type="number"
+                                        min={0}
+                                        step={0.25}
+                                        value={getRemainingForDate(task, wd.dateStr)}
+                                        placeholder="0"
+                                        onChange={(e) => {
+                                          const valStr = e.target.value;
+                                          const valNum = Number(valStr) || 0;
+                                          updateTask(task.id, {
+                                            remainingDuration: valStr === "" ? 0 : valNum,
+                                            asOfDate: wd.dateStr,
+                                          });
+                                        }}
+                                        className="flex-1 w-full bg-blue-50/20 hover:bg-blue-100/50 focus:bg-white text-center font-mono text-xs font-medium text-blue-600 outline-none focus:ring-1 focus:ring-blue-400 transition-all placeholder:text-blue-300/50"
+                                      />
+                                    </div>
+                                  </td>
+                                );
+                              })}
+                              <td className="p-0 border-l border-b border-slate-300 bg-slate-50/30 h-[64px]">
+                                <div className="flex flex-col h-full">
+                                  <div className="flex-1 flex items-center justify-center font-mono text-sm font-semibold text-slate-700 border-b border-dashed border-slate-300">
+                                    {task.actualDuration || 0}
+                                  </div>
+                                  <div className="flex-1 flex items-center justify-center font-mono text-xs font-semibold text-blue-700 bg-blue-50/50">
+                                    {overallLatestRemaining}
+                                  </div>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        };
 
                         return (
-                          <tr key={task.id} className="hover:bg-slate-50/50 transition-colors group">
-                            <td className="p-4 pl-6 border-b border-slate-300">
-                              <div className="font-medium text-sm text-slate-800 leading-tight">{task.name}</div>
-                              <div className="flex gap-2 mt-2 items-center flex-wrap">
-                                <span
-                                  className={`px-1.5 py-0.5 rounded text-[10px] font-medium leading-none ${
-                                    task.status === "in_progress"
-                                      ? "bg-blue-100 text-blue-700"
-                                      : task.status === "done"
-                                        ? "bg-emerald-100 text-emerald-700"
-                                        : "bg-slate-100 text-slate-600"
-                                  }`}
-                                >
-                                  {task.status === "in_progress" ? "進行中" : task.status === "done" ? "完了" : "未着手"}
-                                </span>
-                                {task.resourceId && (
-                                  <span className="text-[10px] bg-slate-100 px-1.5 py-0.5 rounded text-slate-500">
-                                    {resources.find((r) => r.id === task.resourceId)?.name || "未定"}
-                                  </span>
-                                )}
-                              </div>
-                            </td>
-                            <td className="p-2 font-mono text-slate-500 text-center text-sm border-l border-b border-slate-300">
-                              {task.duration}
-                              <span className="text-[10px] text-slate-400 ml-0.5">h</span>
-                            </td>
-                            {currentWeekDays.map((wd) => {
-                              const dayLogs = getLogsForDate(task.id, wd.dateStr);
-                              const totalHours = dayLogs.reduce((acc, l) => acc + l.hours, 0);
-                              const hoursStr = totalHours > 0 ? totalHours : "";
-                              const isSelected = selectedDate === wd.dateStr;
-                              return (
-                                <td
-                                  key={wd.dateStr}
-                                  className={`p-0 border-l border-b border-slate-300 h-[64px] ${isSelected ? "bg-slate-50" : ""}`}
-                                >
-                                  <div className="flex flex-col h-full relative group/cell">
-                                    <input
-                                      title="実績工数"
-                                      type="number"
-                                      min={0}
-                                      step={0.25}
-                                      value={hoursStr}
-                                      placeholder="-"
-                                      onChange={(e) => {
-                                        const valStr = e.target.value;
-                                        const valNum = Number(valStr) || 0;
-                                        const startTime = dayLogs.length > 0 ? dayLogs[0].startTime : undefined;
-                                        const targetResourceId =
-                                          selectedResourceId !== "all" && selectedResourceId !== "unassigned" ? selectedResourceId : task.resourceId;
-                                        updateDailyLog(task.id, wd.dateStr, valStr === "" ? 0 : valNum, startTime, targetResourceId);
-                                      }}
-                                      className="flex-1 w-full bg-transparent hover:bg-black/5 focus:bg-white text-center font-mono text-sm font-semibold text-slate-700 outline-none focus:ring-1 focus:ring-blue-400 transition-all border-b border-dashed border-slate-300 placeholder:text-slate-300"
-                                    />
-                                    <input
-                                      title="残工数"
-                                      type="number"
-                                      min={0}
-                                      step={0.25}
-                                      value={getRemainingForDate(task, wd.dateStr)}
-                                      placeholder="0"
-                                      onChange={(e) => {
-                                        const valStr = e.target.value;
-                                        const valNum = Number(valStr) || 0;
-                                        updateTask(task.id, {
-                                          remainingDuration: valStr === "" ? 0 : valNum,
-                                          asOfDate: wd.dateStr,
-                                        });
-                                      }}
-                                      className="flex-1 w-full bg-blue-50/20 hover:bg-blue-100/50 focus:bg-white text-center font-mono text-xs font-medium text-blue-600 outline-none focus:ring-1 focus:ring-blue-400 transition-all placeholder:text-blue-300/50"
-                                    />
-                                  </div>
+                          <>
+                            {assigned.map(renderTaskRow)}
+                            {unassigned.length > 0 && selectedResourceId !== "all" && (
+                              <>
+                                <tr>
+                                  <td colSpan={10} className="bg-slate-50 border-y border-slate-200 px-6 py-2 text-xs font-bold text-slate-500 uppercase tracking-wider relative">
+                                    <div className="absolute left-0 top-0 bottom-0 w-1 bg-slate-300"></div>
+                                    {selectedResourceId !== "unassigned" ? `${resources.find(r => r.id === selectedResourceId)?.name || "担当者"} 以外 (未アサイン)` : "指定なし・その他"}
+                                  </td>
+                                </tr>
+                                {unassigned.map(renderTaskRow)}
+                              </>
+                            )}
+                            {activeTasks.length === 0 && (
+                              <tr>
+                                <td colSpan={10} className="p-8 text-center text-slate-400">
+                                  該当するタスクがありません
                                 </td>
-                              );
-                            })}
-                            <td className="p-0 border-l border-b border-slate-300 bg-slate-50/30 h-[64px]">
-                              <div className="flex flex-col h-full">
-                                <div className="flex-1 flex items-center justify-center font-mono text-sm font-semibold text-slate-700 border-b border-dashed border-slate-300">
-                                  {task.actualDuration || 0}
-                                </div>
-                                <div className="flex-1 flex items-center justify-center font-mono text-xs font-semibold text-blue-700 bg-blue-50/50">
-                                  {overallLatestRemaining}
-                                </div>
-                              </div>
-                            </td>
-                          </tr>
+                              </tr>
+                            )}
+                          </>
                         );
-                      })}
-                      {activeTasks.length === 0 && (
-                        <tr>
-                          <td colSpan={10} className="p-8 text-center text-slate-400">
-                            該当するタスクがありません
-                          </td>
-                        </tr>
-                      )}
+                      })()}
                     </tbody>
                   </table>
                 </div>
@@ -409,8 +441,16 @@ export default function TimesheetView() {
                   </div>
                 )}
 
-                {Object.keys(tasksByResource).map((resId) => {
-                  const resName = resId === "unassigned" ? "担当者未設定" : resources.find((r) => r.id === resId)?.name || "不明な担当者";
+                {Object.keys(tasksByResource)
+                  .sort((a, b) => {
+                    if (selectedResourceId === "all") return 0;
+                    if (a === selectedResourceId) return -1;
+                    if (b === selectedResourceId) return 1;
+                    return 0;
+                  })
+                  .map((resId) => {
+                  const resNameBase = resId === "unassigned" ? "担当者未設定" : resources.find((r) => r.id === resId)?.name || "不明な担当者";
+                  const resName = (selectedResourceId !== "all" && resId !== selectedResourceId) ? `${resNameBase} (未アサイン・その他)` : resNameBase;
                   const rTasks = tasksByResource[resId];
                   const rTaskIds = rTasks.map((t) => t.id);
                   const rLogs = dailyLogs.filter((l) => l.date === selectedDate && rTaskIds.includes(l.taskId));
