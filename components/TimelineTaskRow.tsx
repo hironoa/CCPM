@@ -169,6 +169,7 @@ export default function TimelineTaskRow({
   logs,
   otherLogs = [],
   taskStatusLogs = [],
+  allDailyLogs = [],
   selectedDate,
   addDailyLog,
   updateDailyLogById,
@@ -180,6 +181,7 @@ export default function TimelineTaskRow({
   logs: DailyLog[];
   otherLogs?: DailyLog[];
   taskStatusLogs?: any[];
+  allDailyLogs?: DailyLog[];
   selectedDate: string;
   addDailyLog: (
     taskId: string,
@@ -198,22 +200,81 @@ export default function TimelineTaskRow({
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [isHovered, setIsHovered] = useState(false);
+  const [creationPreview, setCreationPreview] = useState<{ start: number; hours: number } | null>(null);
 
   const snapToQuarterHour = (val: number) => Math.round(val * 4) / 4;
 
-  const handleTrackClick = (e: React.MouseEvent) => {
+  const handleTrackPointerDown = (e: React.PointerEvent) => {
     if (!containerRef.current) return;
+    
+    // ignore if clicked on empty space that is not the track itself
+    if (e.button !== 0) return; // only left click
+
+    e.preventDefault();
     const rect = containerRef.current.getBoundingClientRect();
     const pxPerHour = rect.width / HOURS_TOTAL;
-    const clickPx = e.clientX - rect.left;
-    const clickedHour = snapToQuarterHour(clickPx / pxPerHour);
+    const startPx = e.clientX - rect.left;
+    const clickedHour = snapToQuarterHour(startPx / pxPerHour);
 
-    // Default to 1 hour block
-    const newStart = Math.max(
+    const startAbsHour = Math.max(
       HOURS_START,
-      Math.min(HOURS_START + HOURS_TOTAL - 1, HOURS_START + clickedHour),
+      Math.min(HOURS_START + HOURS_TOTAL - 0.25, HOURS_START + clickedHour),
     );
-    addDailyLog(task.id, selectedDate, 1, newStart, resourceId);
+
+    setCreationPreview({ start: startAbsHour, hours: 0.25 });
+
+    let currentPreview = { start: startAbsHour, hours: 0.25 };
+    let hasMoved = false;
+
+    const onPointerMove = (ev: PointerEvent) => {
+      hasMoved = true;
+      const currentPx = ev.clientX - rect.left;
+      const currentHour = snapToQuarterHour(currentPx / pxPerHour);
+      const endAbsHour = Math.max(
+        HOURS_START,
+        Math.min(HOURS_START + HOURS_TOTAL, HOURS_START + currentHour),
+      );
+
+      let newStart = startAbsHour;
+      let newHours = endAbsHour - startAbsHour;
+
+      if (newHours < 0) {
+        newStart = endAbsHour;
+        newHours = startAbsHour - endAbsHour;
+      }
+
+      newHours = Math.max(0.25, newHours);
+      currentPreview = { start: newStart, hours: newHours };
+      setCreationPreview(currentPreview);
+    };
+
+    const onPointerUp = () => {
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", onPointerUp);
+
+      let finalStart = currentPreview.start;
+      let finalHours = currentPreview.hours;
+
+      if (!hasMoved) {
+        finalHours = 1;
+        finalStart = Math.max(
+          HOURS_START,
+          Math.min(HOURS_START + HOURS_TOTAL - 1, startAbsHour),
+        );
+      }
+
+      addDailyLog(
+        task.id,
+        selectedDate,
+        finalHours,
+        finalStart,
+        resourceId,
+      );
+      setCreationPreview(null);
+    };
+
+    window.addEventListener("pointermove", onPointerMove);
+    window.addEventListener("pointerup", onPointerUp);
   };
 
   const totalHoursForDay = logs.reduce((acc, log) => acc + log.hours, 0);
@@ -225,8 +286,8 @@ export default function TimelineTaskRow({
     const latestStatusDate =
       historicalLogs.length > 0 ? historicalLogs[0].date : null;
 
-    const allRelevantLogs = [...logs, ...(otherLogs || [])].filter(
-      (l) => l.date <= selectedDate,
+    const allRelevantLogs = allDailyLogs.filter(
+      (l) => l.taskId === task.id && l.date <= selectedDate,
     );
 
     if (latestStatusDate) {
@@ -284,7 +345,7 @@ export default function TimelineTaskRow({
           backgroundImage: `repeating-linear-gradient(to right, transparent, transparent calc(${100 / HOURS_TOTAL}% - 1px), #edf2f7 calc(${100 / HOURS_TOTAL}% - 1px), #edf2f7 ${100 / HOURS_TOTAL}%)`,
         }}
         ref={containerRef}
-        onPointerDown={handleTrackClick}
+        onPointerDown={handleTrackPointerDown}
         onMouseEnter={() => setIsHovered(true)}
         onMouseLeave={() => setIsHovered(false)}
       >
@@ -297,6 +358,20 @@ export default function TimelineTaskRow({
             </div>
           ))}
         </div>
+
+        {creationPreview && (
+          <div
+            className="absolute top-1 bottom-1 rounded shadow-sm border flex items-center justify-center bg-blue-500/50 border-blue-600/50 overflow-visible z-20 pointer-events-none"
+            style={{
+              left: `${((creationPreview.start - HOURS_START) / HOURS_TOTAL) * 100}%`,
+              width: `${(creationPreview.hours / HOURS_TOTAL) * 100}%`,
+            }}
+          >
+            <div className="text-white text-xs font-bold font-mono pb-0.5">
+              {creationPreview.hours}h
+            </div>
+          </div>
+        )}
 
         {/* Other task logs background indicators */}
         {otherLogs.map((oLog) => (

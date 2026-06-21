@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect, useRef } from "react";
 import { Task, DailyLog, Resource } from "@/lib/store";
-import { Clock, X } from "lucide-react";
+import { Clock, X, ChevronRight, ChevronDown } from "lucide-react";
 
 const HOURS_START = 8;
 const HOURS_END = 24;
@@ -20,7 +20,7 @@ export default function WeeklyCalendarView({
   tasks: Task[];
   logs: DailyLog[];
   resources?: Resource[];
-  currentWeekDays: { dateStr: string; shortName: string; dayStr: string }[];
+  currentWeekDays: { dateStr: string; shortName: string; dayStr: string; isHoliday?: boolean }[];
   selectedResourceId: string | "all" | "unassigned";
   addDailyLog: (
     taskId: string,
@@ -32,6 +32,7 @@ export default function WeeklyCalendarView({
   updateDailyLogById: (logId: string, hours: number, startTime: number) => void;
   removeDailyLogById: (logId: string) => void;
 }) {
+  const [isOtherCollapsed, setIsOtherCollapsed] = useState(true);
   const [dragPreview, setDragPreview] = useState<{
     date: string;
     hour: number;
@@ -177,7 +178,7 @@ export default function WeeklyCalendarView({
             タスクを右側のカレンダーにドラッグ＆ドロップして配置します
           </p>
         </div>
-        <div className="flex-1 overflow-y-auto p-2 flex flex-col gap-2 min-h-0">
+        <div className="flex-1 overflow-y-scroll p-2 flex flex-col gap-2 min-h-0" style={{ scrollbarGutter: "stable" }}>
           {assignedTasks.length > 0 && (
             <div className="text-xs font-bold text-slate-500 uppercase tracking-wider px-1 pt-1">
               {selectedResourceId === "all" ||
@@ -213,14 +214,24 @@ export default function WeeklyCalendarView({
             </div>
           ))}
 
-          {unassignedTasks.length > 0 && (
+          {unassignedTasks.length > 0 && selectedResourceId !== "all" && (
             <>
               <div className="my-2 border-t border-slate-200 border-dashed" />
-              <div className="text-xs font-bold text-slate-500 uppercase tracking-wider px-1">
-                {selectedResourceId !== "all" &&
-                selectedResourceId !== "unassigned"
-                  ? "未アサイン・他担当"
-                  : "未アサイン"}
+              <div 
+                className="text-xs font-bold text-slate-500 uppercase tracking-wider px-1 mb-2 flex items-center justify-start gap-1 cursor-pointer hover:text-slate-800 transition-colors"
+                onClick={() => setIsOtherCollapsed(!isOtherCollapsed)}
+              >
+                <div className="w-4 h-4 flex items-center justify-center shrink-0">
+                  <ChevronRight className={`w-4 h-4 transition-transform duration-200 ${!isOtherCollapsed ? "rotate-90" : ""}`} />
+                </div>
+                <div className="flex items-center gap-2 flex-1">
+                  <span>
+                    {selectedResourceId !== "unassigned"
+                      ? "未アサイン・他担当"
+                      : "未アサイン"}
+                  </span>
+                  <span className="bg-slate-200 text-slate-600 px-1.5 py-0.5 rounded-full text-[10px]">{unassignedTasks.length}</span>
+                </div>
               </div>
             </>
           )}
@@ -231,9 +242,11 @@ export default function WeeklyCalendarView({
             </div>
           )}
 
-          {unassignedTasks.map((task) => (
-            <div
-              key={task.id}
+          {!isOtherCollapsed && (
+            <div className="animate-in fade-in slide-in-from-top-2 duration-300 flex flex-col gap-2">
+              {unassignedTasks.map((task) => (
+                <div
+                  key={task.id}
               draggable
               onDragStart={(e) => {
                 e.dataTransfer.setData("taskId", task.id);
@@ -255,7 +268,9 @@ export default function WeeklyCalendarView({
                 <span>実績: {task.actualDuration || 0}h</span>
               </div>
             </div>
-          ))}
+              ))}
+            </div>
+          )}
         </div>
       </div>
 
@@ -266,18 +281,33 @@ export default function WeeklyCalendarView({
           <div className="w-16 border-r border-slate-200 shrink-0 bg-slate-50" />
           <div className="flex flex-1">
             {currentWeekDays.map((wd) => {
-              const isWeekend = wd.shortName === "土" || wd.shortName === "日";
+              const isSaturday = wd.shortName === "土";
+              const isSundayOrHoliday = wd.shortName === "日" || wd.isHoliday;
+              let bgClass = "";
+              if (isSundayOrHoliday) bgClass = "bg-rose-50/60";
+              else if (isSaturday) bgClass = "bg-blue-50/60";
+
+              let textClass = "text-slate-500";
+              let dateTextClass = "text-slate-800";
+              if (isSundayOrHoliday) {
+                textClass = "text-rose-400";
+                dateTextClass = "text-rose-500";
+              } else if (isSaturday) {
+                textClass = "text-blue-400";
+                dateTextClass = "text-blue-500";
+              }
+
               return (
                 <div
                   key={wd.dateStr}
-                  className={`flex-1 flex flex-col items-center py-3 border-r border-slate-100 last:border-r-0 ${isWeekend ? "bg-slate-100/50" : ""}`}
+                  className={`flex-1 flex flex-col items-center py-3 border-r border-slate-100 last:border-r-0 ${bgClass}`}
                 >
                   <span
-                    className={`text-xs font-medium ${wd.shortName === "土" ? "text-blue-600" : wd.shortName === "日" ? "text-red-500" : "text-slate-500"}`}
+                    className={`text-xs font-medium ${textClass}`}
                   >
                     {wd.shortName}
                   </span>
-                  <span className="text-lg font-bold text-slate-800">
+                  <span className={`text-lg font-bold ${dateTextClass}`}>
                     {wd.dayStr.split("/")[1]}
                   </span>
                 </div>
@@ -304,10 +334,17 @@ export default function WeeklyCalendarView({
           </div>
 
           <div className="flex flex-1 relative">
-            {currentWeekDays.map((wd) => (
+            {currentWeekDays.map((wd) => {
+              const isSaturday = wd.shortName === "土";
+              const isSundayOrHoliday = wd.shortName === "日" || wd.isHoliday;
+              let bgClass = "";
+              if (isSundayOrHoliday) bgClass = "bg-rose-50/40";
+              else if (isSaturday) bgClass = "bg-blue-50/40";
+
+              return (
               <div
                 key={wd.dateStr}
-                className="calendar-column flex-1 relative border-r border-slate-100 last:border-r-0 group hover:bg-slate-50 transition-colors"
+                className={`calendar-column flex-1 relative border-r border-slate-100 last:border-r-0 group hover:bg-slate-50 transition-colors ${bgClass}`}
                 onDrop={(e) => handleDrop(wd.dateStr, e)}
                 onDragOver={(e) => handleDragOver(wd.dateStr, e)}
               >
@@ -362,7 +399,8 @@ export default function WeeklyCalendarView({
                   </div>
                 )}
               </div>
-            ))}
+            );
+          })}
           </div>
         </div>
       </div>

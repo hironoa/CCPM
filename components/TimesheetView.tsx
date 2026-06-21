@@ -1,5 +1,6 @@
 "use client";
 import { useState, useMemo } from "react";
+import * as JapaneseHolidays from "japanese-holidays";
 import { useStore } from "@/lib/store";
 import TimelineTaskRow from "./TimelineTaskRow";
 import WeeklyCalendarView from "./WeeklyCalendarView";
@@ -9,6 +10,7 @@ import {
   CalendarDays,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
 } from "lucide-react";
 
 export default function TimesheetView() {
@@ -30,10 +32,18 @@ export default function TimesheetView() {
   const [viewMode, setViewMode] = useState<"list" | "timeline" | "calendar">(
     "list",
   );
-  const [selectedResourceId, setSelectedResourceId] = useState<string | "all">(
-    "all",
+  const [selectedResourceId, setSelectedResourceId] = useState<string>(
+    resources.length > 0 ? resources[0].id : "",
   );
   const [selectedStatus, setSelectedStatus] = useState<string | "all">("all");
+  const [isOtherCollapsed, setIsOtherCollapsed] = useState(true);
+
+  // selectedResourceIdが空だったり存在しないidになった場合、最初の担当者にする
+  useMemo(() => {
+    if (resources.length > 0 && !resources.some((r) => r.id === selectedResourceId)) {
+      setSelectedResourceId(resources[0].id);
+    }
+  }, [resources, selectedResourceId]);
 
   // Calculate the week days for the selected date (Monday start)
   const currentWeekDays = useMemo(() => {
@@ -49,6 +59,7 @@ export default function TimesheetView() {
         dateStr: d.toISOString().split("T")[0],
         shortName: ["日", "月", "火", "水", "木", "金", "土"][d.getDay()],
         dayStr: `${d.getMonth() + 1}/${d.getDate()}`,
+        isHoliday: !!JapaneseHolidays.isHoliday(d),
       };
     });
   }, [selectedDate]);
@@ -120,12 +131,15 @@ export default function TimesheetView() {
   const tasksByResource = useMemo(() => {
     const grouped: Record<string, typeof activeTasks> = {};
     activeTasks.forEach((task) => {
-      const resId = task.resourceId || "unassigned";
+      let resId = task.resourceId || "unassigned";
+      if (resId !== selectedResourceId) {
+        resId = "other";
+      }
       if (!grouped[resId]) grouped[resId] = [];
       grouped[resId].push(task);
     });
     return grouped;
-  }, [activeTasks]);
+  }, [activeTasks, selectedResourceId]);
 
   const adjustWeek = (direction: 1 | -1) => {
     const curr = new Date(selectedDate);
@@ -169,13 +183,11 @@ export default function TimesheetView() {
               onChange={(e) => setSelectedResourceId(e.target.value)}
               className="border border-slate-200 rounded-md text-sm bg-white px-3 h-10 shadow-sm text-slate-800 outline-none focus:ring-1 focus:ring-blue-500"
             >
-              <option value="all">すべての担当者</option>
               {resources.map((r) => (
                 <option key={r.id} value={r.id}>
                   {r.name}
                 </option>
               ))}
-              <option value="unassigned">担当者未設定</option>
             </select>
 
             <select
@@ -200,14 +212,31 @@ export default function TimesheetView() {
             <div className="flex gap-1 h-10 bg-white border border-slate-200 rounded-lg p-1 shadow-sm w-[350px]">
               {currentWeekDays.map((wd) => {
                 const isSelected = selectedDate === wd.dateStr;
+                const isSaturday = wd.shortName === "土";
+                const isSundayOrHoliday = wd.shortName === "日" || wd.isHoliday;
+
+                let btnClass = "hover:bg-slate-50 text-slate-600";
+                let shortNameClass = "text-slate-400";
+
+                if (isSundayOrHoliday) {
+                  btnClass = isSelected ? "bg-slate-200 shadow-sm text-rose-600" : "hover:bg-slate-50 text-rose-500";
+                  shortNameClass = isSelected ? "text-rose-500" : "text-rose-400";
+                } else if (isSaturday) {
+                  btnClass = isSelected ? "bg-slate-200 shadow-sm text-blue-600" : "hover:bg-slate-50 text-blue-500";
+                  shortNameClass = isSelected ? "text-blue-500" : "text-blue-400";
+                } else if (isSelected) {
+                  btnClass = "bg-slate-200 shadow-sm text-slate-900";
+                  shortNameClass = "text-slate-500";
+                }
+
                 return (
                   <button
                     key={wd.dateStr}
                     onClick={() => setSelectedDate(wd.dateStr)}
-                    className={`flex-1 flex flex-col items-center justify-center rounded-md transition-colors ${isSelected ? "bg-blue-600 text-white shadow-sm" : "hover:bg-slate-50 text-slate-600"}`}
+                    className={`flex-1 flex flex-col items-center justify-center rounded-md transition-colors ${btnClass}`}
                   >
                     <span
-                      className={`text-[9px] leading-tight ${isSelected ? "text-blue-100" : "text-slate-400"}`}
+                      className={`text-[9px] leading-tight ${shortNameClass}`}
                     >
                       {wd.shortName}
                     </span>
@@ -252,15 +281,30 @@ export default function TimesheetView() {
                       <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-medium text-sm sticky top-0 z-40 backdrop-blur-md">
                         <th className="p-3 pl-6 min-w-[250px] font-semibold">タスク</th>
                         <th className="p-3 w-16 text-center border-l border-slate-300 font-semibold">予定</th>
-                        {currentWeekDays.map((wd) => (
+                        {currentWeekDays.map((wd) => {
+                          const isSelected = selectedDate === wd.dateStr;
+                          const isSaturday = wd.shortName === "土";
+                          const isSundayOrHoliday = wd.shortName === "日" || wd.isHoliday;
+                          
+                          let bgClass = "";
+                          if (isSelected) bgClass = "bg-slate-200";
+                          else if (isSundayOrHoliday) bgClass = "bg-rose-50/60";
+                          else if (isSaturday) bgClass = "bg-blue-50/60";
+
+                          let textClass = "text-slate-700";
+                          if (isSundayOrHoliday) textClass = "text-rose-500";
+                          else if (isSaturday) textClass = "text-blue-500";
+                          else if (isSelected) textClass = "text-slate-900";
+
+                          return (
                           <th
                             key={wd.dateStr}
-                            className={`p-2 w-16 text-center border-l border-slate-300 ${wd.shortName === "土" ? "bg-blue-50/30 text-blue-700" : wd.shortName === "日" ? "bg-red-50/40 text-red-700" : ""}`}
+                            className={`p-2 w-16 text-center border-l border-slate-300 ${bgClass} ${textClass}`}
                           >
                             <div className="text-[10px] font-medium leading-tight opacity-70">{wd.shortName}</div>
                             <div className="text-sm font-semibold mt-0.5 mb-1">{wd.dayStr}</div>
                           </th>
-                        ))}
+                        )})}
                         <th className="p-3 w-20 text-center border-l border-slate-300 font-semibold">
                           <div className="text-[10px] text-slate-400 mb-0.5 font-normal leading-tight">全累計/最新</div>
                           <div className="text-xs">実績 / 残</div>
@@ -285,11 +329,7 @@ export default function TimesheetView() {
                         }
 
                         const renderTaskRow = (task: typeof activeTasks[0]) => {
-                          const allTaskLogs = taskStatusLogs
-                            .filter((l) => l.taskId === task.id)
-                            .sort((a, b) => b.date.localeCompare(a.date));
-                          const overallLatestRemaining =
-                            allTaskLogs.length > 0 ? allTaskLogs[0].remainingDuration : Math.max(0, task.duration - (task.actualDuration || 0));
+                          const overallLatestRemaining = Math.max(0, task.remainingDuration ?? 0);
 
                           return (
                             <tr key={task.id} className="hover:bg-slate-50/50 transition-colors group">
@@ -327,10 +367,16 @@ export default function TimesheetView() {
                                 const totalHours = dayLogs.reduce((acc, l) => acc + l.hours, 0);
                                 const hoursStr = totalHours > 0 ? totalHours : "";
                                 const isSelected = selectedDate === wd.dateStr;
+                                const isSaturday = wd.shortName === "土";
+                                const isSundayOrHoliday = wd.shortName === "日" || wd.isHoliday;
+                                let bgClass = "bg-transparent";
+                                if (isSelected) bgClass = "bg-slate-100";
+                                else if (isSundayOrHoliday) bgClass = "bg-rose-50/40";
+                                else if (isSaturday) bgClass = "bg-blue-50/40";
                                 return (
                                   <td
                                     key={wd.dateStr}
-                                    className={`p-0 border-l border-b border-slate-300 h-[64px] ${isSelected ? "bg-slate-50" : ""}`}
+                                    className={`p-0 border-l border-b border-slate-300 h-[64px] ${bgClass}`}
                                   >
                                     <div className="flex flex-col h-full relative group/cell">
                                       <input
@@ -355,7 +401,7 @@ export default function TimesheetView() {
                                         type="number"
                                         min={0}
                                         step={0.25}
-                                        value={getRemainingForDate(task, wd.dateStr)}
+                                        value={getRemainingForDate(task, wd.dateStr) > 0 ? getRemainingForDate(task, wd.dateStr) : ""}
                                         placeholder="0"
                                         onChange={(e) => {
                                           const valStr = e.target.value;
@@ -365,7 +411,7 @@ export default function TimesheetView() {
                                             asOfDate: wd.dateStr,
                                           });
                                         }}
-                                        className="flex-1 w-full bg-blue-50/20 hover:bg-blue-100/50 focus:bg-white text-center font-mono text-xs font-medium text-blue-600 outline-none focus:ring-1 focus:ring-blue-400 transition-all placeholder:text-blue-300/50"
+                                        className="flex-1 w-full bg-transparent hover:bg-black/5 focus:bg-white text-center font-mono text-xs font-medium text-blue-600 outline-none focus:ring-1 focus:ring-blue-400 transition-all placeholder:text-blue-300/50"
                                       />
                                     </div>
                                   </td>
@@ -391,12 +437,20 @@ export default function TimesheetView() {
                             {unassigned.length > 0 && selectedResourceId !== "all" && (
                               <>
                                 <tr>
-                                  <td colSpan={10} className="bg-slate-50 border-y border-slate-200 px-6 py-2 text-xs font-bold text-slate-500 uppercase tracking-wider relative">
+                                  <td colSpan={10} className="bg-slate-50 hover:bg-slate-100 cursor-pointer border-y border-slate-200 py-2 text-xs font-bold text-slate-500 uppercase tracking-wider relative transition-colors" onClick={() => setIsOtherCollapsed(!isOtherCollapsed)}>
                                     <div className="absolute left-0 top-0 bottom-0 w-1 bg-slate-300"></div>
-                                    {selectedResourceId !== "unassigned" ? `${resources.find(r => r.id === selectedResourceId)?.name || "担当者"} 以外 (未アサイン)` : "指定なし・その他"}
+                                    <div className="px-6 pr-4 flex items-center justify-start gap-2">
+                                      <div className="w-4 h-4 flex items-center justify-center shrink-0">
+                                        <ChevronRight className={`w-4 h-4 transition-transform duration-200 ${!isOtherCollapsed ? "rotate-90" : ""}`} />
+                                      </div>
+                                      <div className="flex items-center gap-2">
+                                        {selectedResourceId !== "unassigned" ? `${resources.find(r => r.id === selectedResourceId)?.name || "担当者"} 以外 (未アサイン)` : "指定なし・その他"}
+                                        <span className="bg-slate-200 text-slate-600 px-1.5 py-0.5 rounded-full text-[10px]">{unassigned.length}</span>
+                                      </div>
+                                    </div>
                                   </td>
                                 </tr>
-                                {unassigned.map(renderTaskRow)}
+                                {!isOtherCollapsed && unassigned.map(renderTaskRow)}
                               </>
                             )}
                             {activeTasks.length === 0 && (
@@ -435,6 +489,7 @@ export default function TimesheetView() {
           {viewMode === "timeline" && (
             <div className="flex-1 overflow-auto bg-slate-50/20 pt-6 px-6 w-full h-full">
               <div className="flex flex-col gap-6 w-full min-w-[800px] pb-10 h-full">
+                
                 {Object.keys(tasksByResource).length === 0 && (
                   <div className="bg-white rounded-xl border border-slate-200 p-8 text-center text-slate-400 shadow-sm">
                     該当するタスクがありません
@@ -443,49 +498,75 @@ export default function TimesheetView() {
 
                 {Object.keys(tasksByResource)
                   .sort((a, b) => {
-                    if (selectedResourceId === "all") return 0;
                     if (a === selectedResourceId) return -1;
                     if (b === selectedResourceId) return 1;
                     return 0;
                   })
                   .map((resId) => {
-                  const resNameBase = resId === "unassigned" ? "担当者未設定" : resources.find((r) => r.id === resId)?.name || "不明な担当者";
-                  const resName = (selectedResourceId !== "all" && resId !== selectedResourceId) ? `${resNameBase} (未アサイン・その他)` : resNameBase;
+                  const resName = resId === "other"
+                    ? `${resources.find(r => r.id === selectedResourceId)?.name || "担当者"} 以外 (未アサイン)`
+                    : resId === "unassigned" 
+                      ? "担当者未設定" 
+                      : resources.find((r) => r.id === resId)?.name || "不明な担当者";
                   const rTasks = tasksByResource[resId];
                   const rTaskIds = rTasks.map((t) => t.id);
                   const rLogs = dailyLogs.filter((l) => l.date === selectedDate && rTaskIds.includes(l.taskId));
 
                   if (rTasks.length === 0) return null;
 
+                  const isOtherGroup = resId === "other";
+
                   return (
-                    <div key={resId}>
-                      <div className="font-bold text-slate-700 flex items-center justify-between mb-2">
-                        <span>{resName}</span>
-                        <span className="text-xs font-normal text-slate-500 font-mono">
-                          タスク数: {rTasks.length}
-                        </span>
+                    <div key={resId} className="bg-white rounded-xl border border-slate-200 p-6 shadow-sm">
+                      <div 
+                        className={`font-bold text-slate-700 flex items-center justify-between ${isOtherGroup ? "cursor-pointer hover:text-slate-900" : "mb-4 border-b border-slate-100 pb-3"}`}
+                        onClick={() => isOtherGroup && setIsOtherCollapsed(!isOtherCollapsed)}
+                      >
+                        <div className="flex items-center gap-2">
+                          {isOtherGroup && (
+                            <div className="w-5 h-5 flex items-center justify-center shrink-0">
+                              <ChevronRight className={`w-5 h-5 text-slate-400 transition-transform duration-200 ${!isOtherCollapsed ? "rotate-90" : ""}`} />
+                            </div>
+                          )}
+                          <span>{resName}</span>
+                          {isOtherGroup && (
+                            <span className="bg-slate-100 text-slate-500 px-2 py-0.5 rounded-full text-xs font-medium">
+                              {rTasks.length}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-4">
+                          {!isOtherGroup && (
+                            <span className="text-xs font-normal text-slate-500 font-mono">
+                              タスク数: {rTasks.length}
+                            </span>
+                          )}
+                        </div>
                       </div>
-                      <div className="flex flex-col gap-2">
-                        {rTasks.map((task) => {
-                          const otherLogs = rLogs.filter((l) => l.taskId !== task.id);
-                          const targetResId = resId === "unassigned" ? undefined : resId;
-                          return (
-                            <TimelineTaskRow
-                              key={task.id}
-                              task={task}
-                              logs={getLogsForDate(task.id, selectedDate)}
-                              otherLogs={otherLogs}
-                              taskStatusLogs={taskStatusLogs}
-                              selectedDate={selectedDate}
-                              addDailyLog={addDailyLog}
-                              updateDailyLogById={updateDailyLogById}
-                              removeDailyLogById={removeDailyLogById}
-                              updateTask={updateTask}
-                              resourceId={targetResId}
-                            />
-                          );
-                        })}
-                      </div>
+                      {(!isOtherGroup || !isOtherCollapsed) && (
+                        <div className={`flex flex-col animate-in fade-in slide-in-from-top-2 duration-300 ${isOtherGroup ? "mt-4 border-t border-slate-100 pt-3" : ""}`}>
+                          {rTasks.map((task) => {
+                            const otherLogs = rLogs.filter((l) => l.taskId !== task.id);
+                            const targetResId = resId === "unassigned" ? undefined : resId;
+                            return (
+                              <TimelineTaskRow
+                                key={task.id}
+                                task={task}
+                                logs={getLogsForDate(task.id, selectedDate)}
+                                otherLogs={otherLogs}
+                                taskStatusLogs={taskStatusLogs}
+                                allDailyLogs={dailyLogs}
+                                selectedDate={selectedDate}
+                                addDailyLog={addDailyLog}
+                                updateDailyLogById={updateDailyLogById}
+                                removeDailyLogById={removeDailyLogById}
+                                updateTask={updateTask}
+                                resourceId={targetResId}
+                              />
+                            );
+                          })}
+                        </div>
+                      )}
                     </div>
                   );
                 })}
