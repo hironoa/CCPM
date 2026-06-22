@@ -155,83 +155,18 @@ export default function FeverView() {
   const remainingBuffer = projectBuffer - delay;
 
   return (
-    <div className="flex flex-col h-full bg-white relative">
-      <div className="absolute top-4 right-4 z-10 flex flex-wrap items-center justify-end gap-4 pointer-events-none">
-        <div className="flex flex-wrap items-center gap-4 pointer-events-auto">
-          <div className="flex items-center gap-2">
-            <label className="text-xs text-slate-500 font-medium bg-white/80 px-1 rounded">
-              ゾーン設定:
-            </label>
-            <div className="flex items-center gap-1.5 bg-white/90 border border-slate-200 rounded px-2 py-1 text-xs shadow-sm backdrop-blur-sm">
-              <div className="w-2 h-2 rounded-full bg-red-500"></div>
-              開始{" "}
-              <input
-                type="number"
-                value={feverZones.startRed}
-                onChange={(e) =>
-                  setFeverZones({ startRed: Number(e.target.value) || 0 })
-                }
-                className="w-8 text-right outline-none font-mono text-slate-700 bg-transparent"
-              />
-              % 完了{" "}
-              <input
-                type="number"
-                value={feverZones.endRed}
-                onChange={(e) =>
-                  setFeverZones({ endRed: Number(e.target.value) || 0 })
-                }
-                className="w-8 text-right outline-none font-mono text-slate-700 bg-transparent"
-              />
-              %
-            </div>
-            <div className="flex items-center gap-1.5 bg-white/90 border border-slate-200 rounded px-2 py-1 text-xs shadow-sm backdrop-blur-sm">
-              <div className="w-2 h-2 rounded-full bg-yellow-500"></div>
-              開始{" "}
-              <input
-                type="number"
-                value={feverZones.startYellow}
-                onChange={(e) =>
-                  setFeverZones({ startYellow: Number(e.target.value) || 0 })
-                }
-                className="w-8 text-right outline-none font-mono text-slate-700 bg-transparent"
-              />
-              % 完了{" "}
-              <input
-                type="number"
-                value={feverZones.endYellow}
-                onChange={(e) =>
-                  setFeverZones({ endYellow: Number(e.target.value) || 0 })
-                }
-                className="w-8 text-right outline-none font-mono text-slate-700 bg-transparent"
-              />
-              %
-            </div>
-          </div>
-        </div>
-      </div>
-      <div className="flex-1 p-4 sm:p-6 flex flex-col items-center w-full max-w-5xl mx-auto pt-16">
-        <div className="flex items-start justify-between mb-4 text-sm">
-          <div className="flex gap-4 text-slate-600">
-            <div className="flex items-center gap-1">
-              <div className="w-3 h-3 rounded-full bg-green-500"></div> 安全
-              (Green)
-            </div>
-            <div className="flex items-center gap-1">
-              <div className="w-3 h-3 rounded-full bg-yellow-500"></div> 注意
-              (Yellow)
-            </div>
-            <div className="flex items-center gap-1">
-              <div className="w-3 h-3 rounded-full bg-red-500"></div> 危険 (Red)
-            </div>
-          </div>
-          <div className="flex gap-4">
-            <span className="bg-slate-100 px-3 py-1 rounded font-mono text-xs font-bold">
+    <div className="flex flex-col h-full bg-white overflow-hidden">
+      <div className="w-full max-w-6xl mx-auto px-4 sm:px-6 pt-6 pb-2 flex flex-col gap-4">
+        {/* Top bar: Settings and Status */}
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex flex-wrap gap-3">
+            <span className="bg-slate-100 px-3 py-1.5 rounded font-mono text-xs font-bold whitespace-nowrap">
               進捗: {ccProgress.toFixed(1)}%
             </span>
-            <span className="bg-slate-100 px-3 py-1 rounded font-mono text-xs font-bold whitespace-nowrap hidden md:inline">
+            <span className="bg-slate-100 px-3 py-1.5 rounded font-mono text-xs font-bold whitespace-nowrap hidden md:inline">
               プロジェクトバッファ: {projectBuffer.toFixed(1)}h
             </span>
-            <span className="bg-slate-100 px-3 py-1 rounded font-mono text-xs font-bold whitespace-nowrap">
+            <span className="bg-slate-100 px-3 py-1.5 rounded font-mono text-xs font-bold whitespace-nowrap">
               残バッファ:{" "}
               <span
                 className={
@@ -241,14 +176,78 @@ export default function FeverView() {
                 {remainingBuffer.toFixed(1)}h
               </span>
             </span>
-            <span className="bg-slate-100 px-3 py-1 rounded font-mono text-xs font-bold text-red-600 hidden lg:inline">
+            <span className="bg-slate-100 px-3 py-1.5 rounded font-mono text-xs font-bold text-red-600 sm:inline hidden">
               消費: {bufferConsumption.toFixed(1)}%
             </span>
           </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="text-xs text-slate-500 font-medium px-1">
+              ゾーン設定:
+            </label>
+            <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded px-2 py-1 text-xs shadow-sm">
+              <div className="w-2 h-2 rounded-full bg-red-500"></div>
+              開始{" "}
+              <input
+                type="number"
+                value={feverZones.startRed}
+                onChange={(e) =>
+                  setFeverZones({ startRed: Number(e.target.value) || 0 })
+                }
+                className="w-9 text-right outline-none font-mono text-slate-700 bg-white border border-slate-200 rounded px-1"
+              />
+              % 完了{" "}
+              <input
+                type="number"
+                value={feverZones.endRed}
+                onChange={(e) =>
+                  setFeverZones({ endRed: Number(e.target.value) || 0 })
+                }
+                className="w-9 text-right outline-none font-mono text-slate-700 bg-white border border-slate-200 rounded px-1"
+              />
+              %
+            </div>
+            <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded px-2 py-1 text-xs shadow-sm">
+              <div className="w-2 h-2 rounded-full bg-yellow-500"></div>
+              開始{" "}
+              <input
+                type="number"
+                value={feverZones.startYellow}
+                onChange={(e) =>
+                  setFeverZones({ startYellow: Number(e.target.value) || 0 })
+                }
+                className="w-9 text-right outline-none font-mono text-slate-700 bg-white border border-slate-200 rounded px-1"
+              />
+              % 完了{" "}
+              <input
+                type="number"
+                value={feverZones.endYellow}
+                onChange={(e) =>
+                  setFeverZones({ endYellow: Number(e.target.value) || 0 })
+                }
+                className="w-9 text-right outline-none font-mono text-slate-700 bg-white border border-slate-200 rounded px-1"
+              />
+              %
+            </div>
+          </div>
         </div>
-        <div className="flex-1 w-full relative pt-4 pr-6">
-          <ResponsiveContainer width="100%" height="100%">
-            <ComposedChart margin={{ top: 20, right: 30, left: 0, bottom: 20 }}>
+
+        <div className="flex gap-4 text-slate-600 text-xs font-medium">
+          <div className="flex items-center gap-1.5">
+            <div className="w-3 h-3 rounded-full bg-green-500"></div> 安全 (Green)
+          </div>
+          <div className="flex items-center gap-1.5">
+            <div className="w-3 h-3 rounded-full bg-yellow-500"></div> 注意 (Yellow)
+          </div>
+          <div className="flex items-center gap-1.5">
+            <div className="w-3 h-3 rounded-full bg-red-500"></div> 危険 (Red)
+          </div>
+        </div>
+      </div>
+
+      <div className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 pb-6 pt-2">
+        <ResponsiveContainer width="100%" height="100%">
+          <ComposedChart margin={{ top: 10, right: 30, left: 0, bottom: 20 }}>
               <CartesianGrid strokeDasharray="3 3" opacity={0.5} />
               <XAxis
                 type="number"
@@ -353,6 +352,5 @@ export default function FeverView() {
           </ResponsiveContainer>
         </div>
       </div>
-    </div>
   );
 }

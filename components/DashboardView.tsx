@@ -1,6 +1,6 @@
 "use client";
 import { useStore, Task } from "@/lib/store";
-import { BarChart3, CheckCircle2, Clock, PlayCircle } from "lucide-react";
+import { BarChart3, CheckCircle2, Clock, PlayCircle, Flame } from "lucide-react";
 import { useMemo } from "react";
 
 export default function DashboardView() {
@@ -264,8 +264,8 @@ export default function DashboardView() {
                           {task.name}
                         </span>
                         {task.isCritical && (
-                          <span className="bg-red-100 text-red-600 px-1.5 py-0.5 rounded text-[10px] uppercase font-bold shrink-0">
-                            Critical
+                          <span className="flex items-center gap-0.5 bg-red-100 text-red-600 px-1.5 py-0.5 rounded text-[10px] uppercase font-bold shrink-0">
+                            <Flame className="w-3 h-3" /> CC
                           </span>
                         )}
                         <span

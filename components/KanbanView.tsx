@@ -18,7 +18,8 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { useState } from "react";
+import { useState, useMemo } from "react";
+import { Flame } from "lucide-react";
 
 const statuses: { id: TaskStatus; title: string; color: string }[] = [
   { id: "todo", title: "未着手", color: "bg-slate-100 border-slate-200" },
@@ -92,8 +93,8 @@ function SortableTask({
               予定: {task.duration}h
             </span>
             {task.isCritical && (
-              <span className="bg-red-100 text-red-600 px-1.5 py-0.5 rounded text-[10px] uppercase font-bold shrink-0">
-                Critical
+              <span className="flex items-center gap-0.5 bg-red-100 text-red-600 px-1.5 py-0.5 rounded text-[10px] uppercase font-bold shrink-0">
+                <Flame className="w-3 h-3" /> CC
               </span>
             )}
           </div>
