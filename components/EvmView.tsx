@@ -16,19 +16,24 @@ import {
 } from "recharts";
 
 export default function EvmView() {
-  const { tasks, projectStartDate, feverHistory } = useStore();
+  const { tasks, projectStartDate, feverHistory, dailyLogs, taskStatusLogs, resources } = useStore();
+  const [selectedResource, setSelectedResource] = useState<string>("all");
 
   const evmData = useMemo(() => {
     if (!tasks || tasks.length === 0) return [];
 
     // Total project budget = sum of all leaf task durations
     const rootParents = new Set(tasks.map((t) => t.parentId).filter(Boolean));
-    const leafTasks = tasks.filter(
+    let leafTasks = tasks.filter(
       (t) =>
         !rootParents.has(t.id) &&
         t.type !== "project_buffer" &&
         t.type !== "feeding_buffer",
     );
+
+    if (selectedResource !== "all") {
+      leafTasks = leafTasks.filter((t) => t.resourceId === selectedResource);
+    }
 
     // Using 8 for hours per day. Let's make it more generic or hardcoded if workingHoursPerDay isn't used here.
     const maxEndDay = leafTasks.reduce((max, task) => {
@@ -128,20 +133,58 @@ export default function EvmView() {
       };
 
       // Use history if available, else pull forward until today
+      let evLocal = 0;
+      let acLocal = 0;
+
       if (dateStr <= todayStr) {
-        const historyRecord = historyMap.get(dateStr);
-        if (historyRecord) {
-          lastEV = historyRecord.ev || 0;
-          lastAC = historyRecord.ac || 0;
-        }
-        // Only populate EV/AC for today or past days (or day -1 as a starting point)
-        if (day === -1) {
-          point.ev = 0;
-          point.ac = 0;
+        if (selectedResource === "all") {
+          const historyRecord = historyMap.get(dateStr);
+          if (historyRecord) {
+            lastEV = historyRecord.ev || 0;
+            lastAC = historyRecord.ac || 0;
+          }
+          if (day === -1) {
+            evLocal = 0;
+            acLocal = 0;
+          } else {
+            evLocal = lastEV;
+            acLocal = lastAC;
+          }
         } else {
-          point.ev = Math.round(lastEV);
-          point.ac = Math.round(lastAC);
+          if (day === -1) {
+            evLocal = 0;
+            acLocal = 0;
+          } else {
+            leafTasks.forEach(t => {
+              const taskDailyLogs = dailyLogs.filter(
+                (l) => l.taskId === t.id && l.date <= dateStr,
+              );
+              const actual = taskDailyLogs.reduce((sum, l) => sum + l.hours, 0);
+
+              const taskStatusLogsUpToDate = taskStatusLogs
+                .filter((l) => l.taskId === t.id && l.date <= dateStr)
+                .sort((a, b) => b.date.localeCompare(a.date));
+              const latestStatus = taskStatusLogsUpToDate.length > 0 ? taskStatusLogsUpToDate[0] : null;
+              const remaining = latestStatus
+                ? latestStatus.remainingDuration
+                : Math.max(0, t.duration - actual);
+
+              let progress = 0;
+              const expected = actual + remaining;
+              if (t.status === "done") {
+                progress = 100;
+              } else if (expected > 0) {
+                progress = (actual / expected) * 100;
+              }
+
+              evLocal += t.duration * (progress / 100);
+              acLocal += actual;
+            });
+          }
         }
+
+        point.ev = Math.round(evLocal);
+        point.ac = Math.round(acLocal);
 
         point.spi = point.pv
           ? Number((point.ev / point.pv).toFixed(2))
@@ -158,7 +201,7 @@ export default function EvmView() {
       data.push(point);
     }
     return data;
-  }, [tasks, projectStartDate, feverHistory]);
+  }, [tasks, projectStartDate, feverHistory, selectedResource, dailyLogs, taskStatusLogs]);
 
   const holidayAreas = useMemo(() => {
     const areas: {
@@ -231,20 +274,43 @@ export default function EvmView() {
     const pv = currentPoint.pv;
     const ev = currentPoint.ev || 0;
     const ac = currentPoint.ac || 0;
+    const bac = evmData[evmData.length - 1].pv;
 
     const cv = ev - ac; // Cost Variance
     const sv = ev - pv; // Schedule Variance
     const cpi = ac !== 0 ? (ev / ac).toFixed(2) : 0; // Cost Performance Index
     const spi = pv !== 0 ? (ev / pv).toFixed(2) : 0; // Schedule Performance Index
 
-    return { pv, ev, ac, cv, sv, cpi, spi };
+    return { pv, ev, ac, cv, sv, cpi, spi, bac };
   }, [evmData]);
 
   return (
     <div className="flex flex-col h-full bg-slate-50/30 select-none">
       <div className="flex-1 overflow-auto p-4 sm:p-6 flex flex-col gap-6">
+        <div className="flex justify-between items-end shrink-0">
+          <div className="text-sm font-semibold text-slate-700 mt-2">表示対象:
+            <select
+              className="ml-2 border border-slate-300 rounded px-3 py-1.5 text-sm text-slate-700 bg-white"
+              value={selectedResource}
+              onChange={(e) => setSelectedResource(e.target.value)}
+            >
+              <option value="all">すべてのタスク</option>
+              {resources.map((r) => (
+                <option key={r.id} value={r.id}>{r.name}</option>
+              ))}
+            </select>
+          </div>
+        </div>
         {latestMetrics && (
-          <div className="grid grid-cols-4 gap-4 shrink-0">
+          <div className="grid grid-cols-5 gap-4 shrink-0">
+            <div className="p-4 bg-white border border-slate-200/60 rounded-xl shadow-sm">
+              <div className="text-xs text-slate-500 font-medium mb-1">
+                BAC (完成時総予算)
+              </div>
+              <div className="text-2xl font-bold text-slate-800">
+                {latestMetrics.bac}h
+              </div>
+            </div>
             <div className="p-4 bg-white border border-slate-200/60 rounded-xl shadow-sm">
               <div className="text-xs text-slate-500 font-medium mb-1">
                 PV (計画予算)
@@ -352,6 +418,14 @@ export default function EvmView() {
                 }}
               />
               <Legend verticalAlign="top" height={36} iconType="circle" />
+              {latestMetrics && (
+                <ReferenceLine
+                  y={latestMetrics.bac}
+                  stroke="#94a3b8"
+                  strokeDasharray="3 3"
+                  label={{ position: 'top', value: `BAC (${latestMetrics.bac}h)`, fill: '#64748b', fontSize: 12 }}
+                />
+              )}
               <Line
                 type="monotone"
                 dataKey="pv"
@@ -489,16 +563,18 @@ export default function EvmView() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {feverHistory && feverHistory.length > 0 ? (
-                [...feverHistory]
-                  .sort((a, b) => b.date.localeCompare(a.date))
+              {evmData && evmData.some(d => d.ev !== undefined) ? (
+                [...evmData]
+                  .filter(d => d.ev !== undefined)
+                  .sort((a, b) => b.day.localeCompare(a.day))
                   .map((r, i) => {
                     const spi = r.pv ? (r.ev || 0) / r.pv : 0;
                     const cpi = r.ac ? (r.ev || 0) / r.ac : 0;
+                    const historyRecord = selectedResource === "all" ? feverHistory.find(h => h.date === r.day) : null;
                     return (
                       <tr key={i} className="hover:bg-slate-50">
                         <td className="py-2 px-4 text-slate-700 font-mono text-xs">
-                          {r.date || "-"}
+                          {r.day || "-"}
                         </td>
                         <td className="py-2 px-4 text-slate-700 text-right font-mono">
                           {r.pv !== undefined ? r.pv.toFixed(1) : "-"}
@@ -520,13 +596,13 @@ export default function EvmView() {
                           {cpi.toFixed(2)}
                         </td>
                         <td className="py-2 px-4 text-slate-700 text-right font-mono">
-                          {r.ccProgress !== undefined
-                            ? r.ccProgress.toFixed(1)
+                          {historyRecord && historyRecord.ccProgress !== undefined
+                            ? historyRecord.ccProgress.toFixed(1)
                             : "-"}
                         </td>
                         <td className="py-2 px-4 text-slate-700 text-right font-mono">
-                          {r.bufferConsumption !== undefined
-                            ? r.bufferConsumption.toFixed(1)
+                          {historyRecord && historyRecord.bufferConsumption !== undefined
+                            ? historyRecord.bufferConsumption.toFixed(1)
                             : "-"}
                         </td>
                       </tr>
