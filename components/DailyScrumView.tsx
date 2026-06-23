@@ -1,6 +1,6 @@
 "use client";
 import { useStore, Task, Resource } from "@/lib/store";
-import { Flame } from "lucide-react";
+import { Flame, ChevronLeft, ChevronRight } from "lucide-react";
 import { useMemo, useState } from "react";
 import {
   DndContext,
@@ -100,6 +100,7 @@ const DroppableCell = ({
 export default function DailyScrumView() {
   const { tasks, resources, updateTask } = useStore();
   const [activeTask, setActiveTask] = useState<Task | null>(null);
+  const [isBacklogCollapsed, setIsBacklogCollapsed] = useState(false);
 
   const sensors = useSensors(useSensor(MouseSensor), useSensor(TouchSensor));
 
@@ -169,27 +170,73 @@ export default function DailyScrumView() {
       <div className="flex flex-col h-full bg-white">
         <div className="flex-1 overflow-hidden flex gap-6 bg-slate-50/30 p-4 sm:p-6">
           {/* Unassigned Backlog (Left Pane) */}
-          <div className="w-72 bg-slate-100 border border-slate-200 rounded-lg flex flex-col overflow-hidden shrink-0 shadow-inner">
-            <div className="p-4 border-b border-slate-200 bg-slate-50 flex justify-between items-center z-10 shrink-0 shadow-sm">
-              <div className="font-bold text-slate-700">未割り当て (Backlog)</div>
-              <span className="bg-slate-200 text-slate-600 text-xs px-2 py-0.5 rounded-full">
+          <div
+            className={`bg-slate-100 border border-slate-200 rounded-lg flex flex-col shrink-0 shadow-inner transition-[width,transform] duration-300 ease-in-out relative ${isBacklogCollapsed ? "w-12" : "w-64"}`}
+          >
+            {/* Header */}
+            <div className="h-12 border-b border-slate-200 bg-slate-50 flex items-center z-10 shrink-0 shadow-sm relative overflow-hidden">
+              <div
+                className={`flex items-center absolute left-3 transition-opacity duration-300 whitespace-nowrap ${isBacklogCollapsed ? "opacity-0" : "opacity-100"}`}
+              >
+                <span className="font-bold text-slate-700 text-sm">
+                  未割り当て
+                </span>
+                <span className="bg-slate-200 text-slate-600 text-xs px-2 py-0.5 rounded-full ml-1.5">
+                  {unassignedTasks.length}
+                </span>
+              </div>
+              <button
+                onClick={() => setIsBacklogCollapsed(!isBacklogCollapsed)}
+                className={`absolute p-1.5 hover:bg-slate-200 rounded text-slate-500 flex items-center justify-center transition-all duration-300 ${isBacklogCollapsed ? "left-1/2 -translate-x-1/2" : "right-1"}`}
+                title={isBacklogCollapsed ? "展開する" : "閉じる"}
+              >
+                {isBacklogCollapsed ? (
+                  <ChevronRight className="w-5 h-5" />
+                ) : (
+                  <ChevronLeft className="w-5 h-5" />
+                )}
+              </button>
+            </div>
+
+            {/* Vertical layout when collapsed */}
+            <div
+              className={`absolute top-12 left-0 right-0 bottom-0 py-4 flex flex-col items-center cursor-pointer hover:bg-slate-200/50 transition-all duration-300 ${isBacklogCollapsed ? "opacity-100 z-10" : "opacity-0 pointer-events-none -translate-x-4"}`}
+              onClick={() => setIsBacklogCollapsed(false)}
+            >
+              <div className="flex flex-col gap-1 items-center text-slate-500 font-bold text-xs mb-4">
+                <span>未</span>
+                <span>割</span>
+                <span>り</span>
+                <span>当</span>
+                <span>て</span>
+              </div>
+              <span className="bg-white border border-slate-200 text-slate-600 text-[10px] px-1.5 py-0.5 rounded-full font-bold shadow-sm">
                 {unassignedTasks.length}
               </span>
             </div>
-            <DroppableCell
-              id="backlog-todo"
-              className="flex-1 overflow-y-auto p-3 flex flex-col gap-2 relative bg-slate-100/50"
+
+            {/* Droppable Area when expanded */}
+            <div
+              className={`flex flex-col flex-1 overflow-hidden transition-all duration-300 ${isBacklogCollapsed ? "opacity-0 pointer-events-none translate-x-4" : "opacity-100"}`}
             >
-              {unassignedTasks.length === 0 ? (
-                <div className="text-center p-8 text-slate-400 text-sm">
-                  未割り当てのタスクはありません
+              <DroppableCell
+                id="backlog-todo"
+                className="flex-1 overflow-y-auto overflow-x-hidden p-2 flex flex-col gap-2 relative bg-slate-100/50"
+              >
+                {/* Fixed width inner container to prevent reflow while animating width */}
+                <div className="w-[238px]">
+                  {unassignedTasks.length === 0 ? (
+                    <div className="text-center p-8 text-slate-400 text-sm">
+                      なし
+                    </div>
+                  ) : (
+                    unassignedTasks.map((t) => (
+                      <DraggableTask key={t.id} task={t} />
+                    ))
+                  )}
                 </div>
-              ) : (
-                unassignedTasks.map((t) => (
-                  <DraggableTask key={t.id} task={t} />
-                ))
-              )}
-            </DroppableCell>
+              </DroppableCell>
+            </div>
           </div>
 
           {/* User Swimlanes (Right Pane) */}
