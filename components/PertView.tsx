@@ -25,7 +25,7 @@ import {
 import "@xyflow/react/dist/style.css";
 import { useEffect, useMemo, useCallback, useState, useRef } from "react";
 import dagre from "dagre";
-import { Plus, X } from "lucide-react";
+import { Plus, X, Flame } from "lucide-react";
 
 const nodeWidth = 240;
 const nodeHeight = 90;
@@ -241,8 +241,8 @@ const CustomTaskNode = ({
             {data.name}
           </span>
           {isCritical && !isParent && (
-            <span className="shrink-0 bg-red-500 text-white text-[10px] uppercase font-bold px-1.5 py-0.5 rounded ml-2">
-              Critical
+            <span className="shrink-0 bg-red-500 text-white text-[10px] uppercase font-bold px-1.5 py-0.5 rounded ml-2 flex items-center">
+              <Flame className="w-3 h-3 mr-0.5" /> CC
             </span>
           )}
         </div>

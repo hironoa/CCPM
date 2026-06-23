@@ -314,6 +314,7 @@ const computeTaskStatus = (
   const tStatusLogs = taskStatusLogs
     .filter((l) => l.taskId === taskId)
     .sort((a, b) => b.date.localeCompare(a.date));
+  let computedProgress = 0;
   let remainingDuration = 0;
 
   if (tStatusLogs.length > 0) {
@@ -325,16 +326,24 @@ const computeTaskStatus = (
       0,
       latestStatusLog.remainingDuration - postLogHours,
     );
+    if (postLogHours === 0) {
+      computedProgress = latestStatusLog.progress;
+    } else {
+      const expected = actualDuration + remainingDuration;
+      computedProgress =
+        expected > 0 ? Math.round((actualDuration / expected) * 100) : 0;
+    }
   } else {
     remainingDuration = Math.max(
       0,
       (currentTask.duration || 0) - actualDuration,
     );
+    const expected = actualDuration + remainingDuration;
+    computedProgress =
+      expected > 0 ? Math.round((actualDuration / expected) * 100) : 0;
   }
 
-  const expected = actualDuration + remainingDuration;
-  let progress =
-    expected > 0 ? Math.round((actualDuration / expected) * 100) : 0;
+  let progress = computedProgress;
 
   if (progress >= 100) {
     progress = 100;
@@ -1346,6 +1355,20 @@ export const useStore = create<State>((set, get) => ({
           }
 
           if (
+            newStatus !== "done" &&
+            newProgress >= 100 &&
+            updates.progress === undefined
+          ) {
+            newProgress = 50;
+            if (newRemainingDuration === 0) {
+              newRemainingDuration = Math.max(
+                0,
+                t.duration - newActualDuration
+              );
+            }
+          }
+
+          if (
             newStatus === "done" &&
             newProgress < 100 &&
             updates.progress === undefined &&
@@ -1374,7 +1397,8 @@ export const useStore = create<State>((set, get) => ({
           if (
             updates.progress !== undefined ||
             updates.remainingDuration !== undefined ||
-            updates.actualDuration !== undefined
+            updates.actualDuration !== undefined ||
+            updates.status !== undefined
           ) {
             statusLogUpdated = true;
             const existingIdx = newTaskStatusLogs.findIndex(
@@ -1398,10 +1422,6 @@ export const useStore = create<State>((set, get) => ({
           }
 
           const filteredUpdates = { ...updates };
-          delete filteredUpdates.progress;
-          delete filteredUpdates.status;
-          delete filteredUpdates.remainingDuration;
-          delete filteredUpdates.actualDuration;
           delete filteredUpdates.asOfDate;
 
           let finalTask = { ...t, ...filteredUpdates };
@@ -1769,53 +1789,7 @@ export const useStore = create<State>((set, get) => ({
 
       let newTasks = state.tasks.map((t) => {
         if (t.id === taskId) {
-          const tDailyLogs = state.dailyLogs.filter((l) => l.taskId === taskId);
-          const actualDuration = tDailyLogs.reduce(
-            (acc, l) => acc + l.hours,
-            0,
-          );
-
-          const tStatusLogs = newLogs
-            .filter((l) => l.taskId === taskId)
-            .sort((a, b) => b.date.localeCompare(a.date));
-          let finalRemaining = 0;
-
-          if (tStatusLogs.length > 0) {
-            const latestStatusLog = tStatusLogs[0];
-            const postLogHours = tDailyLogs
-              .filter((l) => l.date > latestStatusLog.date)
-              .reduce((acc, l) => acc + l.hours, 0);
-            finalRemaining = Math.max(
-              0,
-              latestStatusLog.remainingDuration - postLogHours,
-            );
-          } else {
-            finalRemaining = Math.max(0, t.duration - actualDuration);
-          }
-
-          const expected = actualDuration + finalRemaining;
-          let finalProgress =
-            expected > 0 ? Math.round((actualDuration / expected) * 100) : 0;
-
-          if (finalProgress >= 100) {
-            finalProgress = 100;
-            finalRemaining = 0;
-          }
-
-          let finalStatus = t.status;
-          if (finalProgress >= 100) finalStatus = "done";
-          else if (finalProgress > 0 && finalStatus === "todo")
-            finalStatus = "in_progress";
-          else if (finalProgress < 100 && finalStatus === "done")
-            finalStatus = "in_progress";
-
-          return {
-            ...t,
-            actualDuration,
-            remainingDuration: finalRemaining,
-            progress: finalProgress,
-            status: finalStatus,
-          };
+          return computeTaskStatus(taskId, t, state.dailyLogs, newLogs);
         }
         return t;
       });

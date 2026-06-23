@@ -1,21 +1,117 @@
 "use client";
 import { useStore, Task, Resource } from "@/lib/store";
-import { MessageCircle, AlertCircle } from "lucide-react";
+import { Flame } from "lucide-react";
 import { useMemo, useState } from "react";
+import {
+  DndContext,
+  DragOverlay,
+  MouseSensor,
+  TouchSensor,
+  useSensor,
+  useSensors,
+  useDraggable,
+  useDroppable,
+} from "@dnd-kit/core";
+
+const TaskCard = ({ task, isOverlay }: { task: Task; isOverlay?: boolean }) => (
+  <div
+    className={`bg-white border text-left border-slate-200 rounded-lg p-3 shadow-sm hover:border-slate-300 transition-colors cursor-grab active:cursor-grabbing ${isOverlay ? "shadow-lg scale-105 rotate-2" : "hover:shadow-md"}`}
+  >
+    <div className="flex flex-col items-start gap-1.5 mb-2">
+      {task.isCritical && task.status !== "done" && (
+        <span className="flex shrink-0 text-red-500 bg-red-50 px-1.5 py-0.5 rounded text-[10px] items-center font-bold uppercase">
+          <Flame className="w-3 h-3 mr-1" /> CC
+        </span>
+      )}
+      <h4 className="font-semibold text-sm text-slate-800 break-words leading-tight">
+        {task.name}
+      </h4>
+    </div>
+
+    <div className="mt-3 flex flex-col gap-2 border-t border-slate-100 pt-3">
+      <div className="flex justify-between items-center">
+        <span className="text-[10px] font-mono bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded">
+          予定: {task.duration}h
+        </span>
+        <div className="flex gap-3 text-xs">
+          <div className="flex items-center gap-1">
+            <span className="text-slate-400 text-[10px]">実績:</span>
+            <span className="font-mono text-slate-700">
+              {task.actualDuration || 0}h
+            </span>
+          </div>
+          <div className="flex items-center gap-1">
+            <span className="text-slate-400 text-[10px]">残:</span>
+            <span className="font-mono text-blue-600 font-medium">
+              {task.remainingDuration !== undefined
+                ? task.remainingDuration
+                : Math.max(0, task.duration - (task.actualDuration || 0))}
+              h
+            </span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+);
+
+const DraggableTask = ({ task }: { task: Task }) => {
+  const { attributes, listeners, setNodeRef, transform, isDragging } =
+    useDraggable({
+      id: task.id,
+      data: { task },
+    });
+
+  const style = transform
+    ? {
+        transform: `translate3d(${transform.x}px, ${transform.y}px, 0)`,
+        opacity: isDragging ? 0.4 : 1,
+        touchAction: "none" as const,
+      }
+    : { touchAction: "none" as const };
+
+  return (
+    <div ref={setNodeRef} style={style} {...attributes} {...listeners}>
+      <TaskCard task={task} />
+    </div>
+  );
+};
+
+const DroppableCell = ({
+  id,
+  children,
+  className,
+}: {
+  id: string;
+  children: React.ReactNode;
+  className?: string;
+}) => {
+  const { isOver, setNodeRef } = useDroppable({ id });
+  return (
+    <div
+      ref={setNodeRef}
+      className={`${className} ${isOver ? "bg-blue-50/50" : ""}`}
+    >
+      {children}
+    </div>
+  );
+};
 
 export default function DailyScrumView() {
   const { tasks, resources, updateTask } = useStore();
-  const [draggedTaskId, setDraggedTaskId] = useState<string | null>(null);
+  const [activeTask, setActiveTask] = useState<Task | null>(null);
+
+  const sensors = useSensors(useSensor(MouseSensor), useSensor(TouchSensor));
 
   const swimlanes = useMemo(() => {
-    // Collect specific resource lanes
     return resources.map((r) => ({
       resource: r,
       tasks: tasks.filter(
         (t) =>
           t.resourceId === r.id &&
           t.type !== "project_buffer" &&
-          t.type !== "feeding_buffer",
+          t.type !== "feeding_buffer" &&
+          !tasks.some((p) => p.parentId === t.id),
       ),
     }));
   }, [tasks, resources]);
@@ -25,190 +121,138 @@ export default function DailyScrumView() {
       (t) =>
         !t.resourceId &&
         (!t.type ||
-          (t.type !== "project_buffer" && t.type !== "feeding_buffer")),
+          (t.type !== "project_buffer" && t.type !== "feeding_buffer")) &&
+        !tasks.some((p) => p.parentId === t.id),
     );
   }, [tasks]);
 
-  const handleDragStart = (e: React.DragEvent, taskId: string) => {
-    e.dataTransfer.setData("taskId", taskId);
-    setDraggedTaskId(taskId);
+  const handleDragStart = (e: any) => {
+    const { active } = e;
+    const task = tasks.find((t) => t.id === active.id);
+    if (task) setActiveTask(task);
   };
 
-  const handleDragEnd = () => {
-    setDraggedTaskId(null);
-  };
+  const handleDragEnd = (e: any) => {
+    setActiveTask(null);
+    const { active, over } = e;
+    if (!over) return;
 
-  const handleDragOver = (e: React.DragEvent) => {
-    e.preventDefault(); // Necessary to allow dropping
-  };
+    const overId = over.id as string; // backlog-todo, or swimlane-{resourceId}-{status}
+    const taskId = active.id as string;
 
-  const handleDrop = (
-    e: React.DragEvent,
-    status: "todo" | "in_progress" | "done",
-    resourceId: string | undefined,
-  ) => {
-    e.preventDefault();
-    const taskId = e.dataTransfer.getData("taskId");
-    if (taskId) {
+    if (overId === "backlog-todo") {
+      updateTask(taskId, {
+        status: "todo",
+        resourceId: undefined, // ensure it's removed from resource
+        progress: 0,
+      });
+    } else if (overId.startsWith("swimlane-")) {
+      const parts = overId.replace("swimlane-", "").split("-");
+      // since resourceId might have hyphens, we pop the last element which is the status
+      const status = parts.pop() as "todo" | "in_progress" | "done";
+      const resourceId = parts.join("-");
+
       updateTask(taskId, {
         status,
         resourceId,
         progress: status === "done" ? 100 : status === "todo" ? 0 : 50,
       });
     }
-    setDraggedTaskId(null);
   };
-
-  const handleAddWork = (task: Task, hours: number) => {
-    const currentActual = task.actualDuration || 0;
-    const currentRem =
-      task.remainingDuration !== undefined
-        ? task.remainingDuration
-        : Math.max(0, task.duration - currentActual);
-
-    updateTask(task.id, {
-      actualDuration: currentActual + hours,
-      remainingDuration: Math.max(0, currentRem - hours),
-    });
-  };
-
-  const handleMarkDone = (task: Task) => {
-    updateTask(task.id, {
-      status: "done",
-      remainingDuration: 0,
-      progress: 100,
-    });
-  };
-
-  const TaskCard = ({ task }: { task: Task }) => (
-    <div
-      draggable={true}
-      onDragStart={(e) => handleDragStart(e, task.id)}
-      onDragEnd={handleDragEnd}
-      className={`bg-white border text-left border-slate-200 rounded-lg p-3 shadow-sm hover:shadow-md cursor-grab active:cursor-grabbing transition-transform select-none ${draggedTaskId === task.id ? "opacity-50 scale-95" : ""}`}
-    >
-      <div className="flex justify-between items-start mb-2">
-        <h4 className="font-semibold text-sm text-slate-800 break-words leading-tight">
-          {task.name}
-        </h4>
-        {task.isCritical && task.status !== "done" && (
-          <span className="flex shrink-0 text-red-500 bg-red-50 px-1.5 py-0.5 rounded text-[10px] items-center font-bold uppercase ml-2">
-            <AlertCircle className="w-3 h-3 mr-1" /> Critical
-          </span>
-        )}
-      </div>
-
-      <div className="mt-3 flex flex-col gap-2 border-t border-slate-100 pt-3">
-        <div className="flex justify-between items-center">
-          <span className="text-[10px] font-mono bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded">
-            予定: {task.duration}h
-          </span>
-          <div className="flex gap-3 text-xs">
-            <div className="flex items-center gap-1">
-              <span className="text-slate-400 text-[10px]">実績:</span>
-              <span className="font-mono text-slate-700">
-                {task.actualDuration || 0}h
-              </span>
-            </div>
-            <div className="flex items-center gap-1">
-              <span className="text-slate-400 text-[10px]">残:</span>
-              <span className="font-mono text-blue-600 font-medium">
-                {task.remainingDuration !== undefined
-                  ? task.remainingDuration
-                  : Math.max(0, task.duration - (task.actualDuration || 0))}
-                h
-              </span>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
 
   return (
-    <div className="flex flex-col h-full bg-white select-none">
-      <div className="flex-1 overflow-hidden flex gap-6 bg-slate-50/30 p-4 sm:p-6">
-        {/* Unassigned Backlog (Left Pane) */}
-        <div className="w-72 bg-slate-100 border border-slate-200 rounded-lg flex flex-col overflow-hidden shrink-0 shadow-inner">
-          <div className="p-4 border-b border-slate-200 bg-slate-50 flex justify-between items-center z-10 shrink-0 shadow-sm">
-            <div className="font-bold text-slate-700">未割り当て (Backlog)</div>
-            <span className="bg-slate-200 text-slate-600 text-xs px-2 py-0.5 rounded-full">
-              {unassignedTasks.length}
-            </span>
-          </div>
-          <div
-            className="flex-1 overflow-y-auto p-3 flex flex-col gap-2 relative bg-slate-100/50"
-            onDragOver={handleDragOver}
-            onDrop={(e) => handleDrop(e, "todo", undefined)}
-          >
-            {unassignedTasks.length === 0 ? (
-              <div className="text-center p-8 text-slate-400 text-sm">
-                未割り当てのタスクはありません
-              </div>
-            ) : (
-              unassignedTasks.map((t) => <TaskCard key={t.id} task={t} />)
-            )}
-          </div>
-        </div>
-
-        {/* User Swimlanes (Right Pane) */}
-        <div className="flex-1 overflow-auto bg-white border border-slate-200 rounded-lg shadow-sm flex flex-col min-w-0">
-          <div className="grid grid-cols-[160px_1fr_1fr_1fr] bg-slate-50 border-b border-slate-200 sticky top-0 z-10 font-bold text-slate-700 text-sm shadow-sm">
-            <div className="p-4 border-r border-slate-200">担当者</div>
-            <div className="p-4 border-r border-slate-200">To Do (未着手)</div>
-            <div className="p-4 border-r border-slate-200">
-              In Progress (進行中)
+    <DndContext
+      sensors={sensors}
+      onDragStart={handleDragStart}
+      onDragEnd={handleDragEnd}
+    >
+      <div className="flex flex-col h-full bg-white">
+        <div className="flex-1 overflow-hidden flex gap-6 bg-slate-50/30 p-4 sm:p-6">
+          {/* Unassigned Backlog (Left Pane) */}
+          <div className="w-72 bg-slate-100 border border-slate-200 rounded-lg flex flex-col overflow-hidden shrink-0 shadow-inner">
+            <div className="p-4 border-b border-slate-200 bg-slate-50 flex justify-between items-center z-10 shrink-0 shadow-sm">
+              <div className="font-bold text-slate-700">未割り当て (Backlog)</div>
+              <span className="bg-slate-200 text-slate-600 text-xs px-2 py-0.5 rounded-full">
+                {unassignedTasks.length}
+              </span>
             </div>
-            <div className="p-4">Done (完了)</div>
+            <DroppableCell
+              id="backlog-todo"
+              className="flex-1 overflow-y-auto p-3 flex flex-col gap-2 relative bg-slate-100/50"
+            >
+              {unassignedTasks.length === 0 ? (
+                <div className="text-center p-8 text-slate-400 text-sm">
+                  未割り当てのタスクはありません
+                </div>
+              ) : (
+                unassignedTasks.map((t) => (
+                  <DraggableTask key={t.id} task={t} />
+                ))
+              )}
+            </DroppableCell>
           </div>
 
-          <div className="overflow-y-auto flex-1 h-0">
-            {swimlanes.map(({ resource, tasks: userTasks }) => (
-              <div
-                key={resource.id}
-                className="grid grid-cols-[160px_1fr_1fr_1fr] border-b border-slate-100 min-h-[160px] group"
-              >
-                <div className="p-4 border-r border-slate-200 bg-slate-50/30 flex flex-col justify-center">
-                  <div className="font-semibold text-slate-800">
-                    {resource.name}
-                  </div>
-                  <div className="text-xs text-slate-500 mt-1">
-                    {resource.role}
-                  </div>
-                </div>
+          {/* User Swimlanes (Right Pane) */}
+          <div className="flex-1 overflow-hidden bg-white border border-slate-200 rounded-lg shadow-sm flex flex-col min-w-0">
+            <div className="grid grid-cols-[160px_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)] bg-slate-50 border-b border-slate-200 sticky top-0 z-10 font-bold text-slate-700 text-sm shadow-sm">
+              <div className="p-4 border-r border-slate-200">担当者</div>
+              <div className="p-4 border-r border-slate-200">To Do (未着手)</div>
+              <div className="p-4 border-r border-slate-200">
+                In Progress (進行中)
+              </div>
+              <div className="p-4">Done (完了)</div>
+            </div>
 
-                {(["todo", "in_progress", "done"] as const).map((status) => {
-                  const columnTasks = userTasks.filter(
-                    (t) => t.status === status,
-                  );
-                  return (
-                    <div
-                      key={status}
-                      onDragOver={handleDragOver}
-                      onDrop={(e) => handleDrop(e, status, resource.id)}
-                      className="p-3 border-r border-slate-100 last:border-r-0 bg-white hover:bg-blue-50/30 transition-colors flex flex-col gap-2 relative"
-                    >
-                      {columnTasks.map((t) => (
-                        <TaskCard key={t.id} task={t} />
-                      ))}
-                      {columnTasks.length === 0 && (
-                        <div className="text-transparent group-hover:text-slate-300 text-xs font-medium text-center py-6 border-2 border-transparent border-dashed rounded-lg group-hover:border-slate-200 select-none transition-colors">
-                          Drop Here
-                        </div>
-                      )}
+            <div className="overflow-y-auto flex-1 h-0 flex flex-col">
+              {swimlanes.map(({ resource, tasks: userTasks }) => (
+                <div
+                  key={resource.id}
+                  className="grid grid-cols-[160px_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)] border-b border-slate-100 group stretch"
+                >
+                  <div className="p-4 border-r border-slate-200 bg-slate-50/30 flex flex-col justify-center shrink-0">
+                    <div className="font-semibold text-slate-800">
+                      {resource.name}
                     </div>
-                  );
-                })}
-              </div>
-            ))}
-            {swimlanes.length === 0 && (
-              <div className="flex-1 flex items-center justify-center text-slate-400 p-8">
-                担当者が登録されていません。リソースビューで追加してください。
-              </div>
-            )}
+                    <div className="text-xs text-slate-500 mt-1">
+                      {resource.role}
+                    </div>
+                  </div>
+
+                  {(["todo", "in_progress", "done"] as const).map((status) => {
+                    const columnTasks = userTasks.filter(
+                      (t) => t.status === status,
+                    );
+                    return (
+                      <DroppableCell
+                        key={status}
+                        id={`swimlane-${resource.id}-${status}`}
+                        className="p-3 border-r border-slate-100 last:border-r-0 bg-white hover:bg-blue-50/10 transition-colors flex flex-col gap-2 relative min-h-full"
+                      >
+                        {columnTasks.map((t) => (
+                          <DraggableTask key={t.id} task={t} />
+                        ))}
+                        {columnTasks.length === 0 && (
+                          <div className="hidden group-hover:flex text-slate-300 text-xs font-medium text-center py-6 border-2 border-transparent border-dashed rounded-lg border-slate-200 transition-colors items-center justify-center pointer-events-none">
+                            Drop Here
+                          </div>
+                        )}
+                      </DroppableCell>
+                    );
+                  })}
+                </div>
+              ))}
+              {swimlanes.length === 0 && (
+                <div className="flex-1 flex items-center justify-center text-slate-400 p-8">
+                  担当者が登録されていません。リソースビューで追加してください。
+                </div>
+              )}
+            </div>
           </div>
         </div>
       </div>
-    </div>
+      <DragOverlay>
+        {activeTask ? <TaskCard task={activeTask} isOverlay /> : null}
+      </DragOverlay>
+    </DndContext>
   );
 }

@@ -3,9 +3,10 @@ import { useStore, TaskStatus, Task } from "@/lib/store";
 import {
   DndContext,
   DragOverlay,
-  closestCorners,
   KeyboardSensor,
   PointerSensor,
+  MouseSensor,
+  TouchSensor,
   useSensor,
   useSensors,
   useDroppable,
@@ -19,6 +20,7 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { useState } from "react";
+import { Flame } from "lucide-react";
 
 const statuses: { id: TaskStatus; title: string; color: string }[] = [
   { id: "todo", title: "未着手", color: "bg-slate-100 border-slate-200" },
@@ -26,27 +28,15 @@ const statuses: { id: TaskStatus; title: string; color: string }[] = [
   { id: "done", title: "完了", color: "bg-green-50 border-green-200" },
 ];
 
-function SortableTask({
+function TaskCard({
   task,
   parentTaskName,
+  isOverlay,
 }: {
   task: Task;
   parentTaskName?: string;
+  isOverlay?: boolean;
 }) {
-  const {
-    attributes,
-    listeners,
-    setNodeRef,
-    transform,
-    transition,
-    isDragging,
-  } = useSortable({ id: task.id });
-  const style = {
-    transform: CSS.Transform.toString(transform),
-    transition,
-    opacity: isDragging ? 0.4 : 1,
-  };
-
   const estimatedRemaining =
     task.remainingDuration !== undefined
       ? task.remainingDuration
@@ -54,22 +44,24 @@ function SortableTask({
 
   return (
     <div
-      ref={setNodeRef}
-      style={style}
-      {...attributes}
-      {...listeners}
-      className={`p-3 bg-white border border-slate-200 rounded-lg shadow-sm cursor-grab mb-3 hover:border-blue-400 group relative ${task.isCritical ? "border-l-4 border-l-red-500" : "border-l-4 border-l-blue-500"}`}
+      className={`p-3 bg-white border border-slate-200 rounded-lg shadow-sm mb-3 group relative ${task.isCritical ? "border-l-4 border-l-red-500" : "border-l-4 border-l-blue-500"} ${isOverlay ? "scale-105 shadow-xl rotate-2 cursor-grabbing" : "hover:border-blue-400 cursor-grab active:cursor-grabbing"}`}
     >
-      {parentTaskName && (
-        <div className="text-[10px] text-slate-400 mb-0.5 truncate">
-          {parentTaskName}
+      <div className="flex flex-col items-start gap-1.5 mb-2">
+        {task.isCritical && (
+          <span className="flex items-center bg-red-100 text-red-600 px-1.5 py-0.5 rounded text-[10px] uppercase font-bold shrink-0">
+            <Flame className="w-3 h-3 mr-0.5" /> CC
+          </span>
+        )}
+        {parentTaskName && (
+          <div className="text-[10px] text-slate-400 truncate w-full">
+            {parentTaskName}
+          </div>
+        )}
+        <div className="font-medium text-sm text-slate-800 leading-tight">
+          {task.name}
         </div>
-      )}
-      <div className="font-medium text-sm mb-2 text-slate-800 leading-tight">
-        {task.name}
       </div>
 
-      {/* Quick Inputs for actual and remaining */}
       <div className="flex flex-col mt-3 pt-3 border-t border-slate-100 gap-2">
         <div className="flex justify-between items-center">
           <div className="flex gap-3 text-xs">
@@ -91,14 +83,39 @@ function SortableTask({
             <span className="text-[10px] font-mono bg-slate-100 px-1.5 py-0.5 rounded text-slate-600 border border-slate-200">
               予定: {task.duration}h
             </span>
-            {task.isCritical && (
-              <span className="bg-red-100 text-red-600 px-1.5 py-0.5 rounded text-[10px] uppercase font-bold shrink-0">
-                Critical
-              </span>
-            )}
           </div>
         </div>
       </div>
+    </div>
+  );
+}
+
+function SortableTask({
+  task,
+  parentTaskName,
+}: {
+  task: Task;
+  parentTaskName?: string;
+}) {
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({ id: task.id });
+  
+  const style = {
+    transform: CSS.Transform.toString(transform),
+    transition,
+    opacity: isDragging ? 0.4 : 1,
+    touchAction: "none" as React.CSSProperties["touchAction"],
+  };
+
+  return (
+    <div ref={setNodeRef} style={style} {...attributes} {...listeners}>
+      <TaskCard task={task} parentTaskName={parentTaskName} />
     </div>
   );
 }
@@ -162,7 +179,8 @@ export default function KanbanView() {
   const { tasks, updateTask } = useStore();
 
   const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 5 } }), // Prevent accidental drag on click
+    useSensor(MouseSensor),
+    useSensor(TouchSensor),
     useSensor(KeyboardSensor, {
       coordinateGetter: sortableKeyboardCoordinates,
     }),
@@ -226,7 +244,6 @@ export default function KanbanView() {
         <div className="flex gap-6 h-full items-start">
         <DndContext
           sensors={sensors}
-          collisionDetection={closestCorners}
           onDragStart={handleDragStart}
           onDragEnd={handleDragEnd}
         >
@@ -238,7 +255,7 @@ export default function KanbanView() {
             />
           ))}
           <DragOverlay>
-            {activeTask ? <SortableTask task={activeTask} /> : null}
+            {activeTask ? <TaskCard task={activeTask} isOverlay /> : null}
           </DragOverlay>
         </DndContext>
         </div>
