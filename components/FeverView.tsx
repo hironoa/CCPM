@@ -240,10 +240,10 @@ export default function FeverView() {
         </div>
 
         {/* Chart Container */}
-        <div className="flex-1 min-h-0 bg-white border border-slate-200/60 rounded-xl shadow-sm p-4 md:p-6 flex flex-col gap-4">
-          <div className="flex flex-col xl:flex-row xl:items-center justify-end gap-4 shrink-0">
+        <div className="flex-1 min-h-0 bg-white border border-slate-200/60 rounded-xl shadow-sm p-4 md:p-6 flex flex-col gap-2">
+          <div className="flex justify-end w-full shrink-0 pr-[30px]">
             {/* Graph Legend */}
-            <div className="flex flex-wrap items-center gap-4 text-sm text-slate-600 font-medium">
+            <div className="flex flex-wrap items-center justify-end gap-4 text-sm text-slate-600 font-medium">
               <div className="flex items-center gap-1.5 whitespace-nowrap">
                 <div className="w-3 h-3 rounded-full bg-green-500"></div>
                 <span>安全 (Green)</span>
@@ -270,7 +270,7 @@ export default function FeverView() {
 
           <div className="flex-1 w-full min-h-0">
             <ResponsiveContainer width="100%" height="100%">
-            <ComposedChart margin={{ top: 20, right: 30, left: 0, bottom: 20 }}>
+            <ComposedChart margin={{ top: 20, right: 30, left: 10, bottom: 20 }}>
               <CartesianGrid strokeDasharray="3 3" opacity={0.5} />
               <XAxis
                 type="number"
@@ -289,6 +289,8 @@ export default function FeverView() {
                   value: "バッファ消費 (%)",
                   angle: -90,
                   position: "insideLeft",
+                  offset: 5,
+                  style: { textAnchor: "middle", fill: "#475569", fontSize: "14px" }
                 }}
               />
               <Tooltip
