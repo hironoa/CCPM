@@ -261,9 +261,9 @@ export default function DailyScrumView() {
               {swimlanes.map(({ resource, tasks: userTasks }) => (
                 <div
                   key={resource.id}
-                  className="grid grid-cols-[160px_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)] border-b border-slate-100 group min-h-[80px] shrink-0"
+                  className="grid grid-cols-[160px_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)] border-b-2 border-slate-200 group min-h-[80px] shrink-0"
                 >
-                  <div className="p-4 border-r border-slate-200 bg-slate-50/30 flex flex-col justify-center shrink-0">
+                  <div className="p-4 border-r-2 border-slate-200 bg-slate-50/50 flex flex-col justify-center shrink-0">
                     <div className="font-semibold text-slate-800">
                       {resource.name}
                     </div>
@@ -280,7 +280,7 @@ export default function DailyScrumView() {
                       <DroppableCell
                         key={status}
                         id={`swimlane-${resource.id}-${status}`}
-                        className="p-3 border-r border-slate-100 last:border-r-0 bg-white hover:bg-blue-50/10 transition-colors flex flex-col gap-2 relative min-h-full"
+                        className="p-3 border-r border-slate-200 last:border-r-0 bg-white hover:bg-blue-50/10 transition-colors flex flex-col gap-2 relative min-h-full"
                       >
                         {columnTasks.map((t) => (
                           <DraggableTask key={t.id} task={t} />
