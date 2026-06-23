@@ -90,8 +90,15 @@ const DroppableCell = ({
   return (
     <div
       ref={setNodeRef}
-      className={`${className} ${isOver ? "bg-blue-50/50" : ""}`}
+      className={`${className} ${
+        isOver
+          ? "bg-blue-50 ring-2 ring-blue-500 ring-inset shadow-md"
+          : ""
+      }`}
     >
+      {isOver && (
+        <div className="absolute inset-0 bg-blue-500/10 z-10 pointer-events-none rounded-[inherit]" />
+      )}
       {children}
     </div>
   );
@@ -254,7 +261,7 @@ export default function DailyScrumView() {
               {swimlanes.map(({ resource, tasks: userTasks }) => (
                 <div
                   key={resource.id}
-                  className="grid grid-cols-[160px_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)] border-b border-slate-100 group stretch"
+                  className="grid grid-cols-[160px_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)] border-b border-slate-100 group min-h-[80px] shrink-0"
                 >
                   <div className="p-4 border-r border-slate-200 bg-slate-50/30 flex flex-col justify-center shrink-0">
                     <div className="font-semibold text-slate-800">
@@ -279,8 +286,8 @@ export default function DailyScrumView() {
                           <DraggableTask key={t.id} task={t} />
                         ))}
                         {columnTasks.length === 0 && (
-                          <div className="absolute inset-2 border-2 border-dashed border-slate-200 rounded-lg flex items-center justify-center text-slate-300 text-xs font-medium opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none">
-                            Drop Here
+                          <div className="absolute inset-2 border-2 border-dashed border-slate-200 rounded-lg flex items-center justify-center text-slate-400/50 text-xs font-medium opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none">
+                            ここにドロップ
                           </div>
                         )}
                       </DroppableCell>
