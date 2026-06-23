@@ -166,6 +166,7 @@ export interface State {
 }
 
 export const isWorkingDay = (d: Date): boolean => {
+  if (isNaN(d.getTime())) return true; // Prevent infinite loop if invalid
   const day = d.getDay();
   if (day === 0 || day === 6) return false;
   if (JapaneseHolidays.isHoliday(d)) return false;
@@ -173,6 +174,7 @@ export const isWorkingDay = (d: Date): boolean => {
 };
 
 export const snapToWorkingDay = (timeMs: number): number => {
+  if (isNaN(timeMs)) return timeMs;
   let d = new Date(timeMs);
   while (!isWorkingDay(d)) {
     d.setDate(d.getDate() + 1);
@@ -181,6 +183,7 @@ export const snapToWorkingDay = (timeMs: number): number => {
 };
 
 export const snapToWorkingDayBackward = (timeMs: number): number => {
+  if (isNaN(timeMs)) return timeMs;
   let d = new Date(timeMs);
   while (!isWorkingDay(d)) {
     d.setDate(d.getDate() - 1);
@@ -193,6 +196,7 @@ export const addWorkingHoursMs = (
   hours: number,
   customWorkingHoursPerDay?: number,
 ): number => {
+  if (isNaN(startMs) || isNaN(hours)) return startMs;
   if (hours <= 0) return snapToWorkingDay(startMs);
   let current = new Date(startMs);
   const workingHoursPerDay =
@@ -228,6 +232,7 @@ export const subWorkingHoursMs = (
   hours: number,
   customWorkingHoursPerDay?: number,
 ): number => {
+  if (isNaN(endMs) || isNaN(hours)) return endMs;
   if (hours <= 0) return snapToWorkingDayBackward(endMs);
   let current = new Date(endMs);
   const workingHoursPerDay =
@@ -269,6 +274,7 @@ export const subWorkingHoursMs = (
 };
 
 export const getWorkingHoursDiff = (startMs: number, endMs: number): number => {
+  if (isNaN(startMs) || isNaN(endMs)) return 0;
   if (startMs > endMs) return -getWorkingHoursDiff(endMs, startMs);
 
   let current = new Date(startMs);
@@ -1025,6 +1031,7 @@ export const useStore = create<State>((set, get) => ({
           return {
             ...t,
             id,
+            duration: typeof t.duration === "number" && !isNaN(t.duration) ? t.duration : 0,
             startDate: t.startDate ? new Date(t.startDate) : undefined,
             endDate: t.endDate ? new Date(t.endDate) : undefined,
             earlyStart: t.earlyStart ? new Date(t.earlyStart) : undefined,

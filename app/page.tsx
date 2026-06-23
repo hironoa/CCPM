@@ -74,7 +74,7 @@ export default function Home() {
           </div>
           {isSidebarOpen && <span className="font-bold tracking-tight text-slate-800 truncate animate-in fade-in zoom-in duration-300">CCPM Flow</span>}
         </div>
-        <nav className="flex-1 w-full px-3 space-y-1 overflow-y-auto overflow-x-hidden" style={{ scrollbarWidth: 'none' }}>
+        <nav className="flex-1 w-full px-3 space-y-1 overflow-y-auto overflow-x-hidden flex flex-col" style={{ scrollbarWidth: 'none' }}>
           {navItems.map((item) => {
             const isActive = activeView === item.id;
             return (

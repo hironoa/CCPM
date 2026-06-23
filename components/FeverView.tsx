@@ -155,99 +155,122 @@ export default function FeverView() {
   const remainingBuffer = projectBuffer - delay;
 
   return (
-    <div className="flex flex-col h-full bg-white overflow-hidden">
-      <div className="w-full max-w-6xl mx-auto px-4 sm:px-6 pt-6 pb-2 flex flex-col gap-4">
-        {/* Top bar: Settings and Status */}
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex flex-wrap gap-3">
-            <span className="bg-slate-100 px-3 py-1.5 rounded font-mono text-xs font-bold whitespace-nowrap">
-              進捗: {ccProgress.toFixed(1)}%
-            </span>
-            <span className="bg-slate-100 px-3 py-1.5 rounded font-mono text-xs font-bold whitespace-nowrap hidden md:inline">
-              プロジェクトバッファ: {projectBuffer.toFixed(1)}h
-            </span>
-            <span className="bg-slate-100 px-3 py-1.5 rounded font-mono text-xs font-bold whitespace-nowrap">
-              残バッファ:{" "}
-              <span
-                className={
-                  remainingBuffer < 0 ? "text-red-600" : "text-blue-600"
-                }
-              >
-                {remainingBuffer.toFixed(1)}h
-              </span>
-            </span>
-            <span className="bg-slate-100 px-3 py-1.5 rounded font-mono text-xs font-bold text-red-600 sm:inline hidden">
-              消費: {bufferConsumption.toFixed(1)}%
-            </span>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <label className="text-xs text-slate-500 font-medium px-1">
-              ゾーン設定:
-            </label>
-            <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded px-2 py-1 text-xs shadow-sm">
-              <div className="w-2 h-2 rounded-full bg-red-500"></div>
-              開始{" "}
-              <input
-                type="number"
-                value={feverZones.startRed}
-                onChange={(e) =>
-                  setFeverZones({ startRed: Number(e.target.value) || 0 })
-                }
-                className="w-9 text-right outline-none font-mono text-slate-700 bg-white border border-slate-200 rounded px-1"
-              />
-              % 完了{" "}
-              <input
-                type="number"
-                value={feverZones.endRed}
-                onChange={(e) =>
-                  setFeverZones({ endRed: Number(e.target.value) || 0 })
-                }
-                className="w-9 text-right outline-none font-mono text-slate-700 bg-white border border-slate-200 rounded px-1"
-              />
-              %
+    <div className="flex flex-col h-full bg-white">
+      <div className="w-full max-w-5xl mx-auto px-4 sm:px-6 pt-4 pb-6 flex flex-col gap-6 h-full min-h-0">
+        {/* KPI Metrics & Zone Settings */}
+        <div className="flex flex-col gap-3 shrink-0">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <h2 className="text-sm font-semibold text-slate-800">プロジェクトサマリー</h2>
+            {/* Zone Settings */}
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-semibold text-slate-500 whitespace-nowrap">ゾーン設定:</span>
+              <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded px-2 py-1 text-xs">
+                <div className="w-2 h-2 rounded-full bg-red-500"></div>
+                <span className="text-slate-600">開始</span>
+                <input
+                  type="number"
+                  value={feverZones.startRed}
+                  onChange={(e) =>
+                    setFeverZones({ startRed: Number(e.target.value) || 0 })
+                  }
+                  className="w-10 text-right outline-none font-mono text-slate-800 bg-transparent border-b border-transparent focus:border-slate-400 transition-colors"
+                  min="0"
+                />
+                <span className="text-slate-500">% 完了</span>
+                <input
+                  type="number"
+                  value={feverZones.endRed}
+                  onChange={(e) =>
+                    setFeverZones({ endRed: Number(e.target.value) || 0 })
+                  }
+                  className="w-10 text-right outline-none font-mono text-slate-800 bg-transparent border-b border-transparent focus:border-slate-400 transition-colors"
+                  min="0"
+                />
+                <span className="text-slate-500">%</span>
+              </div>
+              <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded px-2 py-1 text-xs">
+                <div className="w-2 h-2 rounded-full bg-yellow-500"></div>
+                <span className="text-slate-600">開始</span>
+                <input
+                  type="number"
+                  value={feverZones.startYellow}
+                  onChange={(e) =>
+                    setFeverZones({ startYellow: Number(e.target.value) || 0 })
+                  }
+                  className="w-10 text-right outline-none font-mono text-slate-800 bg-transparent border-b border-transparent focus:border-slate-400 transition-colors"
+                  min="0"
+                />
+                <span className="text-slate-500">% 完了</span>
+                <input
+                  type="number"
+                  value={feverZones.endYellow}
+                  onChange={(e) =>
+                    setFeverZones({ endYellow: Number(e.target.value) || 0 })
+                  }
+                  className="w-10 text-right outline-none font-mono text-slate-800 bg-transparent border-b border-transparent focus:border-slate-400 transition-colors"
+                  min="0"
+                />
+                <span className="text-slate-500">%</span>
+              </div>
             </div>
-            <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded px-2 py-1 text-xs shadow-sm">
-              <div className="w-2 h-2 rounded-full bg-yellow-500"></div>
-              開始{" "}
-              <input
-                type="number"
-                value={feverZones.startYellow}
-                onChange={(e) =>
-                  setFeverZones({ startYellow: Number(e.target.value) || 0 })
-                }
-                className="w-9 text-right outline-none font-mono text-slate-700 bg-white border border-slate-200 rounded px-1"
-              />
-              % 完了{" "}
-              <input
-                type="number"
-                value={feverZones.endYellow}
-                onChange={(e) =>
-                  setFeverZones({ endYellow: Number(e.target.value) || 0 })
-                }
-                className="w-9 text-right outline-none font-mono text-slate-700 bg-white border border-slate-200 rounded px-1"
-              />
-              %
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="bg-slate-50 border border-slate-200 rounded-lg p-3">
+              <div className="text-xs text-slate-500 font-medium mb-1">クリティカルチェーン進捗</div>
+              <div className="text-2xl font-bold text-slate-800 font-mono">
+                {ccProgress.toFixed(1)}<span className="text-sm font-normal text-slate-500 ml-1">%</span>
+              </div>
+            </div>
+            <div className="bg-slate-50 border border-slate-200 rounded-lg p-3">
+              <div className="text-xs text-slate-500 font-medium mb-1">バッファ消費</div>
+              <div className="text-2xl font-bold text-slate-800 font-mono">
+                {bufferConsumption.toFixed(1)}<span className="text-sm font-normal text-slate-500 ml-1">%</span>
+              </div>
+            </div>
+            <div className="bg-slate-50 border border-slate-200 rounded-lg p-3">
+              <div className="text-xs text-slate-500 font-medium mb-1">残バッファ / プロジェクトバッファ</div>
+              <div className="text-2xl font-bold text-slate-800 font-mono flex items-baseline gap-1">
+                <span className={remainingBuffer < 0 ? "text-red-600" : "text-blue-600"}>{remainingBuffer.toFixed(1)}</span>
+                <span className="text-base text-slate-400">/</span>
+                <span className="text-lg text-slate-600">{projectBuffer.toFixed(1)}</span>
+                <span className="text-sm font-normal text-slate-500">h</span>
+              </div>
             </div>
           </div>
         </div>
 
-        <div className="flex gap-4 text-slate-600 text-xs font-medium">
-          <div className="flex items-center gap-1.5">
-            <div className="w-3 h-3 rounded-full bg-green-500"></div> 安全 (Green)
+        {/* Chart Container */}
+        <div className="flex-1 min-h-0 bg-white border border-slate-200/60 rounded-xl shadow-sm p-4 md:p-6 flex flex-col gap-4">
+          <div className="flex flex-col xl:flex-row xl:items-center justify-end gap-4 shrink-0">
+            {/* Graph Legend */}
+            <div className="flex flex-wrap items-center gap-4 text-sm text-slate-600 font-medium">
+              <div className="flex items-center gap-1.5 whitespace-nowrap">
+                <div className="w-3 h-3 rounded-full bg-green-500"></div>
+                <span>安全 (Green)</span>
+              </div>
+              <div className="flex items-center gap-1.5 whitespace-nowrap">
+                <div className="w-3 h-3 rounded-full bg-yellow-500"></div>
+                <span>注意 (Yellow)</span>
+              </div>
+              <div className="flex items-center gap-1.5 whitespace-nowrap">
+                <div className="w-3 h-3 rounded-full bg-red-500"></div>
+                <span>危険 (Red)</span>
+              </div>
+              <div className="flex items-center gap-1.5 whitespace-nowrap">
+                <div className="w-3 h-3 rounded-full bg-blue-600"></div>
+                <span>現在位置</span>
+              </div>
+              <div className="flex items-center gap-1.5 whitespace-nowrap">
+                <div className="w-3 h-0.5 bg-slate-400"></div>
+                <div className="w-1.5 h-1.5 rounded-full bg-slate-400 -ml-2.5"></div>
+                <span className="ml-1">履歴</span>
+              </div>
+            </div>
           </div>
-          <div className="flex items-center gap-1.5">
-            <div className="w-3 h-3 rounded-full bg-yellow-500"></div> 注意 (Yellow)
-          </div>
-          <div className="flex items-center gap-1.5">
-            <div className="w-3 h-3 rounded-full bg-red-500"></div> 危険 (Red)
-          </div>
-        </div>
-      </div>
 
-      <div className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 pb-6 pt-2">
-        <ResponsiveContainer width="100%" height="100%">
-          <ComposedChart margin={{ top: 10, right: 30, left: 0, bottom: 20 }}>
+          <div className="flex-1 w-full min-h-0">
+            <ResponsiveContainer width="100%" height="100%">
+            <ComposedChart margin={{ top: 20, right: 30, left: 0, bottom: 20 }}>
               <CartesianGrid strokeDasharray="3 3" opacity={0.5} />
               <XAxis
                 type="number"
@@ -352,5 +375,7 @@ export default function FeverView() {
           </ResponsiveContainer>
         </div>
       </div>
+    </div>
+  </div>
   );
 }
