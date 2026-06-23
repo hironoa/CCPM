@@ -99,8 +99,10 @@ export default function ResourceView() {
     dailyDates.forEach((d, idx) => {
       const dTime = d.getTime();
       const dEnd = d.getTime() + 24 * 60 * 60 * 1000 - 1;
-      if (dEnd >= tStart && dTime <= tEnd) {
-        taskWorkingDaysIndices.push(idx);
+      if (dEnd >= tStart && dTime < tEnd) {
+        if (isWorkingDay(d)) {
+          taskWorkingDaysIndices.push(idx);
+        }
       }
     });
 
@@ -492,13 +494,16 @@ export default function ResourceView() {
                         {weekList.map((wk, i) => {
                           let weekLoad = 0;
                           let weekActual = 0;
+                          let workingDays = 0;
                           for (let d = wk.startIndex; d <= wk.endIndex; d++) {
                             weekLoad += loads[d];
                             weekActual += actuals[d];
+                            if (isWorkingDay(dailyDates[d])) {
+                              workingDays++;
+                            }
                           }
-                          const workingDays = wk.endIndex - wk.startIndex + 1;
                           const weekCap = res.capacity * workingDays;
-                          const isOverload = weekLoad > weekCap;
+                          const isOverload = weekCap > 0 && weekLoad > weekCap;
 
                           return (
                             <td

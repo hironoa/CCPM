@@ -7,6 +7,41 @@ import * as JapaneseHolidays from "japanese-holidays";
 const DayWidth = 32; // px
 const RowHeight = 32; // h-8 = 32px
 
+const formatDate = (date?: Date | string | null) => {
+  if (!date) return "";
+  const d = new Date(date);
+  if (isNaN(d.getTime())) return "";
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+};
+
+const formatEndDate = (date?: Date | string | null) => {
+  if (!date) return "";
+  const d = new Date(date);
+  if (isNaN(d.getTime())) return "";
+  if (d.getHours() === 0 && d.getMinutes() === 0 && d.getSeconds() === 0 && d.getMilliseconds() === 0) {
+    d.setDate(d.getDate() - 1);
+  }
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+};
+
+const parseDateString = (val: string) => {
+  if (!val) return undefined;
+  const [y, m, d] = val.split("-").map(Number);
+  return new Date(y, m - 1, d, 0, 0, 0, 0);
+};
+
+const parseEndDateString = (val: string) => {
+  if (!val) return undefined;
+  const [y, m, d] = val.split("-").map(Number);
+  return new Date(y, m - 1, d + 1, 0, 0, 0, 0);
+};
+
 const DraggableTaskBar = ({
   task,
   startOffset,
@@ -542,6 +577,8 @@ export default function GanttView() {
   const [viewMode, setViewMode] = useState<"wbs" | "resource">("wbs");
 
   const [nameWidth, setNameWidth] = useState(240);
+  const [startDateWidth, setStartDateWidth] = useState(85);
+  const [endDateWidth, setEndDateWidth] = useState(85);
   const [resourceWidth, setResourceWidth] = useState(80);
   const [progressWidth, setProgressWidth] = useState(64);
   const [expectedWidth, setExpectedWidth] = useState(56);
@@ -549,6 +586,8 @@ export default function GanttView() {
   const [remainingWidth, setRemainingWidth] = useState(64);
 
   const [visibleColumns, setVisibleColumns] = useState({
+    startDate: false,
+    endDate: false,
     resource: true,
     progress: true,
     expected: true,
@@ -573,6 +612,8 @@ export default function GanttView() {
 
   const leftPaneWidth =
     nameWidth +
+    (visibleColumns.startDate ? startDateWidth : 0) +
+    (visibleColumns.endDate ? endDateWidth : 0) +
     (visibleColumns.resource ? resourceWidth : 0) +
     (visibleColumns.progress ? progressWidth : 0) +
     (visibleColumns.expected ? expectedWidth : 0) +
@@ -630,6 +671,8 @@ export default function GanttView() {
 
     const cols = [
       "name",
+      "startDate",
+      "endDate",
       "resource",
       "progress",
       "expected",
@@ -638,6 +681,8 @@ export default function GanttView() {
     ];
     const activeCols = cols.filter((c) => {
       if (c === "name") return true;
+      if (c === "startDate") return visibleColumns.startDate;
+      if (c === "endDate") return visibleColumns.endDate;
       if (c === "resource") return visibleColumns.resource;
       if (c === "progress") return visibleColumns.progress;
       if (c === "expected") return visibleColumns.expected;
@@ -1473,6 +1518,8 @@ export default function GanttView() {
                     表示を切り替え
                   </div>
                   {[
+                    { key: "startDate", label: "開始日" },
+                    { key: "endDate", label: "終了日" },
                     { key: "resource", label: "担当" },
                     { key: "progress", label: "進捗" },
                     { key: "expected", label: "見積" },
@@ -1576,6 +1623,34 @@ export default function GanttView() {
                   }
                 />
               </div>
+              {visibleColumns.startDate && (
+                <div
+                  className="relative flex items-center justify-start pl-2 shrink-0 border-l border-slate-200"
+                  style={{ width: startDateWidth }}
+                >
+                  開始日
+                  <div
+                    className="w-2 absolute -right-1 top-0 bottom-0 cursor-col-resize hover:bg-slate-300/50 z-50 transition-colors"
+                    onMouseDown={(e) =>
+                      handleColumnResize(e, startDateWidth, setStartDateWidth, 40)
+                    }
+                  />
+                </div>
+              )}
+              {visibleColumns.endDate && (
+                <div
+                  className="relative flex items-center justify-start pl-2 shrink-0 border-l border-slate-200"
+                  style={{ width: endDateWidth }}
+                >
+                  終了日
+                  <div
+                    className="w-2 absolute -right-1 top-0 bottom-0 cursor-col-resize hover:bg-slate-300/50 z-50 transition-colors"
+                    onMouseDown={(e) =>
+                      handleColumnResize(e, endDateWidth, setEndDateWidth, 40)
+                    }
+                  />
+                </div>
+              )}
               {visibleColumns.resource && (
                 <div
                   className="relative flex items-center justify-start pl-2 shrink-0 border-l border-slate-200"
@@ -1968,6 +2043,84 @@ export default function GanttView() {
                         </div>
                       )}
                     </div>
+                    {visibleColumns.startDate && (
+                      <div
+                        className="flex justify-start px-2 items-center h-full border-l border-slate-100/50 shrink-0 overflow-hidden text-xs text-slate-600 font-mono"
+                        style={{ width: startDateWidth }}
+                      >
+                        {!(task as any).isVirtualGroup && !isParent && (
+                           editingCell?.r === index && editingCell?.c === "startDate" ? (
+                             <input
+                               type="date"
+                               autoFocus
+                               className="appearance-none w-full bg-white ring-1 ring-blue-500 outline-none text-[11px] text-slate-600 cursor-text rounded px-1 -mx-1 truncate"
+                               value={formatDate(task.manualStartDate || task.earlyStart || task.startDate)}
+                               onChange={(e) => {
+                                 const parsed = parseDateString(e.target.value);
+                                 if (parsed) useStore.getState().updateTask(task.id, { manualStartDate: parsed });
+                                 else useStore.getState().updateTask(task.id, { manualStartDate: undefined });
+                               }}
+                               onBlur={() => setEditingCell(null)}
+                             />
+                           ) : (
+                             <div
+                               tabIndex={0}
+                               data-row={index}
+                               data-col="startDate"
+                               onMouseDown={() => setSelectedCell({ r: index, c: "startDate" })}
+                               onDoubleClick={() => setEditingCell({ r: index, c: "startDate" })}
+                               className={`w-full truncate h-full flex items-center justify-center outline-none ${selectedCell?.r === index && selectedCell?.c === "startDate" ? "ring-2 ring-inset ring-blue-500 z-10 bg-blue-50/10" : ""}`}
+                             >
+                               {formatDate(task.manualStartDate || task.earlyStart || task.startDate)}
+                             </div>
+                           )
+                        )}
+                        {((task as any).isVirtualGroup || isParent) && (
+                           <div className="w-full truncate h-full flex items-center justify-center opacity-70">
+                               {formatDate(task.manualStartDate || task.earlyStart || task.startDate)}
+                           </div>
+                        )}
+                      </div>
+                    )}
+                    {visibleColumns.endDate && (
+                      <div
+                        className="flex justify-start px-2 items-center h-full border-l border-slate-100/50 shrink-0 overflow-hidden text-xs text-slate-600 font-mono"
+                        style={{ width: endDateWidth }}
+                      >
+                        {!(task as any).isVirtualGroup && !isParent && (
+                           editingCell?.r === index && editingCell?.c === "endDate" ? (
+                             <input
+                               type="date"
+                               autoFocus
+                               className="appearance-none w-full bg-white ring-1 ring-blue-500 outline-none text-[11px] text-slate-600 cursor-text rounded px-1 -mx-1 truncate"
+                               value={formatEndDate(task.manualEndDate || task.earlyFinish || task.endDate)}
+                               onChange={(e) => {
+                                 const parsed = parseEndDateString(e.target.value);
+                                 if (parsed) useStore.getState().updateTask(task.id, { manualEndDate: parsed });
+                                 else useStore.getState().updateTask(task.id, { manualEndDate: undefined });
+                               }}
+                               onBlur={() => setEditingCell(null)}
+                             />
+                           ) : (
+                             <div
+                               tabIndex={0}
+                               data-row={index}
+                               data-col="endDate"
+                               onMouseDown={() => setSelectedCell({ r: index, c: "endDate" })}
+                               onDoubleClick={() => setEditingCell({ r: index, c: "endDate" })}
+                               className={`w-full truncate h-full flex items-center justify-center outline-none ${selectedCell?.r === index && selectedCell?.c === "endDate" ? "ring-2 ring-inset ring-blue-500 z-10 bg-blue-50/10" : ""}`}
+                             >
+                               {formatEndDate(task.manualEndDate || task.earlyFinish || task.endDate)}
+                             </div>
+                           )
+                        )}
+                        {((task as any).isVirtualGroup || isParent) && (
+                           <div className="w-full truncate h-full flex items-center justify-center opacity-70">
+                               {formatEndDate(task.manualEndDate || task.earlyFinish || task.endDate)}
+                           </div>
+                        )}
+                      </div>
+                    )}
                     {visibleColumns.resource && (
                       <div
                         className="flex justify-start px-2 items-center h-full border-l border-slate-100/50 shrink-0 overflow-hidden"

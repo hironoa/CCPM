@@ -24,10 +24,28 @@ const formatDate = (date?: Date) => {
   return `${year}-${month}-${day}`;
 };
 
+const formatEndDate = (date?: Date) => {
+  if (!date) return "";
+  const d = new Date(date);
+  if (d.getHours() === 0 && d.getMinutes() === 0 && d.getSeconds() === 0 && d.getMilliseconds() === 0) {
+    d.setDate(d.getDate() - 1);
+  }
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+};
+
 const parseDateString = (val: string) => {
   if (!val) return undefined;
   const [y, m, d] = val.split("-").map(Number);
   return new Date(y, m - 1, d, 0, 0, 0, 0);
+};
+
+const parseEndDateString = (val: string) => {
+  if (!val) return undefined;
+  const [y, m, d] = val.split("-").map(Number);
+  return new Date(y, m - 1, d + 1, 0, 0, 0, 0);
 };
 
 type ColumnId =
@@ -610,7 +628,7 @@ export default function WbsView() {
         updates.manualStartDate = parseDateString(valStr);
         break;
       case "endDate":
-        updates.manualEndDate = parseDateString(valStr);
+        updates.manualEndDate = parseEndDateString(valStr);
         break;
       case "predecessors":
         if (valStr) {
@@ -787,7 +805,7 @@ export default function WbsView() {
               );
               break;
             case "endDate":
-              val = formatDate(
+              val = formatEndDate(
                 task.manualEndDate || task.earlyFinish || task.endDate,
               );
               break;
@@ -1725,14 +1743,14 @@ export default function WbsView() {
                                     }
                                   }}
                                   className="w-full h-full min-h-[30px] bg-white ring-1 ring-blue-500 outline-none px-2 py-1 min-w-[max-content] text-slate-600 text-center text-[11px]"
-                                  value={formatDate(
+                                  value={formatEndDate(
                                     task.manualEndDate ||
                                       task.earlyFinish ||
                                       task.endDate,
                                   )}
                                   onChange={(e) =>
                                     handleUpdate(task.id, {
-                                      manualEndDate: parseDateString(
+                                      manualEndDate: parseEndDateString(
                                         e.target.value,
                                       ),
                                     })
@@ -1746,7 +1764,7 @@ export default function WbsView() {
                                   tabIndex={0}
                                   className="w-full h-full min-h-[30px] bg-transparent outline-none focus:ring-1 focus:ring-inset focus:ring-blue-400 px-2 py-1 text-slate-600 text-center text-[11px] flex items-center justify-center truncate"
                                 >
-                                  {formatDate(
+                                  {formatEndDate(
                                     task.manualEndDate ||
                                       task.earlyFinish ||
                                       task.endDate,
