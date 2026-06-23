@@ -279,7 +279,7 @@ export default function DailyScrumView() {
                           <DraggableTask key={t.id} task={t} />
                         ))}
                         {columnTasks.length === 0 && (
-                          <div className="hidden group-hover:flex text-slate-300 text-xs font-medium text-center py-6 border-2 border-transparent border-dashed rounded-lg border-slate-200 transition-colors items-center justify-center pointer-events-none">
+                          <div className="absolute inset-2 border-2 border-dashed border-slate-200 rounded-lg flex items-center justify-center text-slate-300 text-xs font-medium opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none">
                             Drop Here
                           </div>
                         )}
