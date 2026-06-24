@@ -560,6 +560,8 @@ export default function GanttView() {
     bufferConfig,
     setBufferConfig,
     getProjectBufferHours,
+    ganttSettings,
+    setGanttSettings,
   } = useStore();
   const [newTaskName, setNewTaskName] = useState("");
   const [confirmDeleteConn, setConfirmDeleteConn] = useState<{
@@ -573,27 +575,61 @@ export default function GanttView() {
   const [isMounted, setIsMounted] = useState(false);
   useEffect(() => setIsMounted(true), []);
 
-  const [selectedResources, setSelectedResources] = useState<string[]>([]);
-  const [viewMode, setViewMode] = useState<"wbs" | "resource">("wbs");
+  const {
+    selectedResources,
+    viewMode,
+    nameWidth,
+    startDateWidth,
+    endDateWidth,
+    resourceWidth,
+    progressWidth,
+    expectedWidth,
+    actualWidth,
+    remainingWidth,
+    visibleColumns,
+    collapsedTasks: collapsedTasksArray,
+  } = ganttSettings;
 
-  const [nameWidth, setNameWidth] = useState(240);
-  const [startDateWidth, setStartDateWidth] = useState(85);
-  const [endDateWidth, setEndDateWidth] = useState(85);
-  const [resourceWidth, setResourceWidth] = useState(80);
-  const [progressWidth, setProgressWidth] = useState(64);
-  const [expectedWidth, setExpectedWidth] = useState(56);
-  const [actualWidth, setActualWidth] = useState(64);
-  const [remainingWidth, setRemainingWidth] = useState(64);
+  const collapsedTasks = useMemo(() => new Set(collapsedTasksArray), [collapsedTasksArray]);
 
-  const [visibleColumns, setVisibleColumns] = useState({
-    startDate: false,
-    endDate: false,
-    resource: true,
-    progress: true,
-    expected: true,
-    actual: true,
-    remaining: true,
-  });
+  const setSelectedResources = (res: string[] | ((prev: string[]) => string[])) => {
+    setGanttSettings({ selectedResources: typeof res === 'function' ? res(selectedResources) : res });
+  };
+  const setViewMode = (mode: "wbs" | "resource") => {
+    setGanttSettings({ viewMode: mode });
+  };
+  const setNameWidth = (w: number | ((prev: number) => number)) => {
+    setGanttSettings({ nameWidth: typeof w === 'function' ? w(nameWidth) : w });
+  };
+  const setStartDateWidth = (w: number | ((prev: number) => number)) => {
+    setGanttSettings({ startDateWidth: typeof w === 'function' ? w(startDateWidth) : w });
+  };
+  const setEndDateWidth = (w: number | ((prev: number) => number)) => {
+    setGanttSettings({ endDateWidth: typeof w === 'function' ? w(endDateWidth) : w });
+  };
+  const setResourceWidth = (w: number | ((prev: number) => number)) => {
+    setGanttSettings({ resourceWidth: typeof w === 'function' ? w(resourceWidth) : w });
+  };
+  const setProgressWidth = (w: number | ((prev: number) => number)) => {
+    setGanttSettings({ progressWidth: typeof w === 'function' ? w(progressWidth) : w });
+  };
+  const setExpectedWidth = (w: number | ((prev: number) => number)) => {
+    setGanttSettings({ expectedWidth: typeof w === 'function' ? w(expectedWidth) : w });
+  };
+  const setActualWidth = (w: number | ((prev: number) => number)) => {
+    setGanttSettings({ actualWidth: typeof w === 'function' ? w(actualWidth) : w });
+  };
+  const setRemainingWidth = (w: number | ((prev: number) => number)) => {
+    setGanttSettings({ remainingWidth: typeof w === 'function' ? w(remainingWidth) : w });
+  };
+  const setVisibleColumns = (cols: typeof visibleColumns | ((prev: typeof visibleColumns) => typeof visibleColumns)) => {
+    setGanttSettings({ visibleColumns: typeof cols === 'function' ? cols(visibleColumns) : cols });
+  };
+  const setCollapsedTasks = (newSet: Set<string> | ((prev: Set<string>) => Set<string>)) => {
+    const s = typeof newSet === 'function' ? newSet(collapsedTasks) : newSet;
+    setGanttSettings({ collapsedTasks: Array.from(s) });
+  };
+
   const [showColumnMenu, setShowColumnMenu] = useState(false);
   const columnMenuRef = useRef<HTMLDivElement>(null);
 
@@ -620,7 +656,7 @@ export default function GanttView() {
     (visibleColumns.actual ? actualWidth : 0) +
     (visibleColumns.remaining ? remainingWidth : 0);
 
-  const [collapsedTasks, setCollapsedTasks] = useState<Set<string>>(new Set());
+
   const toggleCollapse = (taskId: string) => {
     setCollapsedTasks((prev) => {
       const newSet = new Set(prev);

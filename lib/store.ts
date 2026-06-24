@@ -104,10 +104,33 @@ export interface State {
     feedingBufferRatio: number; // 自動配置時の%
     feedingBufferMode: "task" | "edge"; // 案1か案2か
   };
+  ganttSettings: {
+    viewMode: "wbs" | "resource";
+    nameWidth: number;
+    startDateWidth: number;
+    endDateWidth: number;
+    resourceWidth: number;
+    progressWidth: number;
+    expectedWidth: number;
+    actualWidth: number;
+    remainingWidth: number;
+    visibleColumns: {
+      startDate: boolean;
+      endDate: boolean;
+      resource: boolean;
+      progress: boolean;
+      expected: boolean;
+      actual: boolean;
+      remaining: boolean;
+    };
+    collapsedTasks: string[];
+    selectedResources: string[];
+  };
   // Actions
   fetchData: () => Promise<void>;
   saveData: () => Promise<void>;
   loadSampleData: () => void;
+  setGanttSettings: (settings: Partial<State["ganttSettings"]>) => void;
   reorderTasks: (activeId: string, overId: string) => void;
   setProjectStartDate: (date: Date) => void;
   setWorkingHoursPerDay: (hours: number) => void;
@@ -388,6 +411,28 @@ export const useStore = create<State>((set, get) => ({
   },
   isLoading: true,
   activeView: "dashboard",
+  ganttSettings: {
+    viewMode: "wbs",
+    nameWidth: 240,
+    startDateWidth: 85,
+    endDateWidth: 85,
+    resourceWidth: 80,
+    progressWidth: 64,
+    expectedWidth: 56,
+    actualWidth: 64,
+    remainingWidth: 64,
+    visibleColumns: {
+      startDate: false,
+      endDate: false,
+      resource: true,
+      progress: true,
+      expected: true,
+      actual: true,
+      remaining: true,
+    },
+    collapsedTasks: [],
+    selectedResources: [],
+  },
   projectStartDate: new Date(new Date().setHours(0, 0, 0, 0)),
   workingHoursPerDay: 6,
   bufferConfig: {
@@ -1800,6 +1845,12 @@ export const useStore = create<State>((set, get) => ({
   },
 
   setActiveView: (view) => set({ activeView: view }),
+  setGanttSettings: (settings) => {
+    set((state) => ({
+      ganttSettings: { ...state.ganttSettings, ...settings },
+    }));
+    get().saveData();
+  },
 
   recordFeverSnapshot: (skipSave = false, targetDateStr?: string) => {
     const state = get();
