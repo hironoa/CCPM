@@ -13,7 +13,7 @@ import {
   ArrowUp,
   ArrowDown,
 } from "lucide-react";
-import React, { useState, useMemo, useCallback, useEffect } from "react";
+import React, { useState, useMemo, useCallback, useEffect, useRef } from "react";
 
 const formatDate = (date?: Date) => {
   if (!date) return "";
@@ -92,6 +92,20 @@ export default function WbsView() {
 
   const [columns, setColumns] = useState<ColumnDef[]>(defaultColumns);
   const [showColSettings, setShowColSettings] = useState(false);
+  const colMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const handleClickOutsideColMenu = (e: MouseEvent) => {
+      if (
+        colMenuRef.current &&
+        !colMenuRef.current.contains(e.target as Node)
+      ) {
+        setShowColSettings(false);
+      }
+    };
+    document.addEventListener("mousedown", handleClickOutsideColMenu);
+    return () => document.removeEventListener("mousedown", handleClickOutsideColMenu);
+  }, []);
 
   // Calculate WBS numbers for all tasks
   const wbsNumbers = useMemo(() => {
@@ -941,7 +955,7 @@ export default function WbsView() {
               </button>
             </div>
 
-            <div className="relative shrink-0">
+            <div className="relative shrink-0" ref={colMenuRef}>
               <button
                 onClick={() => setShowColSettings(!showColSettings)}
                 className="text-slate-600 hover:text-slate-900 px-3 py-1.5 rounded-md bg-white border border-slate-200 shadow-sm hover:bg-slate-50 transition-colors flex items-center gap-2 text-xs font-medium"
