@@ -576,19 +576,27 @@ export default function GanttView() {
   useEffect(() => setIsMounted(true), []);
 
   const {
-    selectedResources,
-    viewMode,
-    nameWidth,
-    startDateWidth,
-    endDateWidth,
-    resourceWidth,
-    progressWidth,
-    expectedWidth,
-    actualWidth,
-    remainingWidth,
-    visibleColumns,
-    collapsedTasks: collapsedTasksArray,
-  } = ganttSettings;
+    selectedResources = [],
+    viewMode = "wbs",
+    nameWidth = 240,
+    startDateWidth = 85,
+    endDateWidth = 85,
+    resourceWidth = 80,
+    progressWidth = 64,
+    expectedWidth = 56,
+    actualWidth = 64,
+    remainingWidth = 64,
+    visibleColumns = {
+      startDate: false,
+      endDate: false,
+      resource: true,
+      progress: true,
+      expected: true,
+      actual: true,
+      remaining: true,
+    },
+    collapsedTasks: collapsedTasksArray = [],
+  } = ganttSettings || {};
 
   const collapsedTasks = useMemo(() => new Set(collapsedTasksArray), [collapsedTasksArray]);
 

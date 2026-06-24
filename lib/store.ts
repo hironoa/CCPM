@@ -1129,6 +1129,29 @@ export const useStore = create<State>((set, get) => ({
           projectStartDate.setHours(0, 0, 0, 0);
         }
 
+        const defaultGanttSettings = {
+          viewMode: "wbs",
+          nameWidth: 240,
+          startDateWidth: 85,
+          endDateWidth: 85,
+          resourceWidth: 80,
+          progressWidth: 64,
+          expectedWidth: 56,
+          actualWidth: 64,
+          remainingWidth: 64,
+          visibleColumns: {
+            startDate: false,
+            endDate: false,
+            resource: true,
+            progress: true,
+            expected: true,
+            actual: true,
+            remaining: true,
+          },
+          collapsedTasks: [],
+          selectedResources: [],
+        };
+
         set({
           tasks,
           resources: data.resources || [],
@@ -1142,6 +1165,7 @@ export const useStore = create<State>((set, get) => ({
             endYellow: 60,
           },
           bufferConfig: parsedBufferConfig,
+          ganttSettings: data.ganttSettings ? { ...defaultGanttSettings, ...data.ganttSettings, visibleColumns: { ...defaultGanttSettings.visibleColumns, ...(data.ganttSettings.visibleColumns || {}) } } : defaultGanttSettings,
           projectStartDate,
           isLoading: false,
         });
@@ -1167,6 +1191,7 @@ export const useStore = create<State>((set, get) => ({
         feverZones,
         bufferConfig,
         projectStartDate,
+        ganttSettings,
       } = get();
       try {
         const payload = {
@@ -1178,6 +1203,7 @@ export const useStore = create<State>((set, get) => ({
           feverZones,
           bufferConfig,
           projectStartDate: projectStartDate.toISOString(),
+          ganttSettings,
         };
         await storageManager.save(payload);
       } catch (e) {
