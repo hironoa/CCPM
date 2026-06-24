@@ -1727,24 +1727,26 @@ export default function GanttView() {
                         }}
                         onDragEnd={handleColDragEnd}
                       >
-                        <div className="flex items-center gap-2">
-                          <GripVertical className="w-4 h-4 text-slate-300 opacity-0 group-hover:opacity-100 transition-opacity" />
-                          <input
-                            type="checkbox"
-                            checked={col.visible}
-                            onChange={(e) => {
-                              const newCols = [...columns];
-                              newCols[idx].visible = e.target.checked;
-                              setColumns(newCols);
-                            }}
-                            disabled={col.id === "name"}
-                            className="accent-blue-500 rounded cursor-pointer"
-                          />
-                          <span
-                            className={`text-xs ${col.visible ? "text-slate-700 font-medium" : "text-slate-400"}`}
-                          >
-                            {col.label}
-                          </span>
+                        <div className="flex items-center gap-1.5 flex-1">
+                          <GripVertical className="w-3.5 h-3.5 text-slate-300 group-hover:text-slate-400" />
+                          <label className="flex items-center gap-2 cursor-pointer flex-1">
+                            <input
+                              type="checkbox"
+                              checked={col.visible}
+                              onChange={(e) => {
+                                const newCols = [...columns];
+                                newCols[idx].visible = e.target.checked;
+                                setColumns(newCols);
+                              }}
+                              disabled={col.id === "name"}
+                              className="accent-blue-500 rounded cursor-pointer"
+                            />
+                            <span
+                              className={`text-sm select-none ${col.id === "name" ? "text-slate-400" : "text-slate-700"}`}
+                            >
+                              {col.label}
+                            </span>
+                          </label>
                         </div>
                         <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
                           <button
