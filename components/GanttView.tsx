@@ -1,6 +1,6 @@
 "use client";
-import { useStore, Task, addWorkingHoursMs, isWorkingDay } from "@/lib/store";
-import { Plus, GripVertical, ArrowRight, Columns, Check } from "lucide-react";
+import { useStore, Task, addWorkingHoursMs, isWorkingDay, ColumnDef, defaultGanttColumns } from "@/lib/store";
+import { Plus, GripVertical, ArrowRight, Columns, Check, ArrowUp, ArrowDown } from "lucide-react";
 import { useState, useEffect, useMemo, useRef, useLayoutEffect } from "react";
 import * as JapaneseHolidays from "japanese-holidays";
 
@@ -21,7 +21,12 @@ const formatEndDate = (date?: Date | string | null) => {
   if (!date) return "";
   const d = new Date(date);
   if (isNaN(d.getTime())) return "";
-  if (d.getHours() === 0 && d.getMinutes() === 0 && d.getSeconds() === 0 && d.getMilliseconds() === 0) {
+  if (
+    d.getHours() === 0 &&
+    d.getMinutes() === 0 &&
+    d.getSeconds() === 0 &&
+    d.getMilliseconds() === 0
+  ) {
     d.setDate(d.getDate() - 1);
   }
   const year = d.getFullYear();
@@ -578,64 +583,163 @@ export default function GanttView() {
   const {
     selectedResources = [],
     viewMode = "wbs",
-    nameWidth = 240,
-    startDateWidth = 85,
-    endDateWidth = 85,
-    resourceWidth = 80,
-    progressWidth = 64,
-    expectedWidth = 56,
-    actualWidth = 64,
-    remainingWidth = 64,
-    visibleColumns = {
-      startDate: false,
-      endDate: false,
-      resource: true,
-      progress: true,
-      expected: true,
-      actual: true,
-      remaining: true,
-    },
+    columns = defaultGanttColumns,
     collapsedTasks: collapsedTasksArray = [],
   } = ganttSettings || {};
 
-  const collapsedTasks = useMemo(() => new Set(collapsedTasksArray), [collapsedTasksArray]);
+  const collapsedTasks = useMemo(
+    () => new Set(collapsedTasksArray),
+    [collapsedTasksArray],
+  );
 
-  const setSelectedResources = (res: string[] | ((prev: string[]) => string[])) => {
-    setGanttSettings({ selectedResources: typeof res === 'function' ? res(selectedResources) : res });
+  const setSelectedResources = (
+    res: string[] | ((prev: string[]) => string[]),
+  ) => {
+    setGanttSettings({
+      selectedResources:
+        typeof res === "function" ? res(selectedResources) : res,
+    });
   };
   const setViewMode = (mode: "wbs" | "resource") => {
     setGanttSettings({ viewMode: mode });
   };
-  const setNameWidth = (w: number | ((prev: number) => number)) => {
-    setGanttSettings({ nameWidth: typeof w === 'function' ? w(nameWidth) : w });
+  const setColumns = (newCols: ColumnDef[] | ((prev: ColumnDef[]) => ColumnDef[])) => {
+    setGanttSettings({ columns: typeof newCols === "function" ? newCols(columns) : newCols });
   };
-  const setStartDateWidth = (w: number | ((prev: number) => number)) => {
-    setGanttSettings({ startDateWidth: typeof w === 'function' ? w(startDateWidth) : w });
-  };
-  const setEndDateWidth = (w: number | ((prev: number) => number)) => {
-    setGanttSettings({ endDateWidth: typeof w === 'function' ? w(endDateWidth) : w });
-  };
-  const setResourceWidth = (w: number | ((prev: number) => number)) => {
-    setGanttSettings({ resourceWidth: typeof w === 'function' ? w(resourceWidth) : w });
-  };
-  const setProgressWidth = (w: number | ((prev: number) => number)) => {
-    setGanttSettings({ progressWidth: typeof w === 'function' ? w(progressWidth) : w });
-  };
-  const setExpectedWidth = (w: number | ((prev: number) => number)) => {
-    setGanttSettings({ expectedWidth: typeof w === 'function' ? w(expectedWidth) : w });
-  };
-  const setActualWidth = (w: number | ((prev: number) => number)) => {
-    setGanttSettings({ actualWidth: typeof w === 'function' ? w(actualWidth) : w });
-  };
-  const setRemainingWidth = (w: number | ((prev: number) => number)) => {
-    setGanttSettings({ remainingWidth: typeof w === 'function' ? w(remainingWidth) : w });
-  };
-  const setVisibleColumns = (cols: typeof visibleColumns | ((prev: typeof visibleColumns) => typeof visibleColumns)) => {
-    setGanttSettings({ visibleColumns: typeof cols === 'function' ? cols(visibleColumns) : cols });
-  };
-  const setCollapsedTasks = (newSet: Set<string> | ((prev: Set<string>) => Set<string>)) => {
-    const s = typeof newSet === 'function' ? newSet(collapsedTasks) : newSet;
+  const setCollapsedTasks = (
+    newSet: Set<string> | ((prev: Set<string>) => Set<string>),
+  ) => {
+    const s = typeof newSet === "function" ? newSet(collapsedTasks) : newSet;
     setGanttSettings({ collapsedTasks: Array.from(s) });
+  };
+
+  const [draggingIds, setDraggingIds] = useState<string[]>([]);
+  const [dragOverId, setDragOverId] = useState<string | null>(null);
+  const [dropPosition, setDropPosition] = useState<
+    "before" | "after" | "inside" | null
+  >(null);
+
+  const [draggedColId, setDraggedColId] = useState<string | null>(null);
+  const [dragOverColId, setDragOverColId] = useState<string | null>(null);
+
+  const handleColDragStart = (e: React.DragEvent, colId: string) => {
+    setDraggedColId(colId);
+    e.dataTransfer.effectAllowed = "move";
+    setTimeout(() => setDragOverColId(colId), 0);
+  };
+
+  const handleColDragOver = (e: React.DragEvent, colId: string) => {
+    if (!draggedColId) return;
+    e.preventDefault();
+    if (dragOverColId !== colId) {
+      setDragOverColId(colId);
+    }
+  };
+
+  const handleColDrop = (e: React.DragEvent, dropColId: string) => {
+    e.preventDefault();
+    setDragOverColId(null);
+    if (!draggedColId || draggedColId === dropColId) {
+      setDraggedColId(null);
+      return;
+    }
+
+    const newCols = [...columns];
+    const fromIndex = newCols.findIndex((c) => c.id === draggedColId);
+    const toIndex = newCols.findIndex((c) => c.id === dropColId);
+    if (fromIndex >= 0 && toIndex >= 0) {
+      const [removed] = newCols.splice(fromIndex, 1);
+      newCols.splice(toIndex, 0, removed);
+      setColumns(newCols);
+    }
+    setDraggedColId(null);
+  };
+
+  const handleColDragEnd = () => {
+    setDraggedColId(null);
+    setDragOverColId(null);
+  };
+
+  const moveColumn = (index: number, direction: "up" | "down") => {
+    if (
+      (direction === "up" && index === 1) ||
+      (direction === "down" && index === columns.length - 1) ||
+      index === 0
+    )
+      return;
+
+    const newCols = [...columns];
+    const targetIndex = direction === "up" ? index - 1 : index + 1;
+    [newCols[index], newCols[targetIndex]] = [
+      newCols[targetIndex],
+      newCols[index],
+    ];
+    setColumns(newCols);
+  };
+
+  const handleDragStart = (e: React.DragEvent<HTMLElement>, id: string) => {
+    const idsToDrag = [id];
+    e.dataTransfer.setData(
+      "application/json",
+      JSON.stringify({ type: "task", ids: idsToDrag }),
+    );
+    e.dataTransfer.effectAllowed = "move";
+    setTimeout(() => setDraggingIds(idsToDrag), 0);
+  };
+
+  const handleDragOver = (e: React.DragEvent<HTMLDivElement>, id: string) => {
+    e.preventDefault();
+    if (draggingIds.length === 0 || draggingIds.includes(id)) return;
+
+    const rect = e.currentTarget.getBoundingClientRect();
+    const y = e.clientY - rect.top;
+
+    let pos: "before" | "after" | "inside" = "inside";
+    if (y < rect.height * 0.25) pos = "before";
+    else if (y > rect.height * 0.75) pos = "after";
+
+    const state = useStore.getState();
+    const targetTask = state.tasks.find((t) => t.id === id);
+    const hasChildren = state.tasks.some((t) => t.parentId === id);
+    if (targetTask?.isExpanded && hasChildren && pos === "after") {
+      pos = "inside";
+    }
+
+    if (dragOverId !== id || dropPosition !== pos) {
+      setDragOverId(id);
+      setDropPosition(pos);
+    }
+  };
+
+  const handleDragLeave = (e: React.DragEvent<HTMLDivElement>) => {
+    if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+      setDragOverId(null);
+      setDropPosition(null);
+    }
+  };
+
+  const handleDrop = (e: React.DragEvent<HTMLDivElement>, id: string) => {
+    e.preventDefault();
+    setDragOverId(null);
+    setDropPosition(null);
+
+    if (draggingIds.length === 0 || draggingIds.includes(id) || !dropPosition) {
+      setDraggingIds([]);
+      return;
+    }
+
+    if (draggingIds.length === 1) {
+      useStore.getState().reorderTask(draggingIds[0], id, dropPosition);
+    } else {
+      useStore.getState().reorderTasksMulti(draggingIds, id, dropPosition);
+    }
+    setDraggingIds([]);
+  };
+
+  const handleDragEnd = () => {
+    setDraggingIds([]);
+    setDragOverId(null);
+    setDropPosition(null);
   };
 
   const [showColumnMenu, setShowColumnMenu] = useState(false);
@@ -654,16 +758,9 @@ export default function GanttView() {
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
-  const leftPaneWidth =
-    nameWidth +
-    (visibleColumns.startDate ? startDateWidth : 0) +
-    (visibleColumns.endDate ? endDateWidth : 0) +
-    (visibleColumns.resource ? resourceWidth : 0) +
-    (visibleColumns.progress ? progressWidth : 0) +
-    (visibleColumns.expected ? expectedWidth : 0) +
-    (visibleColumns.actual ? actualWidth : 0) +
-    (visibleColumns.remaining ? remainingWidth : 0);
-
+  const leftPaneWidth = columns
+    .filter((c) => c.visible)
+    .reduce((sum, col) => sum + col.width, 0);
 
   const toggleCollapse = (taskId: string) => {
     setCollapsedTasks((prev) => {
@@ -713,27 +810,7 @@ export default function GanttView() {
     const row = parseInt(rowStr, 10);
     const col = colStr;
 
-    const cols = [
-      "name",
-      "startDate",
-      "endDate",
-      "resource",
-      "progress",
-      "expected",
-      "actual",
-      "remaining",
-    ];
-    const activeCols = cols.filter((c) => {
-      if (c === "name") return true;
-      if (c === "startDate") return visibleColumns.startDate;
-      if (c === "endDate") return visibleColumns.endDate;
-      if (c === "resource") return visibleColumns.resource;
-      if (c === "progress") return visibleColumns.progress;
-      if (c === "expected") return visibleColumns.expected;
-      if (c === "actual") return visibleColumns.actual;
-      if (c === "remaining") return visibleColumns.remaining;
-      return false;
-    });
+    const activeCols = columns.filter((c) => c.visible).map((c) => c.id);
 
     const colIdx = activeCols.indexOf(col);
     if (colIdx === -1) return;
@@ -1131,15 +1208,18 @@ export default function GanttView() {
 
   const handleColumnResize = (
     e: React.MouseEvent,
+    colId: string,
     width: number,
-    setWidth: (w: number) => void,
     minWidth: number,
   ) => {
     e.preventDefault();
     const startX = e.clientX;
     const startW = width;
     const onMove = (moveEvent: MouseEvent) => {
-      setWidth(Math.max(minWidth, startW + (moveEvent.clientX - startX)));
+      const newWidth = Math.max(minWidth, startW + (moveEvent.clientX - startX));
+      setColumns((prev) =>
+        prev.map((c) => (c.id === colId ? { ...c, width: newWidth } : c)),
+      );
     };
     const onUp = () => {
       document.removeEventListener("mousemove", onMove);
@@ -1444,7 +1524,6 @@ export default function GanttView() {
         <div className="flex flex-col gap-3 relative z-50 shrink-0 mb-3 w-full">
           <div className="flex justify-between items-end w-full">
             <div className="flex gap-4 items-end flex-wrap">
-              
               {/* Toggles */}
               <div className="flex items-center bg-slate-100 p-1 rounded-md border border-slate-200 pointer-events-auto h-[32px] shrink-0">
                 <button
@@ -1487,7 +1566,9 @@ export default function GanttView() {
                   <span className="text-slate-500 font-medium">Pバッファ:</span>
                   <select
                     value={bufferConfig.type}
-                    onChange={(e) => setBufferConfig({ type: e.target.value as any })}
+                    onChange={(e) =>
+                      setBufferConfig({ type: e.target.value as any })
+                    }
                     className="border-none bg-transparent outline-none cursor-pointer"
                   >
                     <option value="ratio">比率</option>
@@ -1496,43 +1577,96 @@ export default function GanttView() {
                   </select>
                   {bufferConfig.type === "ratio" && (
                     <div className="flex items-center bg-slate-50 border border-slate-200 rounded px-1">
-                      <input type="number" min="0" max="200" value={bufferConfig.ratio} onChange={(e) => setBufferConfig({ ratio: Number(e.target.value) || 0 })} className="w-8 outline-none text-right font-mono bg-transparent" />
+                      <input
+                        type="number"
+                        min="0"
+                        max="200"
+                        value={bufferConfig.ratio}
+                        onChange={(e) =>
+                          setBufferConfig({
+                            ratio: Number(e.target.value) || 0,
+                          })
+                        }
+                        className="w-8 outline-none text-right font-mono bg-transparent"
+                      />
                       <span className="text-slate-500 ml-0.5">%</span>
                     </div>
                   )}
                   {bufferConfig.type === "hours" && (
                     <div className="flex items-center bg-slate-50 border border-slate-200 rounded px-1">
-                      <input type="number" min="0" value={bufferConfig.hours} onChange={(e) => setBufferConfig({ hours: Number(e.target.value) || 0 })} className="w-8 outline-none text-right font-mono bg-transparent" />
+                      <input
+                        type="number"
+                        min="0"
+                        value={bufferConfig.hours}
+                        onChange={(e) =>
+                          setBufferConfig({
+                            hours: Number(e.target.value) || 0,
+                          })
+                        }
+                        className="w-8 outline-none text-right font-mono bg-transparent"
+                      />
                       <span className="text-slate-500 ml-0.5">h</span>
                     </div>
                   )}
                   {bufferConfig.type === "endDate" && (
-                    <input type="date" value={bufferConfig.endDate ? new Date(bufferConfig.endDate).toISOString().split("T")[0] : ""} onChange={(e) => {
-                      if (!e.target.value) setBufferConfig({ endDate: null });
-                      else {
-                        const [y, m, d] = e.target.value.split("-").map(Number);
-                        setBufferConfig({ endDate: new Date(y, m - 1, d) });
+                    <input
+                      type="date"
+                      value={
+                        bufferConfig.endDate
+                          ? new Date(bufferConfig.endDate)
+                              .toISOString()
+                              .split("T")[0]
+                          : ""
                       }
-                    }} className="outline-none bg-slate-50 border border-slate-200 rounded px-1" />
+                      onChange={(e) => {
+                        if (!e.target.value) setBufferConfig({ endDate: null });
+                        else {
+                          const [y, m, d] = e.target.value
+                            .split("-")
+                            .map(Number);
+                          setBufferConfig({ endDate: new Date(y, m - 1, d) });
+                        }
+                      }}
+                      className="outline-none bg-slate-50 border border-slate-200 rounded px-1"
+                    />
                   )}
                 </div>
 
                 <div className="flex items-center gap-1 border-r border-slate-200 px-2">
-                  <span className="text-slate-500 font-medium">合流バッファ設定:</span>
+                  <span className="text-slate-500 font-medium">
+                    合流バッファ設定:
+                  </span>
                   <select
                     value={bufferConfig.feedingBufferMode || "task"}
-                    onChange={(e) => setBufferConfig({ feedingBufferMode: e.target.value as any })}
+                    onChange={(e) =>
+                      setBufferConfig({
+                        feedingBufferMode: e.target.value as any,
+                      })
+                    }
                     className="border-none bg-transparent outline-none cursor-pointer"
                   >
                     <option value="task">タスク生成 (案1)</option>
                     <option value="edge">リンク描画 (案2)</option>
                   </select>
                   <div className="flex items-center bg-slate-50 border border-slate-200 rounded px-1">
-                    <input type="number" min="0" max="100" value={bufferConfig.feedingBufferRatio || 50} onChange={(e) => setBufferConfig({ feedingBufferRatio: Number(e.target.value) || 0 })} className="w-8 outline-none text-right font-mono bg-transparent" />
+                    <input
+                      type="number"
+                      min="0"
+                      max="100"
+                      value={bufferConfig.feedingBufferRatio || 50}
+                      onChange={(e) =>
+                        setBufferConfig({
+                          feedingBufferRatio: Number(e.target.value) || 0,
+                        })
+                      }
+                      className="w-8 outline-none text-right font-mono bg-transparent"
+                    />
                     <span className="text-slate-500 ml-0.5">%</span>
                   </div>
                   <button
-                    onClick={() => useStore.getState().autoPlaceFeedingBuffers()}
+                    onClick={() =>
+                      useStore.getState().autoPlaceFeedingBuffers()
+                    }
                     disabled={bufferConfig.feedingBufferMode !== "task"}
                     className="px-1.5 py-0.5 bg-indigo-50 text-indigo-600 hover:bg-indigo-100 disabled:opacity-50 disabled:cursor-not-allowed rounded border border-indigo-200 transition-colors"
                   >
@@ -1542,12 +1676,21 @@ export default function GanttView() {
 
                 <div className="flex items-center gap-2 pl-2 pr-1 font-mono font-bold">
                   <span>総バッファ: {projectBuffer.toFixed(1)}h</span>
-                  <span>残: <span className={remainingBuffer < 0 ? "text-red-600" : "text-blue-600"}>{remainingBuffer.toFixed(1)}h</span></span>
+                  <span>
+                    残:{" "}
+                    <span
+                      className={
+                        remainingBuffer < 0 ? "text-red-600" : "text-blue-600"
+                      }
+                    >
+                      {remainingBuffer.toFixed(1)}h
+                    </span>
+                  </span>
                 </div>
               </div>
             </div>
 
-            <div className="relative shrink-0 ml-auto">
+            <div className="relative shrink-0 ml-auto" ref={columnMenuRef}>
               {/* Columns Toggle on the Right */}
               <button
                 onClick={() => setShowColumnMenu(!showColumnMenu)}
@@ -1557,35 +1700,73 @@ export default function GanttView() {
                 <Columns className="w-3.5 h-3.5" /> 表示項目
               </button>
               {showColumnMenu && (
-                <div className="absolute right-0 top-full mt-1 w-40 bg-white shadow-xl border border-slate-200 rounded-lg p-2 z-50 flex flex-col gap-1">
-                  <div className="text-[10px] text-slate-500 font-bold px-2 py-1 uppercase tracking-wider mb-1">
-                    表示を切り替え
-                  </div>
-                  {[
-                    { key: "startDate", label: "開始日" },
-                    { key: "endDate", label: "終了日" },
-                    { key: "resource", label: "担当" },
-                    { key: "progress", label: "進捗" },
-                    { key: "expected", label: "見積" },
-                    { key: "actual", label: "実績" },
-                    { key: "remaining", label: "残時間" },
-                  ].map(({ key, label }) => (
+                <div className="absolute right-0 top-full mt-1 w-64 bg-white border border-slate-200 shadow-xl rounded-lg z-[100] p-3">
+                  <div className="flex justify-between items-center border-b border-slate-100 pb-2 mb-2">
+                    <h3 className="text-sm font-bold text-slate-800">項目の設定</h3>
                     <button
-                      key={key}
-                      onClick={() =>
-                        setVisibleColumns((prev) => ({
-                          ...prev,
-                          [key]: !prev[key as keyof typeof prev],
-                        }))
-                      }
-                      className="flex items-center justify-between px-2 py-1.5 rounded-md hover:bg-slate-100 text-xs text-slate-700 transition-colors w-full text-left"
+                      onClick={() => setShowColumnMenu(false)}
+                      className="text-slate-400 hover:text-slate-600 transition-colors"
                     >
-                      {label}
-                      {visibleColumns[key as keyof typeof visibleColumns] && (
-                        <Check className="w-3.5 h-3.5 text-blue-600" />
-                      )}
+                      ✕
                     </button>
-                  ))}
+                  </div>
+                  <div className="flex flex-col gap-1 max-h-[60vh] overflow-y-auto pr-1">
+                    {columns.map((col, idx) => (
+                      <div
+                        key={col.id}
+                        className={`flex items-center justify-between group p-1 rounded border border-transparent cursor-grab active:cursor-grabbing ${dragOverColId === col.id ? "bg-blue-50 border-blue-200 shadow-sm" : "hover:bg-slate-50"}`}
+                        draggable
+                        onDragStart={(e) => handleColDragStart(e, col.id)}
+                        onDragOver={(e) => handleColDragOver(e, col.id)}
+                        onDrop={(e) => handleColDrop(e, col.id)}
+                        onDragEnter={(e) => {
+                          if (draggedColId) {
+                            e.preventDefault();
+                            setDragOverColId(col.id);
+                          }
+                        }}
+                        onDragEnd={handleColDragEnd}
+                      >
+                        <div className="flex items-center gap-2">
+                          <GripVertical className="w-4 h-4 text-slate-300 opacity-0 group-hover:opacity-100 transition-opacity" />
+                          <input
+                            type="checkbox"
+                            checked={col.visible}
+                            onChange={(e) => {
+                              const newCols = [...columns];
+                              newCols[idx].visible = e.target.checked;
+                              setColumns(newCols);
+                            }}
+                            disabled={col.id === "name"}
+                            className="accent-blue-500 rounded cursor-pointer"
+                          />
+                          <span
+                            className={`text-xs ${col.visible ? "text-slate-700 font-medium" : "text-slate-400"}`}
+                          >
+                            {col.label}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                          <button
+                            onClick={() => moveColumn(idx, "up")}
+                            disabled={idx <= 1}
+                            className="p-1 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded disabled:opacity-30 disabled:hover:bg-transparent"
+                            title="上に移動"
+                          >
+                            <ArrowUp className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            onClick={() => moveColumn(idx, "down")}
+                            disabled={idx === 0 || idx === columns.length - 1}
+                            className="p-1 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded disabled:opacity-30 disabled:hover:bg-transparent"
+                            title="下に移動"
+                          >
+                            <ArrowDown className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               )}
             </div>
@@ -1593,19 +1774,29 @@ export default function GanttView() {
 
           {viewMode === "resource" && (
             <div className="flex items-center gap-1.5 border-t border-slate-200 pt-3 flex-wrap">
-              <span className="text-xs font-medium text-slate-500 mr-2">担当者フィルター:</span>
+              <span className="text-xs font-medium text-slate-500 mr-2">
+                担当者フィルター:
+              </span>
               {resources.map((res) => {
-                const isSelected = selectedResources.length === 0 || selectedResources.includes(res.id);
+                const isSelected =
+                  selectedResources.length === 0 ||
+                  selectedResources.includes(res.id);
                 return (
                   <button
                     key={res.id}
                     onClick={() => {
-                      if (selectedResources.length === 0) setSelectedResources([res.id]);
-                      else if (selectedResources.includes(res.id)) setSelectedResources(selectedResources.filter((id) => id !== res.id));
+                      if (selectedResources.length === 0)
+                        setSelectedResources([res.id]);
+                      else if (selectedResources.includes(res.id))
+                        setSelectedResources(
+                          selectedResources.filter((id) => id !== res.id),
+                        );
                       else setSelectedResources([...selectedResources, res.id]);
                     }}
                     className={`px-2 py-1 rounded-full text-[10px] font-medium border transition-colors whitespace-nowrap ${
-                      isSelected ? "bg-blue-100 text-blue-700 border-blue-200" : "bg-white text-slate-400 border-slate-200 hover:bg-slate-50"
+                      isSelected
+                        ? "bg-blue-100 text-blue-700 border-blue-200"
+                        : "bg-white text-slate-400 border-slate-200 hover:bg-slate-50"
                     }`}
                   >
                     {res.name}
@@ -1614,12 +1805,18 @@ export default function GanttView() {
               })}
               <button
                 onClick={() => {
-                  if (selectedResources.length === 0) setSelectedResources(["unassigned"]);
-                  else if (selectedResources.includes("unassigned")) setSelectedResources(selectedResources.filter((id) => id !== "unassigned"));
-                  else setSelectedResources([...selectedResources, "unassigned"]);
+                  if (selectedResources.length === 0)
+                    setSelectedResources(["unassigned"]);
+                  else if (selectedResources.includes("unassigned"))
+                    setSelectedResources(
+                      selectedResources.filter((id) => id !== "unassigned"),
+                    );
+                  else
+                    setSelectedResources([...selectedResources, "unassigned"]);
                 }}
                 className={`px-2 py-1 rounded-full text-[10px] font-medium border transition-colors whitespace-nowrap ${
-                  selectedResources.length === 0 || selectedResources.includes("unassigned")
+                  selectedResources.length === 0 ||
+                  selectedResources.includes("unassigned")
                     ? "bg-slate-200 text-slate-700 border-slate-300"
                     : "bg-white text-slate-400 border-slate-200 hover:bg-slate-50"
                 }`}
@@ -1627,7 +1824,10 @@ export default function GanttView() {
                 未割当
               </button>
               {selectedResources.length > 0 && (
-                <button onClick={() => setSelectedResources([])} className="px-2 py-1 rounded-full text-[10px] whitespace-nowrap font-medium border border-transparent text-slate-500 hover:text-slate-800 underline transition-colors">
+                <button
+                  onClick={() => setSelectedResources([])}
+                  className="px-2 py-1 rounded-full text-[10px] whitespace-nowrap font-medium border border-transparent text-slate-500 hover:text-slate-800 underline transition-colors"
+                >
                   クリア
                 </button>
               )}
@@ -1648,888 +1848,1007 @@ export default function GanttView() {
             className={`flex-1 overflow-auto bg-slate-50/20 relative ${isPanning ? "cursor-grabbing select-none" : ""}`}
             style={{ overflowAnchor: "none" }}
           >
-        <div className="min-w-max">
-          {/* Header */}
-          <div className="flex items-center h-8 border-b border-slate-200 bg-slate-50 sticky top-0 z-30 font-medium text-xs text-slate-500 backdrop-blur-sm">
-            <div
-              className="shrink-0 border-r border-slate-200 sticky left-0 bg-slate-50 z-40 flex items-stretch shadow-[2px_0_4px_rgba(0,0,0,0.02)] h-full"
-              style={{ width: leftPaneWidth }}
-            >
-              <div
-                className="relative flex items-center pr-1 pl-2 shrink-0"
-                style={{ width: nameWidth }}
-              >
-                タスク名
+            <div className="min-w-max">
+              {/* Header */}
+              <div className="flex items-center h-8 border-b border-slate-200 bg-slate-50 sticky top-0 z-30 font-medium text-xs text-slate-500 backdrop-blur-sm">
                 <div
-                  className="w-2 absolute -right-1 top-0 bottom-0 cursor-col-resize hover:bg-slate-300/50 z-50 transition-colors"
-                  onMouseDown={(e) =>
-                    handleColumnResize(e, nameWidth, setNameWidth, 80)
-                  }
-                />
-              </div>
-              {visibleColumns.startDate && (
-                <div
-                  className="relative flex items-center justify-start pl-2 shrink-0 border-l border-slate-200"
-                  style={{ width: startDateWidth }}
+                  className="shrink-0 border-r border-slate-200 sticky left-0 bg-slate-50 z-40 flex items-stretch shadow-[2px_0_4px_rgba(0,0,0,0.02)] h-full"
+                  style={{ width: leftPaneWidth }}
                 >
-                  開始日
-                  <div
-                    className="w-2 absolute -right-1 top-0 bottom-0 cursor-col-resize hover:bg-slate-300/50 z-50 transition-colors"
-                    onMouseDown={(e) =>
-                      handleColumnResize(e, startDateWidth, setStartDateWidth, 40)
-                    }
-                  />
-                </div>
-              )}
-              {visibleColumns.endDate && (
-                <div
-                  className="relative flex items-center justify-start pl-2 shrink-0 border-l border-slate-200"
-                  style={{ width: endDateWidth }}
-                >
-                  終了日
-                  <div
-                    className="w-2 absolute -right-1 top-0 bottom-0 cursor-col-resize hover:bg-slate-300/50 z-50 transition-colors"
-                    onMouseDown={(e) =>
-                      handleColumnResize(e, endDateWidth, setEndDateWidth, 40)
-                    }
-                  />
-                </div>
-              )}
-              {visibleColumns.resource && (
-                <div
-                  className="relative flex items-center justify-start pl-2 shrink-0 border-l border-slate-200"
-                  style={{ width: resourceWidth }}
-                >
-                  担当
-                  <div
-                    className="w-2 absolute -right-1 top-0 bottom-0 cursor-col-resize hover:bg-slate-300/50 z-50 transition-colors"
-                    onMouseDown={(e) =>
-                      handleColumnResize(e, resourceWidth, setResourceWidth, 40)
-                    }
-                  />
-                </div>
-              )}
-              {visibleColumns.progress && (
-                <div
-                  className="relative flex items-center justify-end pr-2 shrink-0 border-l border-slate-200"
-                  style={{ width: progressWidth }}
-                >
-                  進捗
-                  <div
-                    className="w-2 absolute -right-1 top-0 bottom-0 cursor-col-resize hover:bg-slate-300/50 z-50 transition-colors"
-                    onMouseDown={(e) =>
-                      handleColumnResize(e, progressWidth, setProgressWidth, 40)
-                    }
-                  />
-                </div>
-              )}
-              {visibleColumns.expected && (
-                <div
-                  className="relative flex items-center justify-end pr-2 shrink-0 border-l border-slate-200"
-                  style={{ width: expectedWidth }}
-                >
-                  見積
-                  <div
-                    className="w-2 absolute -right-1 top-0 bottom-0 cursor-col-resize hover:bg-slate-300/50 z-50 transition-colors"
-                    onMouseDown={(e) =>
-                      handleColumnResize(e, expectedWidth, setExpectedWidth, 40)
-                    }
-                  />
-                </div>
-              )}
-              {visibleColumns.actual && (
-                <div
-                  className="relative flex items-center justify-end pr-3 shrink-0 border-l border-slate-200"
-                  style={{ width: actualWidth }}
-                >
-                  実績
-                  <div
-                    className="w-2 absolute -right-1 top-0 bottom-0 cursor-col-resize hover:bg-slate-300/50 z-50 transition-colors"
-                    onMouseDown={(e) =>
-                      handleColumnResize(e, actualWidth, setActualWidth, 40)
-                    }
-                  />
-                </div>
-              )}
-              {visibleColumns.remaining && (
-                <div
-                  className="relative flex items-center justify-end pr-4 shrink-0 border-l border-slate-200"
-                  style={{ width: remainingWidth }}
-                >
-                  残
-                  <div
-                    className="w-2 absolute -right-1 top-0 bottom-0 cursor-col-resize hover:bg-slate-300/50 z-50 transition-colors"
-                    onMouseDown={(e) =>
-                      handleColumnResize(
-                        e,
-                        remainingWidth,
-                        setRemainingWidth,
-                        40,
-                      )
-                    }
-                  />
-                </div>
-              )}
-            </div>
-            {Array.from({ length: totalChartDays }).map((_, i) => {
-              const currentOffset = i - extraPastDays;
-              const date = new Date(projectStartDate);
-              date.setDate(date.getDate() + currentOffset);
-              const isSaturday = date.getDay() === 6;
-              const isSundayOrHoliday =
-                date.getDay() === 0 || !!JapaneseHolidays.isHoliday(date);
+                  {columns
+                    .filter((c) => c.visible)
+                    .map((col, idx) => {
+                      const isName = col.id === "name";
+                      const alignClass =
+                        col.id === "progress" || col.id === "expected" || col.id === "actual" || col.id === "remaining"
+                          ? "justify-end pr-2"
+                          : col.id === "status"
+                            ? "justify-center"
+                            : "justify-start pl-2";
 
-              let bgClass = "";
-              if (isSundayOrHoliday) bgClass = "bg-rose-50/60";
-              else if (isSaturday) bgClass = "bg-blue-50/60";
-
-              let textClass = "text-slate-600";
-              if (isSundayOrHoliday) textClass = "text-rose-400 font-medium";
-              else if (isSaturday) textClass = "text-blue-400 font-medium";
-
-              return (
-                <div
-                  key={i}
-                  style={{ width: DayWidth }}
-                  className={`h-full shrink-0 border-r border-slate-200 flex flex-col items-center justify-center transition-colors ${bgClass}`}
-                >
-                  <span
-                    className={`text-[9px] leading-none mb-[1px] tracking-tighter ${textClass}`}
-                  >
-                    {date.getMonth() + 1}/{date.getDate()}
-                  </span>
+                      return (
+                        <div
+                          key={col.id}
+                          className={`relative flex items-center shrink-0 ${!isName ? "border-l border-slate-200" : ""} ${alignClass}`}
+                          style={{ width: col.width }}
+                        >
+                          {col.label}
+                          <div
+                            className="w-2 absolute -right-1 top-0 bottom-0 cursor-col-resize hover:bg-slate-300/50 z-50 transition-colors"
+                            onMouseDown={(e) =>
+                              handleColumnResize(e, col.id, col.width, 40)
+                            }
+                          />
+                        </div>
+                      );
+                    })}
                 </div>
-              );
-            })}
-          </div>
+                {Array.from({ length: totalChartDays }).map((_, i) => {
+                  const currentOffset = i - extraPastDays;
+                  const date = new Date(projectStartDate);
+                  date.setDate(date.getDate() + currentOffset);
+                  const isSaturday = date.getDay() === 6;
+                  const isSundayOrHoliday =
+                    date.getDay() === 0 || !!JapaneseHolidays.isHoliday(date);
 
-          {/* Timeline Grid & Tasks */}
-          <div className="relative">
-            {/* Vertical Grid background lines */}
-            <div
-              className="absolute inset-0 flex pointer-events-none z-0"
-              style={{ marginLeft: leftPaneWidth }}
-            >
-              {Array.from({ length: totalChartDays }).map((_, i) => {
-                const currentOffset = i - extraPastDays;
-                const date = new Date(projectStartDate);
-                date.setDate(date.getDate() + currentOffset);
-                const isSaturday = date.getDay() === 6;
-                const isSundayOrHoliday =
-                  date.getDay() === 0 || !!JapaneseHolidays.isHoliday(date);
+                  let bgClass = "";
+                  if (isSundayOrHoliday) bgClass = "bg-rose-50/60";
+                  else if (isSaturday) bgClass = "bg-blue-50/60";
 
-                let bgClass = "border-slate-100/60";
-                if (isSundayOrHoliday) bgClass += " bg-rose-50/40";
-                else if (isSaturday) bgClass += " bg-blue-50/40";
+                  let textClass = "text-slate-600";
+                  if (isSundayOrHoliday)
+                    textClass = "text-rose-400 font-medium";
+                  else if (isSaturday) textClass = "text-blue-400 font-medium";
 
-                return (
-                  <div
-                    key={i}
-                    style={{ width: DayWidth }}
-                    className={`shrink-0 border-r h-full transition-colors ${bgClass}`}
-                  />
-                );
-              })}
-              {/* Today Marker */}
-              {todayOffset + extraPastDays >= 0 &&
-                todayOffset + extraPastDays < totalChartDays && (
-                  <div
-                    className="absolute top-0 bottom-0 border-l-2 border-red-500/70 z-10"
-                    style={{
-                      left:
-                        (todayOffset + extraPastDays) * DayWidth + DayWidth / 2, // Center of the current day
-                    }}
-                  />
-                )}
-            </div>
-
-            {/* SVG Depedency Lines */}
-            <svg
-              id="gantt-svg-container"
-              className="absolute pointer-events-none z-[5]"
-              style={{
-                left: leftPaneWidth,
-                top: 0,
-                height: visibleTasks.length * RowHeight,
-                width: totalChartDays * DayWidth,
-                overflow: "hidden",
-              }}
-            >
-              <defs>
-                <marker
-                  id="arrow-normal"
-                  viewBox="0 0 10 10"
-                  refX="5"
-                  refY="5"
-                  markerWidth="6"
-                  markerHeight="6"
-                  orient="auto-start-reverse"
-                >
-                  <path d="M 0 0 L 10 5 L 0 10 z" fill="#94a3b8" />
-                </marker>
-                <marker
-                  id="arrow-critical"
-                  viewBox="0 0 10 10"
-                  refX="5"
-                  refY="5"
-                  markerWidth="6"
-                  markerHeight="6"
-                  orient="auto-start-reverse"
-                >
-                  <path d="M 0 0 L 10 5 L 0 10 z" fill="#ef4444" />
-                </marker>
-                <marker
-                  id="arrow-drawing"
-                  viewBox="0 0 10 10"
-                  refX="5"
-                  refY="5"
-                  markerWidth="6"
-                  markerHeight="6"
-                  orient="auto-start-reverse"
-                >
-                  <path d="M 0 0 L 10 5 L 0 10 z" fill="#3b82f6" />
-                </marker>
-              </defs>
-              {connections.map((conn) => {
-                let d = "";
-                const outX = conn.x1 + 12;
-                if (conn.x2 >= conn.x1 + 16) {
-                  d = `M ${conn.x1} ${conn.y1} L ${outX} ${conn.y1} L ${outX} ${conn.y2} L ${conn.x2 - 2} ${conn.y2}`;
-                } else {
-                  const dropY =
-                    conn.y2 > conn.y1
-                      ? conn.y1 + RowHeight / 2
-                      : conn.y1 - RowHeight / 2;
-                  const backX = conn.x2 - 16;
-                  d = `M ${conn.x1} ${conn.y1} L ${outX} ${conn.y1} L ${outX} ${dropY} L ${backX} ${dropY} L ${backX} ${conn.y2} L ${conn.x2 - 2} ${conn.y2}`;
-                }
-                return (
-                  <g
-                    key={conn.id}
-                    className="group/conn cursor-pointer pointer-events-auto"
-                  >
-                    <path
-                      d={d}
-                      fill="none"
-                      stroke="transparent"
-                      strokeWidth="16"
-                      className="pointer-events-auto"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        e.preventDefault();
-                        setConfirmDeleteConn({
-                          predId: conn.predId,
-                          targetId: conn.targetId,
-                        });
-                      }}
-                      onContextMenu={(e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        setConfirmDeleteConn({
-                          predId: conn.predId,
-                          targetId: conn.targetId,
-                        });
-                      }}
+                  return (
+                    <div
+                      key={i}
+                      style={{ width: DayWidth }}
+                      className={`h-full shrink-0 border-r border-slate-200 flex flex-col items-center justify-center transition-colors ${bgClass}`}
                     >
-                      <title>クリック または 右クリックで依存関係を削除</title>
-                    </path>
-                    <path
-                      d={d}
-                      fill="none"
-                      stroke={conn.isCritical ? "#ef4444" : "#94a3b8"}
-                      strokeWidth="1.5"
-                      markerEnd={`url(#${conn.isCritical ? "arrow-critical" : "arrow-normal"})`}
-                      className="pointer-events-none transition-all group-hover/conn:stroke-rose-500 group-hover/conn:stroke-[2.5]"
-                    />
-                  </g>
-                );
-              })}
-              {drawingConn &&
-                (() => {
-                  const startIdx = visibleTasks.findIndex(
-                    (t) => t.id === drawingConn.startId,
+                      <span
+                        className={`text-[9px] leading-none mb-[1px] tracking-tighter ${textClass}`}
+                      >
+                        {date.getMonth() + 1}/{date.getDate()}
+                      </span>
+                    </div>
                   );
-                  if (startIdx === -1) return null;
-                  const pred = visibleTasks[startIdx];
-                  const pStartOffset = pred.earlyStart
-                    ? (pred.earlyStart.getTime() - projectStartDate.getTime()) /
+                })}
+              </div>
+
+              {/* Timeline Grid & Tasks */}
+              <div className="relative">
+                {/* Vertical Grid background lines */}
+                <div
+                  className="absolute inset-0 flex pointer-events-none z-0"
+                  style={{ marginLeft: leftPaneWidth }}
+                >
+                  {Array.from({ length: totalChartDays }).map((_, i) => {
+                    const currentOffset = i - extraPastDays;
+                    const date = new Date(projectStartDate);
+                    date.setDate(date.getDate() + currentOffset);
+                    const isSaturday = date.getDay() === 6;
+                    const isSundayOrHoliday =
+                      date.getDay() === 0 || !!JapaneseHolidays.isHoliday(date);
+
+                    let bgClass = "border-slate-100/60";
+                    if (isSundayOrHoliday) bgClass += " bg-rose-50/40";
+                    else if (isSaturday) bgClass += " bg-blue-50/40";
+
+                    return (
+                      <div
+                        key={i}
+                        style={{ width: DayWidth }}
+                        className={`shrink-0 border-r h-full transition-colors ${bgClass}`}
+                      />
+                    );
+                  })}
+                  {/* Today Marker */}
+                  {todayOffset + extraPastDays >= 0 &&
+                    todayOffset + extraPastDays < totalChartDays && (
+                      <div
+                        className="absolute top-0 bottom-0 border-l-2 border-red-500/70 z-10"
+                        style={{
+                          left:
+                            (todayOffset + extraPastDays) * DayWidth +
+                            DayWidth / 2, // Center of the current day
+                        }}
+                      />
+                    )}
+                </div>
+
+                {/* SVG Depedency Lines */}
+                <svg
+                  id="gantt-svg-container"
+                  className="absolute pointer-events-none z-[5]"
+                  style={{
+                    left: leftPaneWidth,
+                    top: 0,
+                    height: visibleTasks.length * RowHeight,
+                    width: totalChartDays * DayWidth,
+                    overflow: "hidden",
+                  }}
+                >
+                  <defs>
+                    <marker
+                      id="arrow-normal"
+                      viewBox="0 0 10 10"
+                      refX="5"
+                      refY="5"
+                      markerWidth="6"
+                      markerHeight="6"
+                      orient="auto-start-reverse"
+                    >
+                      <path d="M 0 0 L 10 5 L 0 10 z" fill="#94a3b8" />
+                    </marker>
+                    <marker
+                      id="arrow-critical"
+                      viewBox="0 0 10 10"
+                      refX="5"
+                      refY="5"
+                      markerWidth="6"
+                      markerHeight="6"
+                      orient="auto-start-reverse"
+                    >
+                      <path d="M 0 0 L 10 5 L 0 10 z" fill="#ef4444" />
+                    </marker>
+                    <marker
+                      id="arrow-drawing"
+                      viewBox="0 0 10 10"
+                      refX="5"
+                      refY="5"
+                      markerWidth="6"
+                      markerHeight="6"
+                      orient="auto-start-reverse"
+                    >
+                      <path d="M 0 0 L 10 5 L 0 10 z" fill="#3b82f6" />
+                    </marker>
+                  </defs>
+                  {connections.map((conn) => {
+                    let d = "";
+                    const outX = conn.x1 + 12;
+                    if (conn.x2 >= conn.x1 + 16) {
+                      d = `M ${conn.x1} ${conn.y1} L ${outX} ${conn.y1} L ${outX} ${conn.y2} L ${conn.x2 - 2} ${conn.y2}`;
+                    } else {
+                      const dropY =
+                        conn.y2 > conn.y1
+                          ? conn.y1 + RowHeight / 2
+                          : conn.y1 - RowHeight / 2;
+                      const backX = conn.x2 - 16;
+                      d = `M ${conn.x1} ${conn.y1} L ${outX} ${conn.y1} L ${outX} ${dropY} L ${backX} ${dropY} L ${backX} ${conn.y2} L ${conn.x2 - 2} ${conn.y2}`;
+                    }
+                    return (
+                      <g
+                        key={conn.id}
+                        className="group/conn cursor-pointer pointer-events-auto"
+                      >
+                        <path
+                          d={d}
+                          fill="none"
+                          stroke="transparent"
+                          strokeWidth="16"
+                          className="pointer-events-auto"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            e.preventDefault();
+                            setConfirmDeleteConn({
+                              predId: conn.predId,
+                              targetId: conn.targetId,
+                            });
+                          }}
+                          onContextMenu={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            setConfirmDeleteConn({
+                              predId: conn.predId,
+                              targetId: conn.targetId,
+                            });
+                          }}
+                        >
+                          <title>
+                            クリック または 右クリックで依存関係を削除
+                          </title>
+                        </path>
+                        <path
+                          d={d}
+                          fill="none"
+                          stroke={conn.isCritical ? "#ef4444" : "#94a3b8"}
+                          strokeWidth="1.5"
+                          markerEnd={`url(#${conn.isCritical ? "arrow-critical" : "arrow-normal"})`}
+                          className="pointer-events-none transition-all group-hover/conn:stroke-rose-500 group-hover/conn:stroke-[2.5]"
+                        />
+                      </g>
+                    );
+                  })}
+                  {drawingConn &&
+                    (() => {
+                      const startIdx = visibleTasks.findIndex(
+                        (t) => t.id === drawingConn.startId,
+                      );
+                      if (startIdx === -1) return null;
+                      const pred = visibleTasks[startIdx];
+                      const pStartOffset = pred.earlyStart
+                        ? (pred.earlyStart.getTime() -
+                            projectStartDate.getTime()) /
+                          (24 * 60 * 60 * 1000)
+                        : 0;
+
+                      const safeProgress = pred.progress || 0;
+                      const actual =
+                        pred.actualDuration !== undefined
+                          ? pred.actualDuration
+                          : pred.duration * (safeProgress / 100);
+                      const remaining =
+                        pred.remainingDuration !== undefined
+                          ? pred.remainingDuration
+                          : Math.max(0, pred.duration - actual);
+                      const isPredParent = tasks.some(
+                        (t) => t.parentId === pred.id,
+                      );
+                      const expectedTotal = isPredParent
+                        ? pred.duration
+                        : actual + remaining;
+                      const displayDuration =
+                        pred.type === "project_buffer" &&
+                        pred.originalBufferDuration !== undefined
+                          ? pred.originalBufferDuration
+                          : expectedTotal;
+
+                      let predWidthPx = 0;
+                      if (pred.earlyStart && pred.earlyFinish) {
+                        predWidthPx =
+                          ((pred.earlyFinish.getTime() -
+                            pred.earlyStart.getTime()) /
+                            (24 * 60 * 60 * 1000)) *
+                          DayWidth;
+                        if (predWidthPx === 0 && displayDuration > 0)
+                          predWidthPx = (displayDuration / 8) * DayWidth;
+                      } else {
+                        predWidthPx = (displayDuration / 8) * DayWidth;
+                      }
+                      const startX =
+                        (pStartOffset + extraPastDays) * DayWidth + predWidthPx;
+                      const startY = startIdx * RowHeight + RowHeight / 2;
+
+                      const d = `M ${startX} ${startY} C ${startX + 50} ${startY}, ${drawingConn.currentX - 50} ${drawingConn.currentY}, ${drawingConn.currentX} ${drawingConn.currentY}`;
+
+                      return (
+                        <path
+                          d={d}
+                          fill="none"
+                          stroke="#3b82f6"
+                          strokeWidth="2"
+                          strokeDasharray="4 2"
+                          markerEnd="url(#arrow-drawing)"
+                          className="pointer-events-none drop-shadow-md"
+                        />
+                      );
+                    })()}
+                </svg>
+
+                {visibleTasks.map((task, index) => {
+                  const startOffset = task.earlyStart
+                    ? (task.earlyStart.getTime() - projectStartDate.getTime()) /
                       (24 * 60 * 60 * 1000)
                     : 0;
 
-                  const safeProgress = pred.progress || 0;
-                  const actual =
-                    pred.actualDuration !== undefined
-                      ? pred.actualDuration
-                      : pred.duration * (safeProgress / 100);
-                  const remaining =
-                    pred.remainingDuration !== undefined
-                      ? pred.remainingDuration
-                      : Math.max(0, pred.duration - actual);
-                  const isPredParent = tasks.some(
-                    (t) => t.parentId === pred.id,
-                  );
-                  const expectedTotal = isPredParent
-                    ? pred.duration
-                    : actual + remaining;
-                  const displayDuration =
-                    pred.type === "project_buffer" &&
-                    pred.originalBufferDuration !== undefined
-                      ? pred.originalBufferDuration
-                      : expectedTotal;
+                  const isParent =
+                    (task as any).isVirtualGroup ||
+                    tasks.some((t) => t.parentId === task.id);
+                  const isCollapsed = collapsedTasks.has(task.id);
+                  const totals = taskTotals[task.id] || {
+                    duration: task.duration,
+                    actual: task.actualDuration || 0,
+                    expected: task.duration,
+                  };
 
-                  let predWidthPx = 0;
-                  if (pred.earlyStart && pred.earlyFinish) {
-                    predWidthPx =
-                      ((pred.earlyFinish.getTime() -
-                        pred.earlyStart.getTime()) /
-                        (24 * 60 * 60 * 1000)) *
-                      DayWidth;
-                    if (predWidthPx === 0 && displayDuration > 0)
-                      predWidthPx = (displayDuration / 8) * DayWidth;
-                  } else {
-                    predWidthPx = (displayDuration / 8) * DayWidth;
+                  const formatNum = (num: number | undefined) =>
+                    num !== undefined ? Number(num.toFixed(2)) : "";
+
+                  let dragClass = "";
+                  if (dragOverId === task.id) {
+                    if (dropPosition === "before")
+                      dragClass = "border-t-2 border-t-blue-500";
+                    else if (dropPosition === "after")
+                      dragClass = "border-b-2 border-b-blue-500";
+                    else if (dropPosition === "inside")
+                      dragClass =
+                        "bg-blue-100/40 outline outline-2 outline-blue-500 z-10";
                   }
-                  const startX =
-                    (pStartOffset + extraPastDays) * DayWidth + predWidthPx;
-                  const startY = startIdx * RowHeight + RowHeight / 2;
-
-                  const d = `M ${startX} ${startY} C ${startX + 50} ${startY}, ${drawingConn.currentX - 50} ${drawingConn.currentY}, ${drawingConn.currentX} ${drawingConn.currentY}`;
+                  if (draggingIds.includes(task.id)) {
+                    dragClass += " opacity-50 bg-slate-100";
+                  }
 
                   return (
-                    <path
-                      d={d}
-                      fill="none"
-                      stroke="#3b82f6"
-                      strokeWidth="2"
-                      strokeDasharray="4 2"
-                      markerEnd="url(#arrow-drawing)"
-                      className="pointer-events-none drop-shadow-md"
-                    />
-                  );
-                })()}
-            </svg>
-
-            {visibleTasks.map((task, index) => {
-              const startOffset = task.earlyStart
-                ? (task.earlyStart.getTime() - projectStartDate.getTime()) /
-                  (24 * 60 * 60 * 1000)
-                : 0;
-
-              const isParent =
-                (task as any).isVirtualGroup ||
-                tasks.some((t) => t.parentId === task.id);
-              const isCollapsed = collapsedTasks.has(task.id);
-              const totals = taskTotals[task.id] || {
-                duration: task.duration,
-                actual: task.actualDuration || 0,
-                expected: task.duration,
-              };
-
-              const formatNum = (num: number | undefined) =>
-                num !== undefined ? Number(num.toFixed(2)) : "";
-
-              return (
-                <div
-                  key={task.id}
-                  className="flex items-center h-8 hover:bg-slate-50/50 relative group transition-colors box-border"
-                >
-                  <div
-                    className="shrink-0 border-b border-r border-slate-200 sticky left-0 bg-white group-hover:bg-slate-50 z-20 flex items-stretch text-sm shadow-[2px_0_4px_rgba(0,0,0,0.02)] transition-colors h-full"
-                    style={{ width: leftPaneWidth }}
-                  >
                     <div
-                      className="flex flex-row shrink-0 overflow-hidden pr-1 items-center h-full"
-                      style={{
-                        width: nameWidth,
-                        paddingLeft: task.parentId ? "1.5rem" : "0.5rem",
-                      }}
+                      key={task.id}
+                      className={`flex items-center h-8 hover:bg-slate-50/50 relative group transition-colors box-border ${dragClass}`}
+                      onDragOver={(e) => handleDragOver(e, task.id)}
+                      onDragLeave={handleDragLeave}
+                      onDrop={(e) => handleDrop(e, task.id)}
                     >
-                      {isParent ? (
-                        <div
-                          className="w-4 h-4 shrink-0 mr-1 flex items-center justify-center cursor-pointer text-slate-400 hover:text-slate-700 transition-colors text-[10px] font-bold bg-slate-100 hover:bg-slate-200 rounded"
-                          onClick={() => toggleCollapse(task.id)}
-                        >
-                          {isCollapsed ? "+" : "-"}
-                        </div>
-                      ) : (
-                        <div className="w-4 h-4 shrink-0 mr-1"></div>
-                      )}
-                      {editingCell?.r === index && editingCell?.c === "name" ? (
-                        <input
-                          type="text"
-                          data-row={index}
-                          data-col="name"
-                          autoFocus
-                          onFocus={(e) => e.target.select()}
-                          value={task.name}
-                          onChange={(e) =>
-                            useStore
-                              .getState()
-                              .updateTask(task.id, { name: e.target.value })
+                      <div
+                        className="shrink-0 border-b border-r border-slate-200 sticky left-0 bg-white group-hover:bg-slate-50 z-20 flex items-stretch text-sm shadow-[2px_0_4px_rgba(0,0,0,0.02)] transition-colors h-full"
+                        style={{ width: leftPaneWidth }}
+                      >
+                        {columns.filter((c) => c.visible).map((col) => {
+                          if (col.id === 'name') {
+                            return (
+                              <div
+                                key={col.id}
+                                className="flex flex-row shrink-0 overflow-hidden pr-1 items-center h-full"
+                                style={{
+                                  width: col.width,
+                                  paddingLeft: task.parentId ? "1.5rem" : "0.5rem",
+                                }}
+                              >
+                                <div
+                                  draggable
+                                  onDragStart={(e) => handleDragStart(e, task.id)}
+                                  onDragEnd={handleDragEnd}
+                                  className="w-4 flex shrink-0 cursor-grab active:cursor-grabbing opacity-0 group-hover:opacity-100 transition-opacity text-slate-300 hover:text-slate-500 mr-1"
+                                  title="ドラッグして移動"
+                                >
+                                  <GripVertical className="w-3.5 h-3.5" />
+                                </div>
+                                {isParent ? (
+                                  <div
+                                    className="w-4 h-4 shrink-0 mr-1 flex items-center justify-center cursor-pointer text-slate-400 hover:text-slate-700 transition-colors text-[10px] font-bold bg-slate-100 hover:bg-slate-200 rounded"
+                                    onClick={() => toggleCollapse(task.id)}
+                                  >
+                                    {isCollapsed ? "+" : "-"}
+                                  </div>
+                                ) : (
+                                  <div className="w-4 h-4 shrink-0 mr-1"></div>
+                                )}
+                                {editingCell?.r === index &&
+                                editingCell?.c === "name" ? (
+                                  <input
+                                    type="text"
+                                    data-row={index}
+                                    data-col="name"
+                                    autoFocus
+                                    onFocus={(e) => e.target.select()}
+                                    value={task.name}
+                                    onChange={(e) =>
+                                      useStore
+                                        .getState()
+                                        .updateTask(task.id, { name: e.target.value })
+                                    }
+                                    onBlur={() => setEditingCell(null)}
+                                    className={`w-0 flex-1 bg-white outline-none ring-1 ring-blue-500 rounded px-1 -ml-1 truncate text-sm transition-all min-w-0 ${isParent ? "font-bold text-slate-800" : "font-medium text-slate-700"}`}
+                                  />
+                                ) : (
+                                  <div
+                                    tabIndex={0}
+                                    data-row={index}
+                                    data-col="name"
+                                    onMouseDown={() =>
+                                      setSelectedCell({ r: index, c: "name" })
+                                    }
+                                    onDoubleClick={() =>
+                                      setEditingCell({ r: index, c: "name" })
+                                    }
+                                    className={`w-0 flex-1 bg-transparent outline-none rounded px-1 -ml-1 truncate text-sm transition-all min-w-0 h-full flex items-center relative ${isParent ? "font-bold text-slate-800" : "font-medium text-slate-700"} ${selectedCell?.r === index && selectedCell?.c === "name" ? "ring-2 ring-inset ring-blue-500 z-10 bg-blue-50/10" : ""}`}
+                                  >
+                                    {task.name}
+                                  </div>
+                                )}
+                              </div>
+                            );
                           }
-                          onBlur={() => setEditingCell(null)}
-                          className={`w-0 flex-1 bg-white outline-none ring-1 ring-blue-500 rounded px-1 -ml-1 truncate text-sm transition-all min-w-0 ${isParent ? "font-bold text-slate-800" : "font-medium text-slate-700"}`}
+                          if (col.id === 'startDate') {
+                            return (
+                              <div
+                                key={col.id}
+                                className="flex justify-start px-2 items-center h-full border-l border-slate-100/50 shrink-0 overflow-hidden text-xs text-slate-600 font-mono"
+                                style={{ width: col.width }}
+                              >
+                                {!(task as any).isVirtualGroup &&
+                                  !isParent &&
+                                  (editingCell?.r === index &&
+                                  editingCell?.c === "startDate" ? (
+                                    <input
+                                      type="date"
+                                      autoFocus
+                                      className="appearance-none w-full bg-white ring-1 ring-blue-500 outline-none text-[11px] text-slate-600 cursor-text rounded px-1 -mx-1 truncate"
+                                      value={formatDate(
+                                        task.manualStartDate ||
+                                          task.earlyStart ||
+                                          task.startDate,
+                                      )}
+                                      onChange={(e) => {
+                                        const parsed = parseDateString(
+                                          e.target.value,
+                                        );
+                                        if (parsed)
+                                          useStore
+                                            .getState()
+                                            .updateTask(task.id, {
+                                              manualStartDate: parsed,
+                                            });
+                                        else
+                                          useStore
+                                            .getState()
+                                            .updateTask(task.id, {
+                                              manualStartDate: undefined,
+                                            });
+                                      }}
+                                      onBlur={() => setEditingCell(null)}
+                                    />
+                                  ) : (
+                                    <div
+                                      tabIndex={0}
+                                      data-row={index}
+                                      data-col="startDate"
+                                      onMouseDown={() =>
+                                        setSelectedCell({
+                                          r: index,
+                                          c: "startDate",
+                                        })
+                                      }
+                                      onDoubleClick={() =>
+                                        setEditingCell({ r: index, c: "startDate" })
+                                      }
+                                      className={`w-full truncate h-full flex items-center justify-center outline-none ${selectedCell?.r === index && selectedCell?.c === "startDate" ? "ring-2 ring-inset ring-blue-500 z-10 bg-blue-50/10" : ""}`}
+                                    >
+                                      {formatDate(
+                                        task.manualStartDate ||
+                                          task.earlyStart ||
+                                          task.startDate,
+                                      )}
+                                    </div>
+                                  ))}
+                                {((task as any).isVirtualGroup || isParent) && (
+                                  <div className="w-full truncate h-full flex items-center justify-center opacity-70">
+                                    {formatDate(
+                                      task.manualStartDate ||
+                                        task.earlyStart ||
+                                        task.startDate,
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          }
+                          if (col.id === 'endDate') {
+                            return (
+                              <div
+                                key={col.id}
+                                className="flex justify-start px-2 items-center h-full border-l border-slate-100/50 shrink-0 overflow-hidden text-xs text-slate-600 font-mono"
+                                style={{ width: col.width }}
+                              >
+                                {!(task as any).isVirtualGroup &&
+                                  !isParent &&
+                                  (editingCell?.r === index &&
+                                  editingCell?.c === "endDate" ? (
+                                    <input
+                                      type="date"
+                                      autoFocus
+                                      className="appearance-none w-full bg-white ring-1 ring-blue-500 outline-none text-[11px] text-slate-600 cursor-text rounded px-1 -mx-1 truncate"
+                                      value={formatEndDate(
+                                        task.manualEndDate ||
+                                          task.earlyFinish ||
+                                          task.endDate,
+                                      )}
+                                      onChange={(e) => {
+                                        const parsed = parseEndDateString(
+                                          e.target.value,
+                                        );
+                                        if (parsed)
+                                          useStore
+                                            .getState()
+                                            .updateTask(task.id, {
+                                              manualEndDate: parsed,
+                                            });
+                                        else
+                                          useStore
+                                            .getState()
+                                            .updateTask(task.id, {
+                                              manualEndDate: undefined,
+                                            });
+                                      }}
+                                      onBlur={() => setEditingCell(null)}
+                                    />
+                                  ) : (
+                                    <div
+                                      tabIndex={0}
+                                      data-row={index}
+                                      data-col="endDate"
+                                      onMouseDown={() =>
+                                        setSelectedCell({ r: index, c: "endDate" })
+                                      }
+                                      onDoubleClick={() =>
+                                        setEditingCell({ r: index, c: "endDate" })
+                                      }
+                                      className={`w-full truncate h-full flex items-center justify-center outline-none ${selectedCell?.r === index && selectedCell?.c === "endDate" ? "ring-2 ring-inset ring-blue-500 z-10 bg-blue-50/10" : ""}`}
+                                    >
+                                      {formatEndDate(
+                                        task.manualEndDate ||
+                                          task.earlyFinish ||
+                                          task.endDate,
+                                      )}
+                                    </div>
+                                  ))}
+                                {((task as any).isVirtualGroup || isParent) && (
+                                  <div className="w-full truncate h-full flex items-center justify-center opacity-70">
+                                    {formatEndDate(
+                                      task.manualEndDate ||
+                                        task.earlyFinish ||
+                                        task.endDate,
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          }
+                          if (col.id === 'resource') {
+                            return (
+                              <div
+                                key={col.id}
+                                className="flex justify-start px-2 items-center h-full border-l border-slate-100/50 shrink-0 overflow-hidden"
+                                style={{ width: col.width }}
+                              >
+                                {!(task as any).isVirtualGroup &&
+                                  !isParent &&
+                                  task.type !== "project_buffer" &&
+                                  task.type !== "feeding_buffer" &&
+                                  (editingCell?.r === index &&
+                                  editingCell?.c === "resource" ? (
+                                    <select
+                                      data-row={index}
+                                      data-col="resource"
+                                      autoFocus
+                                      value={task.resourceId || ""}
+                                      onChange={(e) =>
+                                        useStore.getState().updateTask(task.id, {
+                                          resourceId: e.target.value || undefined,
+                                        })
+                                      }
+                                      onBlur={() => setEditingCell(null)}
+                                      className="appearance-none w-full bg-white ring-1 ring-blue-500 outline-none text-xs text-slate-600 cursor-pointer rounded px-1 -mx-1 truncate"
+                                    >
+                                      <option value="">未割当</option>
+                                      {resources.map((res) => (
+                                        <option key={res.id} value={res.id}>
+                                          {res.name}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  ) : (
+                                    <div
+                                      tabIndex={0}
+                                      data-row={index}
+                                      data-col="resource"
+                                      onMouseDown={() =>
+                                        setSelectedCell({ r: index, c: "resource" })
+                                      }
+                                      onDoubleClick={() =>
+                                        setEditingCell({ r: index, c: "resource" })
+                                      }
+                                      className={`w-full h-full flex items-center bg-transparent outline-none text-xs text-slate-600 rounded px-1 -mx-1 truncate relative ${selectedCell?.r === index && selectedCell?.c === "resource" ? "ring-2 ring-inset ring-blue-500 z-10 bg-blue-50/10" : ""}`}
+                                    >
+                                      {task.resourceId
+                                        ? resources.find(
+                                            (r) => r.id === task.resourceId,
+                                          )?.name
+                                        : "未割当"}
+                                    </div>
+                                  ))}
+                              </div>
+                            );
+                          }
+                          if (col.id === 'progress') {
+                            if (!isParent) {
+                              return (
+                                <div
+                                  key={col.id}
+                                  className="flex flex-col justify-center h-full border-l border-slate-100/50 relative shrink-0"
+                                  style={{ width: col.width }}
+                                >
+                                  <div
+                                    className="flex items-center absolute inset-0 cursor-text group/input"
+                                    onDoubleClick={() =>
+                                      setEditingCell({ r: index, c: "progress" })
+                                    }
+                                  >
+                                    {editingCell?.r === index &&
+                                    editingCell?.c === "progress" ? (
+                                      <input
+                                        type="number"
+                                        data-row={index}
+                                        data-col="progress"
+                                        min={0}
+                                        max={100}
+                                        autoFocus
+                                        onFocus={(e) => e.target.select()}
+                                        value={
+                                          formatNum(task.progress) !== ""
+                                            ? formatNum(task.progress)
+                                            : 0
+                                        }
+                                        onChange={(e) =>
+                                          useStore
+                                            .getState()
+                                            .updateTask(task.id, {
+                                              progress:
+                                                Number(e.target.value) || 0,
+                                              status:
+                                                Number(e.target.value) === 100
+                                                  ? "done"
+                                                  : Number(e.target.value) === 0
+                                                    ? "todo"
+                                                    : "in_progress",
+                                            })
+                                        }
+                                        onBlur={() => setEditingCell(null)}
+                                        className="w-full h-full bg-white ring-1 ring-blue-500 text-right font-mono text-xs outline-none px-1 py-1 min-w-0 transition-colors"
+                                      />
+                                    ) : (
+                                      <div
+                                        tabIndex={0}
+                                        data-row={index}
+                                        data-col="progress"
+                                        onMouseDown={() =>
+                                          setSelectedCell({
+                                            r: index,
+                                            c: "progress",
+                                          })
+                                        }
+                                        className={`w-full h-full bg-transparent flex justify-end items-center font-mono text-xs outline-none px-1 py-1 min-w-0 transition-colors relative ${selectedCell?.r === index && selectedCell?.c === "progress" ? "ring-2 ring-inset ring-blue-500 z-10 bg-blue-50/10" : ""}`}
+                                      >
+                                        {formatNum(task.progress) !== ""
+                                          ? formatNum(task.progress)
+                                          : 0}
+                                      </div>
+                                    )}
+                                    <span className="text-[10px] text-slate-400 shrink-0 pointer-events-none pr-1">
+                                      %
+                                    </span>
+                                  </div>
+                                </div>
+                              );
+                            } else {
+                              return (
+                                <div
+                                  key={col.id}
+                                  className="flex flex-col justify-center h-full border-l border-slate-100/50 relative shrink-0"
+                                  style={{ width: col.width }}
+                                >
+                                  <div className="flex items-center absolute inset-0 group/input">
+                                    <div className="w-full h-full bg-transparent flex justify-end items-center font-mono text-xs font-bold outline-none px-1 py-1 min-w-0 transition-colors relative">
+                                      {formatNum(totals.progress!)}
+                                    </div>
+                                    <span className="text-[10px] text-slate-400 shrink-0 pointer-events-none pr-1">
+                                      %
+                                    </span>
+                                  </div>
+                                </div>
+                              );
+                            }
+                          }
+                          if (col.id === 'expected') {
+                            if (!isParent) {
+                              return (
+                                <div
+                                  key={col.id}
+                                  className="flex flex-col justify-center h-full border-l border-slate-100/50 relative shrink-0"
+                                  style={{ width: col.width }}
+                                >
+                                  <div className="flex items-center absolute inset-0 group/input">
+                                    <div
+                                      tabIndex={0}
+                                      data-row={index}
+                                      data-col="expected"
+                                      onMouseDown={() =>
+                                        setSelectedCell({
+                                          r: index,
+                                          c: "expected",
+                                        })
+                                      }
+                                      className={`cursor-not-allowed w-full h-full bg-transparent flex justify-end items-center font-mono text-xs text-slate-600 outline-none px-1 py-1 min-w-0 transition-colors relative ${selectedCell?.r === index && selectedCell?.c === "expected" ? "ring-2 ring-inset ring-blue-500 z-10 bg-blue-50/10" : ""}`}
+                                    >
+                                      {formatNum(task.duration) !== ""
+                                        ? formatNum(task.duration)
+                                        : 0}
+                                    </div>
+                                    <span className="text-[10px] text-slate-400 shrink-0 pointer-events-none pr-1">
+                                      h
+                                    </span>
+                                  </div>
+                                </div>
+                              );
+                            } else {
+                              return (
+                                <div
+                                  key={col.id}
+                                  className="flex flex-col justify-center h-full border-l border-slate-100/50 relative shrink-0"
+                                  style={{ width: col.width }}
+                                >
+                                  <div className="flex items-center absolute inset-0 group/input">
+                                    <div className="w-full h-full bg-transparent flex justify-end items-center font-mono text-xs font-bold text-slate-600 outline-none px-1 py-1 min-w-0 transition-colors relative">
+                                      {formatNum(totals.duration)}
+                                    </div>
+                                    <span className="text-[10px] text-slate-400 shrink-0 pointer-events-none pr-1">
+                                      h
+                                    </span>
+                                  </div>
+                                </div>
+                              );
+                            }
+                          }
+                          if (col.id === 'actual') {
+                            if (!isParent) {
+                              return (
+                                <div
+                                  key={col.id}
+                                  className="flex flex-col justify-center h-full bg-slate-50/50 border-l border-slate-100 relative shrink-0"
+                                  style={{ width: col.width }}
+                                >
+                                  <div className="flex items-center absolute inset-0 group/input">
+                                    <div
+                                      tabIndex={0}
+                                      data-row={index}
+                                      data-col="actual"
+                                      onMouseDown={() =>
+                                        setSelectedCell({ r: index, c: "actual" })
+                                      }
+                                      className={`cursor-not-allowed w-full h-full bg-transparent flex justify-end items-center font-mono text-xs text-slate-600 outline-none px-1 py-1 min-w-0 transition-colors relative ${selectedCell?.r === index && selectedCell?.c === "actual" ? "ring-2 ring-inset ring-blue-500 z-10 bg-blue-50/10" : ""}`}
+                                    >
+                                      {formatNum(task.actualDuration) !== ""
+                                        ? formatNum(task.actualDuration)
+                                        : 0}
+                                    </div>
+                                    <span className="text-[10px] text-slate-400 shrink-0 pointer-events-none pr-1">
+                                      h
+                                    </span>
+                                  </div>
+                                </div>
+                              );
+                            } else {
+                              return (
+                                <div
+                                  key={col.id}
+                                  className="flex flex-col justify-center h-full bg-slate-50/50 border-l border-slate-100 relative shrink-0"
+                                  style={{ width: col.width }}
+                                >
+                                  <div className="flex items-center absolute inset-0 group/input">
+                                    <div className="w-full h-full bg-transparent flex justify-end items-center font-mono text-xs font-bold text-slate-600 outline-none px-1 py-1 min-w-0 transition-colors relative">
+                                      {formatNum(totals.actual)}
+                                    </div>
+                                    <span className="text-[10px] text-slate-400 shrink-0 pointer-events-none pr-1">
+                                      h
+                                    </span>
+                                  </div>
+                                </div>
+                              );
+                            }
+                          }
+                          if (col.id === 'remaining') {
+                            if (!isParent) {
+                              return (
+                                <div
+                                  key={col.id}
+                                  className="flex flex-col justify-center h-full bg-blue-50/30 border-l border-slate-100 relative shrink-0 text-blue-700"
+                                  style={{ width: col.width }}
+                                >
+                                  <div
+                                    className="flex items-center absolute inset-0 cursor-text group/input"
+                                    onDoubleClick={() =>
+                                      setEditingCell({ r: index, c: "remaining" })
+                                    }
+                                  >
+                                    {editingCell?.r === index &&
+                                    editingCell?.c === "remaining" ? (
+                                      <input
+                                        type="number"
+                                        data-row={index}
+                                        data-col="remaining"
+                                        min={0}
+                                        step={0.5}
+                                        autoFocus
+                                        onFocus={(e) => e.target.select()}
+                                        value={formatNum(
+                                          task.remainingDuration !== undefined
+                                            ? task.remainingDuration
+                                            : Math.max(
+                                                0,
+                                                task.duration -
+                                                  (task.actualDuration || 0),
+                                              ),
+                                        )}
+                                        placeholder="0"
+                                        onChange={(e) =>
+                                          useStore
+                                            .getState()
+                                            .updateTask(task.id, {
+                                              remainingDuration:
+                                                Number(e.target.value) || 0,
+                                            })
+                                        }
+                                        onBlur={() => setEditingCell(null)}
+                                        className="w-full h-full bg-white ring-1 ring-blue-500 text-right font-mono text-xs outline-none px-1 py-1 min-w-0 font-medium transition-colors text-inherit"
+                                      />
+                                    ) : (
+                                      <div
+                                        tabIndex={0}
+                                        data-row={index}
+                                        data-col="remaining"
+                                        onMouseDown={() =>
+                                          setSelectedCell({
+                                            r: index,
+                                            c: "remaining",
+                                          })
+                                        }
+                                        className={`w-full h-full bg-transparent flex justify-end items-center font-mono text-xs outline-none px-1 py-1 min-w-0 font-medium transition-colors text-inherit relative ${selectedCell?.r === index && selectedCell?.c === "remaining" ? "ring-2 ring-inset ring-blue-500 z-10 bg-blue-50/10" : ""}`}
+                                      >
+                                        {formatNum(
+                                          task.remainingDuration !== undefined
+                                            ? task.remainingDuration
+                                            : Math.max(
+                                                0,
+                                                task.duration -
+                                                  (task.actualDuration || 0),
+                                              ),
+                                        ) !== ""
+                                          ? formatNum(
+                                              task.remainingDuration !== undefined
+                                                ? task.remainingDuration
+                                                : Math.max(
+                                                    0,
+                                                    task.duration -
+                                                      (task.actualDuration || 0),
+                                                  ),
+                                            )
+                                          : 0}
+                                      </div>
+                                    )}
+                                    <span className="text-[10px] text-blue-400/70 shrink-0 pointer-events-none pr-2">
+                                      h
+                                    </span>
+                                  </div>
+                                </div>
+                              );
+                            } else {
+                              return (
+                                <div
+                                  key={col.id}
+                                  className="flex flex-col justify-center h-full bg-blue-50/30 border-l border-slate-100 relative shrink-0 text-blue-700"
+                                  style={{ width: col.width }}
+                                >
+                                  <div className="flex items-center absolute inset-0 group/input">
+                                    <div className="w-full h-full bg-transparent flex justify-end items-center font-mono text-xs font-bold outline-none px-1 py-1 min-w-0 transition-colors relative text-inherit">
+                                      {formatNum(totals.remaining)}
+                                    </div>
+                                    <span className="text-[10px] text-blue-400/70 shrink-0 pointer-events-none pr-2">
+                                      h
+                                    </span>
+                                  </div>
+                                </div>
+                              );
+                            }
+                          }
+                          if (col.id === 'status') {
+                            if (!isParent) {
+                              return (
+                                <div
+                                  key={col.id}
+                                  className="flex flex-col justify-center h-full border-l border-slate-100 relative shrink-0 px-1"
+                                  style={{ width: col.width }}
+                                >
+                                  <select
+                                    value={task.status}
+                                    onChange={(e) =>
+                                      useStore.getState().updateTask(task.id, {
+                                        status: e.target.value as any,
+                                      })
+                                    }
+                                    className="w-full bg-transparent outline-none text-xs text-center"
+                                  >
+                                    <option value="todo">TODO</option>
+                                    <option value="in_progress">進行中</option>
+                                    <option value="done">完了</option>
+                                  </select>
+                                </div>
+                              );
+                            } else {
+                              return (
+                                <div
+                                  key={col.id}
+                                  className="flex flex-col justify-center h-full border-l border-slate-100/50 relative shrink-0 px-1"
+                                  style={{ width: col.width }}
+                                ></div>
+                              );
+                            }
+                          }
+                          if (col.id === 'predecessors') {
+                            if (!isParent) {
+                              return (
+                                <div
+                                  key={col.id}
+                                  className="flex flex-col justify-center h-full border-l border-slate-100 relative shrink-0 px-2"
+                                  style={{ width: col.width }}
+                                >
+                                  <div className="w-full truncate text-xs text-slate-600">
+                                    {task.predecessors.length > 0
+                                      ? task.predecessors
+                                          .map(
+                                            (id) =>
+                                              tasks.find((t) => t.id === id)
+                                                ?.name || "不明",
+                                          )
+                                          .join(", ")
+                                      : "-"}
+                                  </div>
+                                </div>
+                              );
+                            } else {
+                              return (
+                                <div
+                                  key={col.id}
+                                  className="flex flex-col justify-center h-full border-l border-slate-100/50 relative shrink-0 px-2"
+                                  style={{ width: col.width }}
+                                ></div>
+                              );
+                            }
+                          }
+                          return null;
+                        })}
+                      </div>
+                      <div className="relative flex-1 h-full flex items-center border-b border-slate-100">
+                        <DraggableTaskBar
+                          task={task}
+                          startOffset={startOffset}
+                          extraPastDays={extraPastDays}
+                          isParent={isParent}
+                          progressOverride={totals?.progress}
+                          isDrawingConnection={
+                            !!drawingConn && drawingConn.startId !== task.id
+                          }
+                          onStartConnection={handleStartConnection}
+                          onHoverConnection={(id) =>
+                            setDrawingConn((prev) =>
+                              prev ? { ...prev, endId: id } : prev,
+                            )
+                          }
                         />
-                      ) : (
-                        <div
-                          tabIndex={0}
-                          data-row={index}
-                          data-col="name"
-                          onMouseDown={() =>
-                            setSelectedCell({ r: index, c: "name" })
-                          }
-                          onDoubleClick={() =>
-                            setEditingCell({ r: index, c: "name" })
-                          }
-                          className={`w-0 flex-1 bg-transparent outline-none rounded px-1 -ml-1 truncate text-sm transition-all min-w-0 h-full flex items-center relative ${isParent ? "font-bold text-slate-800" : "font-medium text-slate-700"} ${selectedCell?.r === index && selectedCell?.c === "name" ? "ring-2 ring-inset ring-blue-500 z-10 bg-blue-50/10" : ""}`}
-                        >
-                          {task.name}
-                        </div>
-                      )}
+                        {bufferConfig.feedingBufferMode === "edge" &&
+                        task.calculatedFeedingBuffer &&
+                        task.calculatedFeedingBuffer > 0
+                          ? (() => {
+                              const bufferDuration =
+                                task.calculatedFeedingBuffer!;
+                              const bufferWidthPx =
+                                (bufferDuration / 8) * DayWidth;
+                              const endOffset = task.earlyFinish
+                                ? (task.earlyFinish.getTime() -
+                                    projectStartDate.getTime()) /
+                                  (24 * 60 * 60 * 1000)
+                                : 0;
+                              return (
+                                <div
+                                  className="absolute h-5 opacity-70 bg-amber-200 border border-amber-400 rounded shadow-sm pointer-events-none overflow-hidden z-0"
+                                  style={{
+                                    left: `${(endOffset + extraPastDays) * DayWidth}px`,
+                                    width: `${bufferWidthPx}px`,
+                                  }}
+                                  title={`合流バッファ(案2): ${bufferDuration.toFixed(1)}h`}
+                                >
+                                  <div className="w-full h-full opacity-50 bg-[repeating-linear-gradient(45deg,transparent,transparent_4px,#f59e0b_4px,#f59e0b_8px)]" />
+                                </div>
+                              );
+                            })()
+                          : null}
+                      </div>
                     </div>
-                    {visibleColumns.startDate && (
-                      <div
-                        className="flex justify-start px-2 items-center h-full border-l border-slate-100/50 shrink-0 overflow-hidden text-xs text-slate-600 font-mono"
-                        style={{ width: startDateWidth }}
-                      >
-                        {!(task as any).isVirtualGroup && !isParent && (
-                           editingCell?.r === index && editingCell?.c === "startDate" ? (
-                             <input
-                               type="date"
-                               autoFocus
-                               className="appearance-none w-full bg-white ring-1 ring-blue-500 outline-none text-[11px] text-slate-600 cursor-text rounded px-1 -mx-1 truncate"
-                               value={formatDate(task.manualStartDate || task.earlyStart || task.startDate)}
-                               onChange={(e) => {
-                                 const parsed = parseDateString(e.target.value);
-                                 if (parsed) useStore.getState().updateTask(task.id, { manualStartDate: parsed });
-                                 else useStore.getState().updateTask(task.id, { manualStartDate: undefined });
-                               }}
-                               onBlur={() => setEditingCell(null)}
-                             />
-                           ) : (
-                             <div
-                               tabIndex={0}
-                               data-row={index}
-                               data-col="startDate"
-                               onMouseDown={() => setSelectedCell({ r: index, c: "startDate" })}
-                               onDoubleClick={() => setEditingCell({ r: index, c: "startDate" })}
-                               className={`w-full truncate h-full flex items-center justify-center outline-none ${selectedCell?.r === index && selectedCell?.c === "startDate" ? "ring-2 ring-inset ring-blue-500 z-10 bg-blue-50/10" : ""}`}
-                             >
-                               {formatDate(task.manualStartDate || task.earlyStart || task.startDate)}
-                             </div>
-                           )
-                        )}
-                        {((task as any).isVirtualGroup || isParent) && (
-                           <div className="w-full truncate h-full flex items-center justify-center opacity-70">
-                               {formatDate(task.manualStartDate || task.earlyStart || task.startDate)}
-                           </div>
-                        )}
-                      </div>
-                    )}
-                    {visibleColumns.endDate && (
-                      <div
-                        className="flex justify-start px-2 items-center h-full border-l border-slate-100/50 shrink-0 overflow-hidden text-xs text-slate-600 font-mono"
-                        style={{ width: endDateWidth }}
-                      >
-                        {!(task as any).isVirtualGroup && !isParent && (
-                           editingCell?.r === index && editingCell?.c === "endDate" ? (
-                             <input
-                               type="date"
-                               autoFocus
-                               className="appearance-none w-full bg-white ring-1 ring-blue-500 outline-none text-[11px] text-slate-600 cursor-text rounded px-1 -mx-1 truncate"
-                               value={formatEndDate(task.manualEndDate || task.earlyFinish || task.endDate)}
-                               onChange={(e) => {
-                                 const parsed = parseEndDateString(e.target.value);
-                                 if (parsed) useStore.getState().updateTask(task.id, { manualEndDate: parsed });
-                                 else useStore.getState().updateTask(task.id, { manualEndDate: undefined });
-                               }}
-                               onBlur={() => setEditingCell(null)}
-                             />
-                           ) : (
-                             <div
-                               tabIndex={0}
-                               data-row={index}
-                               data-col="endDate"
-                               onMouseDown={() => setSelectedCell({ r: index, c: "endDate" })}
-                               onDoubleClick={() => setEditingCell({ r: index, c: "endDate" })}
-                               className={`w-full truncate h-full flex items-center justify-center outline-none ${selectedCell?.r === index && selectedCell?.c === "endDate" ? "ring-2 ring-inset ring-blue-500 z-10 bg-blue-50/10" : ""}`}
-                             >
-                               {formatEndDate(task.manualEndDate || task.earlyFinish || task.endDate)}
-                             </div>
-                           )
-                        )}
-                        {((task as any).isVirtualGroup || isParent) && (
-                           <div className="w-full truncate h-full flex items-center justify-center opacity-70">
-                               {formatEndDate(task.manualEndDate || task.earlyFinish || task.endDate)}
-                           </div>
-                        )}
-                      </div>
-                    )}
-                    {visibleColumns.resource && (
-                      <div
-                        className="flex justify-start px-2 items-center h-full border-l border-slate-100/50 shrink-0 overflow-hidden"
-                        style={{ width: resourceWidth }}
-                      >
-                        {!(task as any).isVirtualGroup &&
-                          !isParent &&
-                          task.type !== "project_buffer" &&
-                          task.type !== "feeding_buffer" &&
-                          (editingCell?.r === index &&
-                          editingCell?.c === "resource" ? (
-                            <select
-                              data-row={index}
-                              data-col="resource"
-                              autoFocus
-                              value={task.resourceId || ""}
-                              onChange={(e) =>
-                                useStore.getState().updateTask(task.id, {
-                                  resourceId: e.target.value || undefined,
-                                })
-                              }
-                              onBlur={() => setEditingCell(null)}
-                              className="appearance-none w-full bg-white ring-1 ring-blue-500 outline-none text-xs text-slate-600 cursor-pointer rounded px-1 -mx-1 truncate"
-                            >
-                              <option value="">未割当</option>
-                              {resources.map((res) => (
-                                <option key={res.id} value={res.id}>
-                                  {res.name}
-                                </option>
-                              ))}
-                            </select>
-                          ) : (
-                            <div
-                              tabIndex={0}
-                              data-row={index}
-                              data-col="resource"
-                              onMouseDown={() =>
-                                setSelectedCell({ r: index, c: "resource" })
-                              }
-                              onDoubleClick={() =>
-                                setEditingCell({ r: index, c: "resource" })
-                              }
-                              className={`w-full h-full flex items-center bg-transparent outline-none text-xs text-slate-600 rounded px-1 -mx-1 truncate relative ${selectedCell?.r === index && selectedCell?.c === "resource" ? "ring-2 ring-inset ring-blue-500 z-10 bg-blue-50/10" : ""}`}
-                            >
-                              {task.resourceId
-                                ? resources.find(
-                                    (r) => r.id === task.resourceId,
-                                  )?.name
-                                : "未割当"}
-                            </div>
-                          ))}
-                      </div>
-                    )}
-                    {/* Inline Progress and Actual */}
-                    {!isParent ? (
-                      <>
-                        {visibleColumns.progress && (
-                          <div
-                            className="flex flex-col justify-center h-full border-l border-slate-100/50 relative shrink-0"
-                            style={{ width: progressWidth }}
-                          >
-                            <div
-                              className="flex items-center absolute inset-0 cursor-text group/input"
-                              onDoubleClick={() =>
-                                setEditingCell({ r: index, c: "progress" })
-                              }
-                            >
-                              {editingCell?.r === index &&
-                              editingCell?.c === "progress" ? (
-                                <input
-                                  type="number"
-                                  data-row={index}
-                                  data-col="progress"
-                                  min={0}
-                                  max={100}
-                                  autoFocus
-                                  onFocus={(e) => e.target.select()}
-                                  value={
-                                    formatNum(task.progress) !== ""
-                                      ? formatNum(task.progress)
-                                      : 0
-                                  }
-                                  onChange={(e) =>
-                                    useStore.getState().updateTask(task.id, {
-                                      progress: Number(e.target.value) || 0,
-                                      status:
-                                        Number(e.target.value) === 100
-                                          ? "done"
-                                          : Number(e.target.value) === 0
-                                            ? "todo"
-                                            : "in_progress",
-                                    })
-                                  }
-                                  onBlur={() => setEditingCell(null)}
-                                  className="w-full h-full bg-white ring-1 ring-blue-500 text-right font-mono text-xs outline-none px-1 py-1 min-w-0 transition-colors"
-                                />
-                              ) : (
-                                <div
-                                  tabIndex={0}
-                                  data-row={index}
-                                  data-col="progress"
-                                  onMouseDown={() =>
-                                    setSelectedCell({ r: index, c: "progress" })
-                                  }
-                                  className={`w-full h-full bg-transparent flex justify-end items-center font-mono text-xs outline-none px-1 py-1 min-w-0 transition-colors relative ${selectedCell?.r === index && selectedCell?.c === "progress" ? "ring-2 ring-inset ring-blue-500 z-10 bg-blue-50/10" : ""}`}
-                                >
-                                  {formatNum(task.progress) !== ""
-                                    ? formatNum(task.progress)
-                                    : 0}
-                                </div>
-                              )}
-                              <span className="text-[10px] text-slate-400 shrink-0 pointer-events-none pr-1">
-                                %
-                              </span>
-                            </div>
-                          </div>
-                        )}
-                        {visibleColumns.expected && (
-                          <div
-                            className="flex flex-col justify-center h-full border-l border-slate-100/50 relative shrink-0"
-                            style={{ width: expectedWidth }}
-                          >
-                            <div className="flex items-center absolute inset-0 group/input">
-                              <div
-                                tabIndex={0}
-                                data-row={index}
-                                data-col="expected"
-                                onMouseDown={() =>
-                                  setSelectedCell({ r: index, c: "expected" })
-                                }
-                                className={`cursor-not-allowed w-full h-full bg-transparent flex justify-end items-center font-mono text-xs text-slate-600 outline-none px-1 py-1 min-w-0 transition-colors relative ${selectedCell?.r === index && selectedCell?.c === "expected" ? "ring-2 ring-inset ring-blue-500 z-10 bg-blue-50/10" : ""}`}
-                              >
-                                {formatNum(task.duration) !== ""
-                                  ? formatNum(task.duration)
-                                  : 0}
-                              </div>
-                              <span className="text-[10px] text-slate-400 shrink-0 pointer-events-none pr-1">
-                                h
-                              </span>
-                            </div>
-                          </div>
-                        )}
-                        {visibleColumns.actual && (
-                          <div
-                            className="flex flex-col justify-center h-full bg-slate-50/50 border-l border-slate-100 relative shrink-0"
-                            style={{ width: actualWidth }}
-                          >
-                            <div className="flex items-center absolute inset-0 group/input">
-                              <div
-                                tabIndex={0}
-                                data-row={index}
-                                data-col="actual"
-                                onMouseDown={() =>
-                                  setSelectedCell({ r: index, c: "actual" })
-                                }
-                                className={`cursor-not-allowed w-full h-full bg-transparent flex justify-end items-center font-mono text-xs text-slate-600 outline-none px-1 py-1 min-w-0 transition-colors relative ${selectedCell?.r === index && selectedCell?.c === "actual" ? "ring-2 ring-inset ring-blue-500 z-10 bg-blue-50/10" : ""}`}
-                              >
-                                {formatNum(task.actualDuration) !== ""
-                                  ? formatNum(task.actualDuration)
-                                  : 0}
-                              </div>
-                              <span className="text-[10px] text-slate-400 shrink-0 pointer-events-none pr-1">
-                                h
-                              </span>
-                            </div>
-                          </div>
-                        )}
-                        {visibleColumns.remaining && (
-                          <div
-                            className="flex flex-col justify-center h-full bg-blue-50/30 border-l border-slate-100 relative shrink-0 text-blue-700"
-                            style={{ width: remainingWidth }}
-                          >
-                            <div
-                              className="flex items-center absolute inset-0 cursor-text group/input"
-                              onDoubleClick={() =>
-                                setEditingCell({ r: index, c: "remaining" })
-                              }
-                            >
-                              {editingCell?.r === index &&
-                              editingCell?.c === "remaining" ? (
-                                <input
-                                  type="number"
-                                  data-row={index}
-                                  data-col="remaining"
-                                  min={0}
-                                  step={0.5}
-                                  autoFocus
-                                  onFocus={(e) => e.target.select()}
-                                  value={formatNum(
-                                    task.remainingDuration !== undefined
-                                      ? task.remainingDuration
-                                      : Math.max(
-                                          0,
-                                          task.duration -
-                                            (task.actualDuration || 0),
-                                        ),
-                                  )}
-                                  placeholder="0"
-                                  onChange={(e) =>
-                                    useStore.getState().updateTask(task.id, {
-                                      remainingDuration:
-                                        Number(e.target.value) || 0,
-                                    })
-                                  }
-                                  onBlur={() => setEditingCell(null)}
-                                  className="w-full h-full bg-white ring-1 ring-blue-500 text-right font-mono text-xs outline-none px-1 py-1 min-w-0 font-medium transition-colors text-inherit"
-                                />
-                              ) : (
-                                <div
-                                  tabIndex={0}
-                                  data-row={index}
-                                  data-col="remaining"
-                                  onMouseDown={() =>
-                                    setSelectedCell({
-                                      r: index,
-                                      c: "remaining",
-                                    })
-                                  }
-                                  className={`w-full h-full bg-transparent flex justify-end items-center font-mono text-xs outline-none px-1 py-1 min-w-0 font-medium transition-colors text-inherit relative ${selectedCell?.r === index && selectedCell?.c === "remaining" ? "ring-2 ring-inset ring-blue-500 z-10 bg-blue-50/10" : ""}`}
-                                >
-                                  {formatNum(
-                                    task.remainingDuration !== undefined
-                                      ? task.remainingDuration
-                                      : Math.max(
-                                          0,
-                                          task.duration -
-                                            (task.actualDuration || 0),
-                                        ),
-                                  ) !== ""
-                                    ? formatNum(
-                                        task.remainingDuration !== undefined
-                                          ? task.remainingDuration
-                                          : Math.max(
-                                              0,
-                                              task.duration -
-                                                (task.actualDuration || 0),
-                                            ),
-                                      )
-                                    : 0}
-                                </div>
-                              )}
-                              <span className="text-[10px] text-blue-400/70 shrink-0 pointer-events-none pr-2">
-                                h
-                              </span>
-                            </div>
-                          </div>
-                        )}
-                      </>
-                    ) : (
-                      <>
-                        {visibleColumns.progress && (
-                          <div
-                            className="flex flex-col justify-center h-full border-l border-slate-100/50 relative shrink-0"
-                            style={{ width: progressWidth }}
-                          >
-                            <div className="flex items-center absolute inset-0 group/input">
-                              <div className="w-full h-full bg-transparent flex justify-end items-center font-mono text-xs font-bold outline-none px-1 py-1 min-w-0 transition-colors relative">
-                                {formatNum(totals.progress!)}
-                              </div>
-                              <span className="text-[10px] text-slate-400 shrink-0 pointer-events-none pr-1">
-                                %
-                              </span>
-                            </div>
-                          </div>
-                        )}
-                        {visibleColumns.expected && (
-                          <div
-                            className="flex flex-col justify-center h-full border-l border-slate-100/50 relative shrink-0"
-                            style={{ width: expectedWidth }}
-                          >
-                            <div className="flex items-center absolute inset-0 group/input">
-                              <div className="w-full h-full bg-transparent flex justify-end items-center font-mono text-xs font-bold text-slate-600 outline-none px-1 py-1 min-w-0 transition-colors relative">
-                                {formatNum(totals.duration)}
-                              </div>
-                              <span className="text-[10px] text-slate-400 shrink-0 pointer-events-none pr-1">
-                                h
-                              </span>
-                            </div>
-                          </div>
-                        )}
-                        {visibleColumns.actual && (
-                          <div
-                            className="flex flex-col justify-center h-full bg-slate-50/50 border-l border-slate-100 relative shrink-0"
-                            style={{ width: actualWidth }}
-                          >
-                            <div className="flex items-center absolute inset-0 group/input">
-                              <div className="w-full h-full bg-transparent flex justify-end items-center font-mono text-xs font-bold text-slate-600 outline-none px-1 py-1 min-w-0 transition-colors relative">
-                                {formatNum(totals.actual)}
-                              </div>
-                              <span className="text-[10px] text-slate-400 shrink-0 pointer-events-none pr-1">
-                                h
-                              </span>
-                            </div>
-                          </div>
-                        )}
-                        {visibleColumns.remaining && (
-                          <div
-                            className="flex flex-col justify-center h-full bg-blue-50/30 border-l border-slate-100 relative shrink-0 text-blue-700"
-                            style={{ width: remainingWidth }}
-                          >
-                            <div className="flex items-center absolute inset-0 group/input">
-                              <div className="w-full h-full bg-transparent flex justify-end items-center font-mono text-xs font-bold outline-none px-1 py-1 min-w-0 transition-colors relative text-inherit">
-                                {formatNum(totals.remaining)}
-                              </div>
-                              <span className="text-[10px] text-blue-400/70 shrink-0 pointer-events-none pr-2">
-                                h
-                              </span>
-                            </div>
-                          </div>
-                        )}
-                      </>
-                    )}
-                  </div>
-                  <div className="relative flex-1 h-full flex items-center border-b border-slate-100">
-                    <DraggableTaskBar
-                      task={task}
-                      startOffset={startOffset}
-                      extraPastDays={extraPastDays}
-                      isParent={isParent}
-                      progressOverride={totals?.progress}
-                      isDrawingConnection={
-                        !!drawingConn && drawingConn.startId !== task.id
-                      }
-                      onStartConnection={handleStartConnection}
-                      onHoverConnection={(id) =>
-                        setDrawingConn((prev) =>
-                          prev ? { ...prev, endId: id } : prev,
-                        )
-                      }
-                    />
-                    {bufferConfig.feedingBufferMode === "edge" &&
-                    task.calculatedFeedingBuffer &&
-                    task.calculatedFeedingBuffer > 0
-                      ? (() => {
-                          const bufferDuration = task.calculatedFeedingBuffer!;
-                          const bufferWidthPx = (bufferDuration / 8) * DayWidth;
-                          const endOffset = task.earlyFinish
-                            ? (task.earlyFinish.getTime() -
-                                projectStartDate.getTime()) /
-                              (24 * 60 * 60 * 1000)
-                            : 0;
-                          return (
-                            <div
-                              className="absolute h-5 opacity-70 bg-amber-200 border border-amber-400 rounded shadow-sm pointer-events-none overflow-hidden z-0"
-                              style={{
-                                left: `${(endOffset + extraPastDays) * DayWidth}px`,
-                                width: `${bufferWidthPx}px`,
-                              }}
-                              title={`合流バッファ(案2): ${bufferDuration.toFixed(1)}h`}
-                            >
-                              <div className="w-full h-full opacity-50 bg-[repeating-linear-gradient(45deg,transparent,transparent_4px,#f59e0b_4px,#f59e0b_8px)]" />
-                            </div>
-                          );
-                        })()
-                      : null}
-                  </div>
-                </div>
-              );
-            })}
+                  );
+                })}
 
-            {/* Redundant Project Buffer Row logic Removed */}
+                {/* Redundant Project Buffer Row logic Removed */}
+              </div>
+            </div>
           </div>
         </div>
-      </div>
-      </div>
       </div>
 
       {/* Custom Confirm Modal for Dependency Deletion */}

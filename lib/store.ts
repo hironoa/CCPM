@@ -61,6 +61,13 @@ export interface TaskStatusLog {
   remainingDuration: number;
 }
 
+export interface ColumnDef {
+  id: string;
+  label: string;
+  width: number;
+  visible: boolean;
+}
+
 export interface State {
   tasks: Task[];
   resources: Resource[];
@@ -106,23 +113,7 @@ export interface State {
   };
   ganttSettings: {
     viewMode: "wbs" | "resource";
-    nameWidth: number;
-    startDateWidth: number;
-    endDateWidth: number;
-    resourceWidth: number;
-    progressWidth: number;
-    expectedWidth: number;
-    actualWidth: number;
-    remainingWidth: number;
-    visibleColumns: {
-      startDate: boolean;
-      endDate: boolean;
-      resource: boolean;
-      progress: boolean;
-      expected: boolean;
-      actual: boolean;
-      remaining: boolean;
-    };
+    columns: ColumnDef[];
     collapsedTasks: string[];
     selectedResources: string[];
   };
@@ -395,6 +386,19 @@ const computeTaskStatus = (
   };
 };
 
+export const defaultGanttColumns: ColumnDef[] = [
+  { id: "name", label: "タスク名", width: 240, visible: true },
+  { id: "startDate", label: "開始日", width: 85, visible: false },
+  { id: "endDate", label: "終了日", width: 85, visible: false },
+  { id: "resource", label: "担当", width: 80, visible: true },
+  { id: "progress", label: "進捗", width: 64, visible: true },
+  { id: "expected", label: "見積", width: 56, visible: true },
+  { id: "actual", label: "実績", width: 64, visible: true },
+  { id: "remaining", label: "残時間", width: 64, visible: true },
+  { id: "status", label: "状態", width: 80, visible: true },
+  { id: "predecessors", label: "先行タスク", width: 100, visible: true },
+];
+
 let saveTimeout: NodeJS.Timeout | null = null;
 
 export const useStore = create<State>((set, get) => ({
@@ -413,23 +417,7 @@ export const useStore = create<State>((set, get) => ({
   activeView: "dashboard",
   ganttSettings: {
     viewMode: "wbs",
-    nameWidth: 240,
-    startDateWidth: 85,
-    endDateWidth: 85,
-    resourceWidth: 80,
-    progressWidth: 64,
-    expectedWidth: 56,
-    actualWidth: 64,
-    remainingWidth: 64,
-    visibleColumns: {
-      startDate: false,
-      endDate: false,
-      resource: true,
-      progress: true,
-      expected: true,
-      actual: true,
-      remaining: true,
-    },
+    columns: defaultGanttColumns,
     collapsedTasks: [],
     selectedResources: [],
   },
@@ -1085,7 +1073,10 @@ export const useStore = create<State>((set, get) => ({
           return {
             ...t,
             id,
-            duration: typeof t.duration === "number" && !isNaN(t.duration) ? t.duration : 0,
+            duration:
+              typeof t.duration === "number" && !isNaN(t.duration)
+                ? t.duration
+                : 0,
             startDate: t.startDate ? new Date(t.startDate) : undefined,
             endDate: t.endDate ? new Date(t.endDate) : undefined,
             earlyStart: t.earlyStart ? new Date(t.earlyStart) : undefined,
@@ -1131,23 +1122,7 @@ export const useStore = create<State>((set, get) => ({
 
         const defaultGanttSettings = {
           viewMode: "wbs",
-          nameWidth: 240,
-          startDateWidth: 85,
-          endDateWidth: 85,
-          resourceWidth: 80,
-          progressWidth: 64,
-          expectedWidth: 56,
-          actualWidth: 64,
-          remainingWidth: 64,
-          visibleColumns: {
-            startDate: false,
-            endDate: false,
-            resource: true,
-            progress: true,
-            expected: true,
-            actual: true,
-            remaining: true,
-          },
+          columns: defaultGanttColumns,
           collapsedTasks: [],
           selectedResources: [],
         };
@@ -1165,7 +1140,13 @@ export const useStore = create<State>((set, get) => ({
             endYellow: 60,
           },
           bufferConfig: parsedBufferConfig,
-          ganttSettings: data.ganttSettings ? { ...defaultGanttSettings, ...data.ganttSettings, visibleColumns: { ...defaultGanttSettings.visibleColumns, ...(data.ganttSettings.visibleColumns || {}) } } : defaultGanttSettings,
+          ganttSettings: data.ganttSettings
+            ? {
+                ...defaultGanttSettings,
+                ...data.ganttSettings,
+                columns: data.ganttSettings.columns || defaultGanttColumns,
+              }
+            : defaultGanttSettings,
           projectStartDate,
           isLoading: false,
         });
@@ -1434,7 +1415,7 @@ export const useStore = create<State>((set, get) => ({
             if (newRemainingDuration === 0) {
               newRemainingDuration = Math.max(
                 0,
-                t.duration - newActualDuration
+                t.duration - newActualDuration,
               );
             }
           }
