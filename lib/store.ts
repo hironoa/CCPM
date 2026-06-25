@@ -1372,29 +1372,36 @@ export const useStore = create<State>((set, get) => ({
 
       const newTasks = state.tasks.map((t) => {
         if (t.id === id) {
+          let newDuration = updates.duration ?? t.duration;
           let newProgress = updates.progress ?? t.progress;
           let newStatus = updates.status ?? t.status;
           let newActualDuration =
             updates.actualDuration ??
             (t.actualDuration !== undefined ? t.actualDuration : 0);
-          let newRemainingDuration =
-            updates.remainingDuration ??
-            (t.remainingDuration !== undefined
+
+          let newRemainingDuration = t.remainingDuration;
+          if (updates.remainingDuration !== undefined) {
+            newRemainingDuration = updates.remainingDuration;
+          } else if (updates.duration !== undefined && updates.progress === undefined) {
+            newRemainingDuration = Math.max(0, newDuration - newActualDuration);
+          } else {
+            newRemainingDuration = t.remainingDuration !== undefined
               ? t.remainingDuration
-              : Math.max(0, t.duration - newActualDuration));
+              : Math.max(0, newDuration - newActualDuration);
+          }
 
           // Kanban 等から status だけ変更された場合、progress 等を追従させる
           if (updates.status !== undefined && updates.progress === undefined) {
             if (updates.status === "todo") {
               newProgress = 0;
-              newRemainingDuration = Math.max(0, t.duration - newActualDuration);
+              newRemainingDuration = Math.max(0, newDuration - newActualDuration);
             } else if (updates.status === "done") {
               newProgress = 100;
               newRemainingDuration = 0;
             } else if (updates.status === "in_progress" && newProgress >= 100) {
               newProgress = 50; // doneから戻した場合、とりあえず50%にする
               if (newRemainingDuration === 0) {
-                newRemainingDuration = Math.max(0, t.duration - newActualDuration);
+                newRemainingDuration = Math.max(0, newDuration - newActualDuration);
               }
             } else if (updates.status === "in_progress" && newProgress === 0) {
               // todoから移した場合
@@ -1410,13 +1417,14 @@ export const useStore = create<State>((set, get) => ({
             // 進捗を更新したときに残工数を自動で計算する
             newRemainingDuration = Math.max(
               0,
-              t.duration * (1 - newProgress / 100),
+              newDuration * (1 - newProgress / 100),
             );
           } else if (
             updates.actualDuration !== undefined ||
-            updates.remainingDuration !== undefined
+            updates.remainingDuration !== undefined ||
+            updates.duration !== undefined
           ) {
-            // 実績や残工数を更新したときは、進捗率を自動で同期する
+            // 実績、残工数、見積を更新したときは、進捗率を自動で同期する
             const expected = newActualDuration + newRemainingDuration;
             if (expected > 0) {
               newProgress = Math.round((newActualDuration / expected) * 100);
