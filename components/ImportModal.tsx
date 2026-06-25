@@ -123,7 +123,17 @@ export default function ImportModal({
 
       // Storeへの反映
       if (importMode === "replace") {
-        useStore.setState({ tasks: newTasks, resources: newResources });
+        useStore.setState((state) => ({ 
+          tasks: newTasks, 
+          resources: newResources,
+          dailyLogs: [],
+          taskStatusLogs: [],
+          feverHistory: [],
+          ganttSettings: {
+            ...state.ganttSettings,
+            collapsedTasks: [],
+          }
+        }));
       } else {
         useStore.setState((state) => ({
           tasks: [...state.tasks, ...newTasks],
