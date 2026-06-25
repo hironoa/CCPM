@@ -133,7 +133,7 @@ export default function ImportModal({
             ...state.ganttSettings,
             collapsedTasks: [],
             selectedResources: [],
-          }
+          },
         }));
       } else {
         useStore.setState((state) => ({
