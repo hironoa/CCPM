@@ -1383,6 +1383,25 @@ export const useStore = create<State>((set, get) => ({
               ? t.remainingDuration
               : Math.max(0, t.duration - newActualDuration));
 
+          // Kanban 等から status だけ変更された場合、progress 等を追従させる
+          if (updates.status !== undefined && updates.progress === undefined) {
+            if (updates.status === "todo") {
+              newProgress = 0;
+              newRemainingDuration = Math.max(0, t.duration - newActualDuration);
+            } else if (updates.status === "done") {
+              newProgress = 100;
+              newRemainingDuration = 0;
+            } else if (updates.status === "in_progress" && newProgress >= 100) {
+              newProgress = 50; // doneから戻した場合、とりあえず50%にする
+              if (newRemainingDuration === 0) {
+                newRemainingDuration = Math.max(0, t.duration - newActualDuration);
+              }
+            } else if (updates.status === "in_progress" && newProgress === 0) {
+              // todoから移した場合
+              newProgress = 10; // 少し進捗した扱いにする（任意）
+            }
+          }
+
           if (
             updates.progress !== undefined &&
             updates.actualDuration === undefined &&
@@ -1406,43 +1425,15 @@ export const useStore = create<State>((set, get) => ({
             }
           }
 
-          if (
-            newStatus !== "done" &&
-            newProgress >= 100 &&
-            updates.progress === undefined
-          ) {
-            newProgress = 50;
-            if (newRemainingDuration === 0) {
-              newRemainingDuration = Math.max(
-                0,
-                t.duration - newActualDuration,
-              );
-            }
-          }
-
-          if (
-            newStatus === "done" &&
-            newProgress < 100 &&
-            updates.progress === undefined &&
-            updates.remainingDuration === undefined
-          ) {
-            newProgress = 100;
-          }
-
+          // 進捗100%なら確実にdone
           if (newProgress >= 100) {
             newProgress = 100;
             newRemainingDuration = 0;
             newStatus = "done";
-          } else if (newProgress < 100 && t.progress === 100) {
-            if (newRemainingDuration === 0) {
-              newRemainingDuration = Math.max(
-                0,
-                t.duration - newActualDuration,
-              );
-            }
-            if (newStatus === "done") newStatus = "in_progress";
-          } else if (newStatus === "done" && newProgress < 100) {
+          } else if (newProgress < 100 && newProgress > 0) {
             newStatus = "in_progress";
+          } else if (newProgress === 0) {
+            newStatus = "todo";
           }
 
           // If the user manually updated progress or remainingDuration (or actualDuration from chart)
@@ -1478,13 +1469,13 @@ export const useStore = create<State>((set, get) => ({
 
           let finalTask = { ...t, ...filteredUpdates };
 
-          // Recalculate global status for the task using the newly merged logs
-          return computeTaskStatus(
-            id,
-            finalTask,
-            state.dailyLogs,
-            newTaskStatusLogs,
-          );
+          // 「手動で状態を変える操作」では computeTaskStatus を呼ばず、入力された値を尊重する
+          if (newProgress !== undefined) finalTask.progress = newProgress;
+          if (newStatus !== undefined) finalTask.status = newStatus as any;
+          if (newRemainingDuration !== undefined) finalTask.remainingDuration = newRemainingDuration;
+          if (newActualDuration !== undefined) finalTask.actualDuration = newActualDuration;
+
+          return finalTask;
         }
         return t;
       });
@@ -1662,16 +1653,23 @@ export const useStore = create<State>((set, get) => ({
 
   deleteTask: (id) => {
     set((state) => {
+      const targetTask = state.tasks.find((t) => t.id === id);
       // Remove task and also remove it from any predecessors lists
       const filtered = state.tasks.filter((t) => t.id !== id);
       return {
-        tasks: filtered.map((t) => ({
-          ...t,
-          predecessors: t.predecessors.filter((pid) => pid !== id),
-        })),
+        tasks: filtered.map((t) => {
+          const updatedTask = {
+            ...t,
+            predecessors: t.predecessors.filter((pid) => pid !== id),
+          };
+          if (updatedTask.parentId === id) {
+            updatedTask.parentId = targetTask?.parentId;
+          }
+          return updatedTask;
+        }),
       };
     });
-    get().recalculateSchedule(new Date());
+    get().recalculateSchedule(get().projectStartDate);
     get().saveData();
   },
 
