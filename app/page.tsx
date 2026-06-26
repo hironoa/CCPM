@@ -1,7 +1,7 @@
 'use client';
 import { useState, useEffect } from 'react';
 import { useStore } from '@/lib/store';
-import { LayoutDashboard, GanttChartSquare, Network, KanbanSquare, TrendingUp, Users, ListTree, LineChart, MessageCircle, Clock, Upload, Wand2, History, CheckCircle2, ChevronLeft, ChevronRight, Database, FolderSync } from 'lucide-react';
+import { LayoutDashboard, GanttChartSquare, Network, KanbanSquare, TrendingUp, Users, ListTree, LineChart, MessageCircle, Clock, Upload, Wand2, History, CheckCircle2, ChevronLeft, ChevronRight, Database, FolderSync, ChevronDown } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import KanbanView from '@/components/KanbanView';
 import FeverView from '@/components/FeverView';
@@ -11,7 +11,7 @@ import DashboardView from '@/components/DashboardView';
 import DailyScrumView from '@/components/DailyScrumView';
 import ImportModal from '@/components/ImportModal';
 import LogsView from '@/components/LogsView';
-import StatusEntryView from '@/components/StatusEntryView';
+import VersionsView from '@/components/VersionsView';
 
 const TimesheetView = dynamic(() => import('@/components/TimesheetView'), { ssr: false });
 
@@ -20,14 +20,21 @@ const PertView = dynamic(() => import('@/components/PertView'), { ssr: false });
 const EvmView = dynamic(() => import('@/components/EvmView'), { ssr: false });
 
 export default function Home() {
-  const { isLoading, fetchData, activeView, setActiveView, storageProviderId, switchStorageProvider } = useStore();
+  const { isLoading, loadWorkspace, activeView, setActiveView, storageProviderId, switchStorageProvider, projects, currentProjectId, currentProjectName, switchProject, createProject, updateProjectName, deleteProject } = useStore();
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [isScheduleModalOpen, setIsScheduleModalOpen] = useState(false);
+  const [isNewProjectModalOpen, setIsNewProjectModalOpen] = useState(false);
+  const [isRenameProjectModalOpen, setIsRenameProjectModalOpen] = useState(false);
+  const [newProjectName, setNewProjectName] = useState("");
   const [reduceEstimateRatio, setReduceEstimateRatio] = useState<string>("50");
   const [enableCcpmMode, setEnableCcpmMode] = useState(false);
   const workingHoursPerDay = useStore((state) => state.workingHoursPerDay);
+  const currentUser = useStore((state) => state.currentUser);
+  const setCurrentUser = useStore((state) => state.setCurrentUser);
+  const resources = useStore((state) => state.resources);
   const [localWorkingHours, setLocalWorkingHours] = useState<string>("6");
+  const [isProjectSelectorOpen, setIsProjectSelectorOpen] = useState(false);
 
   useEffect(() => {
     if (isScheduleModalOpen) {
@@ -36,8 +43,8 @@ export default function Home() {
   }, [isScheduleModalOpen, workingHoursPerDay]);
 
   useEffect(() => {
-    fetchData();
-  }, [fetchData]);
+    loadWorkspace();
+  }, [loadWorkspace]);
 
   if (isLoading) {
     return <div className="flex h-screen items-center justify-center bg-slate-50 text-slate-500">読み込み中...</div>;
@@ -51,11 +58,11 @@ export default function Home() {
     { id: 'gantt', label: 'ガントチャート', icon: GanttChartSquare },
     { id: 'kanban', label: 'かんばん', icon: KanbanSquare },
     { id: 'timesheet', label: 'タイムシート', icon: Clock },
-    { id: 'status', label: '進捗・残工数入力', icon: CheckCircle2 },
     { id: 'scrum', label: 'デイリースクラム', icon: MessageCircle },
     { id: 'evm', label: 'EVMチャート', icon: LineChart },
     { id: 'fever', label: 'フィーバーチャート', icon: TrendingUp },
     { id: 'logs', label: 'すべてのログ', icon: History },
+    { id: 'versions', label: '履歴管理', icon: Clock },
   ] as const;
 
   return (
@@ -68,12 +75,71 @@ export default function Home() {
         >
           {isSidebarOpen ? <ChevronLeft className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
         </button>
-        <div className={`flex items-center gap-3 mb-8 w-full transition-all duration-300 ${isSidebarOpen ? 'px-6' : 'px-4 justify-center'}`}>
+        <div className={`flex items-center gap-3 mb-4 w-full transition-all duration-300 ${isSidebarOpen ? 'px-6' : 'px-4 justify-center'}`}>
           <div className="w-8 h-8 shrink-0 rounded-lg bg-gradient-to-br from-blue-600 to-indigo-600 flex items-center justify-center shadow-md shadow-blue-500/20">
              <ListTree className="w-4 h-4 text-white" />
           </div>
           {isSidebarOpen && <span className="font-bold tracking-tight text-slate-800 truncate animate-in fade-in zoom-in duration-300">CCPM Flow</span>}
         </div>
+
+        {isSidebarOpen && (
+          <div className="w-full px-4 mb-6 relative">
+            <button
+              onClick={() => setIsProjectSelectorOpen(!isProjectSelectorOpen)}
+              className="w-full flex items-center justify-between gap-2 px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm text-slate-700 hover:bg-slate-100 transition-colors"
+            >
+              <span className="truncate font-medium">{currentProjectName || "プロジェクト選択"}</span>
+              <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+            </button>
+            {isProjectSelectorOpen && (
+              <div className="absolute top-full left-4 right-4 mt-1 bg-white border border-slate-200 rounded-lg shadow-lg overflow-hidden z-50 py-1">
+                <div className="max-h-48 overflow-y-auto">
+                  {projects.map(p => (
+                    <div key={p.id} className={`w-full flex items-center justify-between px-3 py-2 text-sm hover:bg-blue-50 transition-colors ${p.id === currentProjectId ? 'bg-blue-50' : ''}`}>
+                      <button
+                        onClick={() => {
+                          switchProject(p.id);
+                          setIsProjectSelectorOpen(false);
+                        }}
+                        className={`flex-1 text-left ${p.id === currentProjectId ? 'text-blue-700 font-medium' : 'text-slate-600 hover:text-blue-700'}`}
+                      >
+                        {p.name}
+                      </button>
+                      {p.id === currentProjectId && (
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setNewProjectName(p.name);
+                            setIsRenameProjectModalOpen(true);
+                            setIsProjectSelectorOpen(false);
+                          }}
+                          className="text-slate-400 hover:text-blue-600 px-2 flex-shrink-0"
+                          title="プロジェクト名を変更"
+                        >
+                          <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
+                          </svg>
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+                <div className="border-t border-slate-100 pt-1 mt-1">
+                  <button
+                    onClick={() => {
+                      setIsNewProjectModalOpen(true);
+                      setIsProjectSelectorOpen(false);
+                    }}
+                    className="w-full text-left px-3 py-2 text-sm text-blue-600 hover:bg-blue-50 font-medium flex items-center gap-2"
+                  >
+                    + 新規プロジェクト
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
         <nav className="flex-1 w-full px-3 space-y-1 overflow-y-auto overflow-x-hidden flex flex-col" style={{ scrollbarWidth: 'none' }}>
           {navItems.map((item) => {
             const isActive = activeView === item.id;
@@ -125,6 +191,19 @@ export default function Home() {
                  className="w-16 h-8 text-sm font-medium border border-slate-200 rounded-md px-2 text-right focus:outline-none focus:ring-2 focus:ring-blue-500/50"
                />
              </div>
+             <div className="flex items-center gap-2 mr-4 border-r border-slate-200 pr-4 hidden md:flex">
+               <span className="text-sm font-medium text-slate-500 whitespace-nowrap">ユーザー:</span>
+               <select
+                 value={currentUser || ''}
+                 onChange={(e) => setCurrentUser(e.target.value)}
+                 className="w-32 h-8 text-sm font-medium border border-slate-200 rounded-md px-2 focus:outline-none focus:ring-2 focus:ring-blue-500/50"
+               >
+                 <option value="">未選択</option>
+                 {resources.map((r) => (
+                   <option key={r.id} value={r.id}>{r.name}</option>
+                 ))}
+               </select>
+             </div>
              <div className="flex items-center gap-2 mr-2 border-r border-slate-200 pr-4 hidden sm:flex">
                <Database className="w-4 h-4 text-slate-400" />
                <select
@@ -132,11 +211,7 @@ export default function Home() {
                  onChange={(e) => {
                    const val = e.target.value;
                    if (val === 'file') {
-                      if (confirm('既存のファイルを開きますか？\n[OK] 既存ファイルを開く\n[キャンセル] 新規ファイルを作成する')) {
-                         switchStorageProvider('file', false);
-                      } else {
-                         switchStorageProvider('file', true);
-                      }
+                      switchStorageProvider('file');
                    } else {
                       switchStorageProvider(val);
                    }
@@ -173,9 +248,9 @@ export default function Home() {
            {activeView === 'evm' && <EvmView />}
            {activeView === 'scrum' && <DailyScrumView />}
            {activeView === 'resources' && <ResourceView />}
-           {activeView === 'status' && <StatusEntryView />}
            {activeView === 'timesheet' && <TimesheetView />}
            {activeView === 'logs' && <LogsView />}
+           {activeView === 'versions' && <VersionsView />}
         </div>
         <ImportModal isOpen={isImportModalOpen} onClose={() => setIsImportModalOpen(false)} />
 
@@ -244,6 +319,90 @@ export default function Home() {
                     className="px-4 py-2 rounded-md bg-blue-600 font-medium text-white hover:bg-blue-700 transition-colors"
                   >
                     実行する
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {isNewProjectModalOpen && (
+          <div className="fixed inset-0 bg-slate-900/50 flex items-center justify-center z-50 p-4">
+            <div className="bg-white rounded-xl shadow-xl w-full max-w-sm overflow-hidden relative animate-in fade-in zoom-in duration-200">
+              <div className="p-6">
+                <h2 className="text-lg font-bold text-slate-800 mb-4">新規プロジェクト</h2>
+                <input
+                  type="text"
+                  value={newProjectName}
+                  onChange={(e) => setNewProjectName(e.target.value)}
+                  placeholder="プロジェクト名を入力..."
+                  className="w-full px-3 py-2 border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500/50 mb-6"
+                  autoFocus
+                />
+                <div className="flex justify-end gap-3">
+                  <button
+                    onClick={() => {
+                      setIsNewProjectModalOpen(false);
+                      setNewProjectName("");
+                    }}
+                    className="px-4 py-2 rounded-md border border-slate-200 font-medium text-slate-700 hover:bg-slate-50 transition-colors"
+                  >
+                    キャンセル
+                  </button>
+                  <button
+                    onClick={() => {
+                      if (newProjectName.trim()) {
+                        createProject(newProjectName.trim());
+                        setIsNewProjectModalOpen(false);
+                        setNewProjectName("");
+                      }
+                    }}
+                    disabled={!newProjectName.trim()}
+                    className="px-4 py-2 rounded-md bg-blue-600 font-medium text-white hover:bg-blue-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    作成する
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {isRenameProjectModalOpen && (
+          <div className="fixed inset-0 bg-slate-900/50 flex items-center justify-center z-50 p-4">
+            <div className="bg-white rounded-xl shadow-xl w-full max-w-sm overflow-hidden relative animate-in fade-in zoom-in duration-200">
+              <div className="p-6">
+                <h2 className="text-lg font-bold text-slate-800 mb-4">プロジェクト名の変更</h2>
+                <input
+                  type="text"
+                  value={newProjectName}
+                  onChange={(e) => setNewProjectName(e.target.value)}
+                  placeholder="プロジェクト名を入力..."
+                  className="w-full px-3 py-2 border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500/50 mb-6"
+                  autoFocus
+                />
+                <div className="flex justify-end gap-3">
+                  <button
+                    onClick={() => {
+                      setIsRenameProjectModalOpen(false);
+                      setNewProjectName("");
+                    }}
+                    className="px-4 py-2 rounded-md border border-slate-200 font-medium text-slate-700 hover:bg-slate-50 transition-colors"
+                  >
+                    キャンセル
+                  </button>
+                  <button
+                    onClick={() => {
+                      if (newProjectName.trim() && currentProjectId) {
+                        updateProjectName(currentProjectId, newProjectName.trim());
+                        setIsRenameProjectModalOpen(false);
+                        setNewProjectName("");
+                      }
+                    }}
+                    disabled={!newProjectName.trim() || !currentProjectId}
+                    className="px-4 py-2 rounded-md bg-blue-600 font-medium text-white hover:bg-blue-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    保存する
                   </button>
                 </div>
               </div>

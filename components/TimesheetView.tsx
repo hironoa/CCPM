@@ -1,5 +1,5 @@
 "use client";
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import * as JapaneseHolidays from "japanese-holidays";
 import { useStore } from "@/lib/store";
 import TimelineTaskRow from "./TimelineTaskRow";
@@ -24,6 +24,8 @@ export default function TimesheetView() {
     updateDailyLogById,
     removeDailyLogById,
     updateTask,
+    currentUser,
+    setCurrentUser,
   } = useStore();
   const [selectedDate, setSelectedDate] = useState(
     new Date().toISOString().split("T")[0],
@@ -33,15 +35,22 @@ export default function TimesheetView() {
     "list",
   );
   const [selectedResourceId, setSelectedResourceId] = useState<string>(
-    resources.length > 0 ? resources[0].id : "",
+    currentUser || "all",
   );
   const [selectedStatus, setSelectedStatus] = useState<string | "all">("all");
   const [isOtherCollapsed, setIsOtherCollapsed] = useState(true);
 
+  // Sync from currentUser
+  useEffect(() => {
+    if (currentUser && currentUser !== selectedResourceId && currentUser !== "Local User") {
+      setSelectedResourceId(currentUser);
+    }
+  }, [currentUser]);
+
   // selectedResourceIdが空だったり存在しないidになった場合、最初の担当者にする
   useMemo(() => {
-    if (resources.length > 0 && !resources.some((r) => r.id === selectedResourceId)) {
-      setSelectedResourceId(resources[0].id);
+    if (resources.length > 0 && selectedResourceId !== "all" && selectedResourceId !== "unassigned" && !resources.some((r) => r.id === selectedResourceId)) {
+      setSelectedResourceId("all");
     }
   }, [resources, selectedResourceId]);
 
@@ -180,9 +189,17 @@ export default function TimesheetView() {
           <div className="flex items-center gap-2">
             <select
               value={selectedResourceId}
-              onChange={(e) => setSelectedResourceId(e.target.value)}
+              onChange={(e) => {
+                const val = e.target.value;
+                setSelectedResourceId(val);
+                if (val !== "all" && val !== "unassigned") {
+                  setCurrentUser(val);
+                }
+              }}
               className="border border-slate-200 rounded-md text-sm bg-white px-3 h-10 shadow-sm text-slate-800 outline-none focus:ring-1 focus:ring-blue-500"
             >
+              <option value="all">すべて</option>
+              <option value="unassigned">担当者未設定</option>
               {resources.map((r) => (
                 <option key={r.id} value={r.id}>
                   {r.name}

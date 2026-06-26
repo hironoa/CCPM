@@ -1,3 +1,4 @@
+"use client";
 import React, { useState } from "react";
 import { useStore } from "@/lib/store";
 import { v4 as uuidv4 } from "uuid";
@@ -133,7 +134,7 @@ export default function ImportModal({
             ...state.ganttSettings,
             collapsedTasks: [],
             selectedResources: [],
-          },
+          }
         }));
       } else {
         useStore.setState((state) => ({

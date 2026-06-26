@@ -1,3 +1,8 @@
+export interface ProjectInfo {
+  id: string;
+  name: string;
+}
+
 export interface PersistenceAdapter {
   /** アダプターの一意なID */
   id: string;
@@ -12,9 +17,26 @@ export interface PersistenceAdapter {
   /** 利用可能かどうか判定（設定済み、接続済みなど） */
   isReady(): boolean;
   
-  /** データの読み込み */
-  load(): Promise<any | null>;
+  /** プロジェクトの一覧を取得 */
+  listProjects(): Promise<ProjectInfo[]>;
   
-  /** データの保存 */
-  save(data: any): Promise<void>;
+  /** プロジェクトデータの読み込み */
+  loadProject(id: string): Promise<any | null>;
+  
+  /** プロジェクトデータの保存 */
+  saveProject(id: string, name: string, data: any): Promise<void>;
+
+  /** プロジェクトの削除 */
+  deleteProject(id: string): Promise<void>;
+  
+  /** グローバルユーザーの読み込み */
+  loadGlobalUsers(): Promise<any[]>;
+  
+  /** グローバルユーザーの保存 */
+  saveGlobalUsers(users: any[]): Promise<void>;
+
+  /** 旧方式との互換用（単一ファイルの場合など） */
+  load?(): Promise<any | null>;
+  save?(data: any): Promise<void>;
 }
+

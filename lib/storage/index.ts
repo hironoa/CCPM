@@ -37,25 +37,9 @@ export class StorageManager {
     }
   }
   
-  // FileAdapter特有の新規ファイル作成処理用（UIから呼べるようにする）
-  async setFileAdapterNew(): Promise<void> {
-    const target = this.adapters.find(a => a.id === "file") as any;
-    if (target && target.connectNew) {
-      await target.connectNew();
-      if (target.isReady()) {
-        this.activeAdapter = target as PersistenceAdapter;
-      }
-    }
-  }
+  // Removed setFileAdapterNew
 
-  async load(): Promise<any | null> {
-    return await this.activeAdapter.load();
-  }
 
-  async save(data: any): Promise<void> {
-    await this.activeAdapter.save(data);
-  }
-  
   getActiveAdapterId() {
     return this.activeAdapter.id;
   }

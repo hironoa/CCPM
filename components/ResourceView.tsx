@@ -192,22 +192,46 @@ export default function ResourceView() {
         {/* Resource Management Form */}
         <div className="w-full bg-white p-6 border border-slate-200/60 rounded-xl shadow-sm max-w-3xl mx-auto">
           <div className="flex flex-col gap-4 mb-8">
-            <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1">
-                リソース名
-              </label>
-              <input
-                type="text"
-                value={newResName}
-                onChange={(e) => setNewResName(e.target.value)}
-                className="w-full border rounded-md px-3 py-2 text-sm"
-                placeholder="例: 山田太郎, 開発チームA"
-              />
+            <h3 className="text-sm font-bold text-slate-500 uppercase tracking-wider border-b pb-2 mb-2">新しいリソースを追加</h3>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1">
+                  既存のユーザーから選択
+                </label>
+                <select
+                  value={newResName}
+                  onChange={(e) => {
+                    setNewResName(e.target.value);
+                    const user = useStore.getState().globalUsers.find(u => u.name === e.target.value);
+                    if (user && user.defaultCapacity) setNewResCap(user.defaultCapacity);
+                  }}
+                  className="w-full border rounded-md px-3 py-2 text-sm bg-white"
+                >
+                  <option value="">-- 新規作成するか選択 --</option>
+                  {useStore.getState().globalUsers
+                    .filter(u => !resources.find(r => r.name === u.name))
+                    .map(u => (
+                      <option key={u.id} value={u.name}>{u.name}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1">
+                  または新規リソース名を入力
+                </label>
+                <input
+                  type="text"
+                  value={newResName}
+                  onChange={(e) => setNewResName(e.target.value)}
+                  className="w-full border rounded-md px-3 py-2 text-sm"
+                  placeholder="例: 山田太郎"
+                />
+              </div>
             </div>
             <div className="flex gap-4">
               <div className="flex-1">
                 <label className="block text-sm font-medium text-slate-700 mb-1">
-                  稼働時間/日 (h)
+                  このプロジェクトでの稼働時間/日 (h)
                 </label>
                 <input
                   type="number"
@@ -222,7 +246,7 @@ export default function ResourceView() {
                   className="block text-sm font-medium text-slate-700 mb-1"
                   title="1より大きいと生産性が高い"
                 >
-                  生産性(倍率)
+                  このプロジェクトでの生産性(倍率)
                 </label>
                 <input
                   type="text"
@@ -234,7 +258,15 @@ export default function ResourceView() {
               </div>
             </div>
             <button
-              onClick={handleAdd}
+              onClick={() => {
+                // Ensure user exists in global users
+                const state = useStore.getState();
+                const existsGlobally = state.globalUsers.find(u => u.name === newResName.trim());
+                if (!existsGlobally && newResName.trim()) {
+                  state.addGlobalUser({ name: newResName.trim(), defaultCapacity: newResCap });
+                }
+                handleAdd();
+              }}
               className="mt-2 bg-blue-600 text-white flex items-center justify-center gap-2 py-2 rounded-md hover:bg-blue-700 transition"
             >
               <Plus className="w-4 h-4" />
@@ -244,7 +276,7 @@ export default function ResourceView() {
 
           <div className="space-y-3">
             <h3 className="text-sm font-bold text-slate-500 uppercase tracking-wider border-b pb-2">
-              登録済みリソース
+              プロジェクト参加中のリソース
             </h3>
             {resources.map((res) => (
               <div

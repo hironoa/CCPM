@@ -68,7 +68,32 @@ export interface ColumnDef {
   visible: boolean;
 }
 
+export interface ProjectVersion {
+  id: string;
+  timestamp: string;
+  author: string;
+  message: string;
+  data: any;
+}
+
+export interface ProjectInfo {
+  id: string;
+  name: string;
+}
+
+export interface GlobalUser {
+  id: string;
+  name: string;
+  role?: string;
+  defaultCapacity?: number;
+}
+
 export interface State {
+  globalUsers: GlobalUser[];
+  projects: ProjectInfo[];
+  currentProjectId: string | null;
+  currentProjectName: string | null;
+  
   tasks: Task[];
   resources: Resource[];
   dailyLogs: DailyLog[];
@@ -87,6 +112,8 @@ export interface State {
     endRed: number;
     endYellow: number;
   };
+  versions: ProjectVersion[];
+  currentUser: string;
   isLoading: boolean;
   activeView:
     | "dashboard"
@@ -100,7 +127,7 @@ export interface State {
     | "scrum"
     | "timesheet"
     | "logs"
-    | "status";
+    | "versions";
   projectStartDate: Date;
   workingHoursPerDay: number;
   bufferConfig: {
@@ -117,10 +144,23 @@ export interface State {
     collapsedTasks: string[];
     selectedResources: string[];
   };
+  // Workspace Actions
+  loadWorkspace: () => Promise<void>;
+  createProject: (name: string) => Promise<void>;
+  switchProject: (id: string) => Promise<void>;
+  updateProjectName: (id: string, name: string) => Promise<void>;
+  deleteProject: (id: string) => Promise<void>;
+  
+  // Global Users Actions
+  addGlobalUser: (user: Partial<GlobalUser>) => Promise<void>;
+  updateGlobalUser: (id: string, updates: Partial<GlobalUser>) => Promise<void>;
+  deleteGlobalUser: (id: string) => Promise<void>;
+  
   // Actions
-  fetchData: () => Promise<void>;
   saveData: () => Promise<void>;
   loadSampleData: () => void;
+  setCurrentUser: (name: string) => void;
+  restoreVersion: (id: string) => void;
   setGanttSettings: (settings: Partial<State["ganttSettings"]>) => void;
   reorderTasks: (activeId: string, overId: string) => void;
   setProjectStartDate: (date: Date) => void;
@@ -399,9 +439,75 @@ export const defaultGanttColumns: ColumnDef[] = [
   { id: "predecessors", label: "先行タスク", width: 100, visible: true },
 ];
 
+function generateDiffMessage(oldData: any, newData: any): string {
+  if (!oldData) return "初期保存";
+  const changes: string[] = [];
+
+  const oldTaskMap = new Map(oldData.tasks?.map((t: any) => [t.id, t]) || []);
+  const newTaskMap = new Map(newData.tasks?.map((t: any) => [t.id, t]) || []);
+  let addedTasks = 0, removedTasks = 0, updatedTasks = 0;
+  for (const t of newData.tasks || []) {
+    if (!oldTaskMap.has(t.id)) addedTasks++;
+    else if (JSON.stringify(oldTaskMap.get(t.id)) !== JSON.stringify(t)) updatedTasks++;
+  }
+  for (const t of oldData.tasks || []) {
+    if (!newTaskMap.has(t.id)) removedTasks++;
+  }
+  if (addedTasks > 0) changes.push(`タスク追加(${addedTasks})`);
+  if (removedTasks > 0) changes.push(`タスク削除(${removedTasks})`);
+  if (updatedTasks > 0) changes.push(`タスク更新(${updatedTasks})`);
+
+  const oldLogMap = new Map(oldData.dailyLogs?.map((l: any) => [l.id, l]) || []);
+  const newLogMap = new Map(newData.dailyLogs?.map((l: any) => [l.id, l]) || []);
+  let addedLogs = 0, removedLogs = 0, updatedLogs = 0;
+  for (const l of newData.dailyLogs || []) {
+    if (!oldLogMap.has(l.id)) addedLogs++;
+    else if (JSON.stringify(oldLogMap.get(l.id)) !== JSON.stringify(l)) updatedLogs++;
+  }
+  for (const l of oldData.dailyLogs || []) {
+    if (!newLogMap.has(l.id)) removedLogs++;
+  }
+  if (addedLogs > 0) changes.push(`実績追加(${addedLogs})`);
+  if (removedLogs > 0) changes.push(`実績削除(${removedLogs})`);
+  if (updatedLogs > 0) changes.push(`実績更新(${updatedLogs})`);
+
+  const oldResMap = new Map(oldData.resources?.map((r: any) => [r.id, r]) || []);
+  const newResMap = new Map(newData.resources?.map((r: any) => [r.id, r]) || []);
+  let addedRes = 0, removedRes = 0, updatedRes = 0;
+  for (const r of newData.resources || []) {
+    if (!oldResMap.has(r.id)) addedRes++;
+    else if (JSON.stringify(oldResMap.get(r.id)) !== JSON.stringify(r)) updatedRes++;
+  }
+  for (const r of oldData.resources || []) {
+    if (!newResMap.has(r.id)) removedRes++;
+  }
+  if (addedRes > 0) changes.push(`リソース追加(${addedRes})`);
+  if (removedRes > 0) changes.push(`リソース削除(${removedRes})`);
+  if (updatedRes > 0) changes.push(`リソース更新(${updatedRes})`);
+
+  if (oldData.projectStartDate !== newData.projectStartDate) {
+    changes.push(`開始日変更`);
+  }
+
+  if (changes.length === 0) return "その他の設定変更";
+  return changes.join(", ");
+}
+
+export const defaultGanttSettings = {
+  viewMode: "wbs" as const,
+  columns: defaultGanttColumns,
+  collapsedTasks: [] as string[],
+  selectedResources: [] as string[],
+};
+
 let saveTimeout: NodeJS.Timeout | null = null;
 
 export const useStore = create<State>((set, get) => ({
+  globalUsers: [],
+  projects: [],
+  currentProjectId: null,
+  currentProjectName: null,
+  
   tasks: [],
   resources: [],
   dailyLogs: [],
@@ -413,6 +519,8 @@ export const useStore = create<State>((set, get) => ({
     endRed: 80,
     endYellow: 60,
   },
+  versions: [],
+  currentUser: typeof window !== "undefined" ? localStorage.getItem("ccpm_current_user") || "Local User" : "Local User",
   isLoading: true,
   activeView: "dashboard",
   ganttSettings: {
@@ -435,18 +543,201 @@ export const useStore = create<State>((set, get) => ({
 
   switchStorageProvider: async (id: string, isNew?: boolean) => {
     try {
-      if (id === "file" && isNew) {
-        await storageManager.setFileAdapterNew();
-      } else {
-        await storageManager.setAdapter(id);
-      }
+      await storageManager.setAdapter(id);
+      set({ isLoading: true });
       set({ storageProviderId: storageManager.getActiveAdapterId() });
-      await get().fetchData(); // リロード
-    } catch (e) {
+      await get().loadWorkspace();
+    } catch (e: any) {
       console.error("ストレージ変更に失敗しました", e);
-      alert("ストレージの変更に失敗しました。");
+      alert(`ストレージの変更に失敗しました。\n\n詳細: ${e.message || String(e)}`);
+      // Revert select display
+      set({ storageProviderId: storageManager.getActiveAdapterId() });
+    } finally {
+      set({ isLoading: false });
     }
   },
+
+  loadWorkspace: async () => {
+    set({ isLoading: true });
+    try {
+      const adapter = storageManager.getAdapter();
+      const [projects, globalUsers] = await Promise.all([
+        adapter.listProjects(),
+        adapter.loadGlobalUsers()
+      ]);
+      set({ projects, globalUsers });
+
+      const currentId = get().currentProjectId;
+      if (projects.length > 0) {
+        // If we have a current project, and it still exists, keep it. Otherwise select the first one.
+        const projectToLoad = projects.find(p => p.id === currentId) || projects[0];
+        await get().switchProject(projectToLoad.id);
+      } else {
+        // No projects, create a default one
+        await get().createProject("新しいプロジェクト");
+      }
+    } catch (e) {
+      console.error("Failed to load workspace", e);
+    } finally {
+      set({ isLoading: false });
+    }
+  },
+
+  createProject: async (name: string) => {
+    set({ isLoading: true });
+    const id = uuidv4();
+    const adapter = storageManager.getAdapter();
+    
+    // Default project state
+    const data = {
+      tasks: [],
+      resources: [],
+      dailyLogs: [],
+      taskStatusLogs: [],
+      feverHistory: [],
+      feverZones: {
+        startRed: 10,
+        startYellow: 5,
+        endRed: 80,
+        endYellow: 60,
+      },
+      bufferConfig: {
+        type: "ratio",
+        ratio: 50,
+        hours: 80,
+        endDate: null,
+        feedingBufferRatio: 50,
+        feedingBufferMode: "task",
+      },
+      projectStartDate: new Date().toISOString(),
+      workingHoursPerDay: 8,
+      ganttSettings: defaultGanttSettings,
+      versions: [],
+    };
+    
+    await adapter.saveProject(id, name, data);
+    
+    const projects = await adapter.listProjects();
+    set({ projects });
+    await get().switchProject(id);
+  },
+
+  switchProject: async (id: string) => {
+    set({ isLoading: true });
+    const adapter = storageManager.getAdapter();
+    const data = await adapter.loadProject(id);
+    const projects = await adapter.listProjects();
+    const proj = projects.find(p => p.id === id);
+    
+    if (data && proj) {
+      // Re-hydrate dates like in fetchData
+      const parsedTasks = (data.tasks || []).map((t: any) => ({
+        ...t,
+        startDate: t.startDate ? new Date(t.startDate) : undefined,
+        endDate: t.endDate ? new Date(t.endDate) : undefined,
+        earlyStart: t.earlyStart ? new Date(t.earlyStart) : undefined,
+        earlyFinish: t.earlyFinish ? new Date(t.earlyFinish) : undefined,
+        lateStart: t.lateStart ? new Date(t.lateStart) : undefined,
+        lateFinish: t.lateFinish ? new Date(t.lateFinish) : undefined,
+        manualStartDate: t.manualStartDate ? new Date(t.manualStartDate) : undefined,
+        manualEndDate: t.manualEndDate ? new Date(t.manualEndDate) : undefined,
+      }));
+      
+      let parsedBufferConfig = {
+        type: "ratio" as const,
+        ratio: 50,
+        hours: 80,
+        endDate: null as Date | null,
+        feedingBufferRatio: 50,
+        feedingBufferMode: "task" as const,
+      };
+      if (data.bufferConfig) {
+        parsedBufferConfig = {
+          ...data.bufferConfig,
+          feedingBufferRatio: data.bufferConfig.feedingBufferRatio || 50,
+          feedingBufferMode: data.bufferConfig.feedingBufferMode || "task",
+          endDate: data.bufferConfig.endDate ? new Date(data.bufferConfig.endDate) : null,
+        };
+      }
+
+      let projectStartDate = new Date();
+      if (data.projectStartDate) {
+        projectStartDate = new Date(data.projectStartDate);
+      } else {
+        projectStartDate.setHours(0, 0, 0, 0);
+      }
+
+      set({
+        currentProjectId: id,
+        currentProjectName: proj.name,
+        tasks: parsedTasks,
+        resources: data.resources || [],
+        dailyLogs: data.dailyLogs || [],
+        taskStatusLogs: data.taskStatusLogs || [],
+        feverHistory: data.feverHistory || [],
+        feverZones: data.feverZones || { startRed: 10, startYellow: 5, endRed: 80, endYellow: 60 },
+        versions: data.versions || [],
+        bufferConfig: parsedBufferConfig,
+        ganttSettings: data.ganttSettings || defaultGanttSettings,
+        projectStartDate,
+        workingHoursPerDay: data.workingHoursPerDay || 8,
+        isLoading: false,
+      });
+      get().recalculateSchedule(projectStartDate);
+    } else {
+      set({ isLoading: false });
+    }
+  },
+
+  updateProjectName: async (id: string, name: string) => {
+    const adapter = storageManager.getAdapter();
+    const data = await adapter.loadProject(id);
+    if (data) {
+      await adapter.saveProject(id, name, data);
+      const projects = await adapter.listProjects();
+      set({ projects });
+      if (id === get().currentProjectId) {
+        set({ currentProjectName: name });
+      }
+    }
+  },
+
+  deleteProject: async (id: string) => {
+    const adapter = storageManager.getAdapter();
+    await adapter.deleteProject(id);
+    const projects = await adapter.listProjects();
+    set({ projects });
+    if (get().currentProjectId === id) {
+      if (projects.length > 0) {
+        await get().switchProject(projects[0].id);
+      } else {
+        await get().createProject("新しいプロジェクト");
+      }
+    }
+  },
+
+  addGlobalUser: async (user) => {
+    const newUser = { id: uuidv4(), ...user } as GlobalUser;
+    const globalUsers = [...get().globalUsers, newUser];
+    set({ globalUsers });
+    const adapter = storageManager.getAdapter();
+    await adapter.saveGlobalUsers(globalUsers);
+  },
+
+  updateGlobalUser: async (id, updates) => {
+    const globalUsers = get().globalUsers.map(u => u.id === id ? { ...u, ...updates } : u);
+    set({ globalUsers });
+    const adapter = storageManager.getAdapter();
+    await adapter.saveGlobalUsers(globalUsers);
+  },
+
+  deleteGlobalUser: async (id) => {
+    const globalUsers = get().globalUsers.filter(u => u.id !== id);
+    set({ globalUsers });
+    const adapter = storageManager.getAdapter();
+    await adapter.saveGlobalUsers(globalUsers);
+  },
+
 
   setBufferConfig: (config) => {
     set((state) => ({ bufferConfig: { ...state.bufferConfig, ...config } }));
@@ -1051,112 +1342,126 @@ export const useStore = create<State>((set, get) => ({
     get().saveData();
   },
 
-  fetchData: async () => {
-    set({ isLoading: true });
-    try {
-      let data: any = await storageManager.load();
-
-      if (!data || !data.tasks || data.tasks.length === 0) {
-        // Provide sample data for better experience
-        get().loadSampleData();
-        set({ isLoading: false });
-      } else {
-        // parse dates
-        const seenIds = new Set<string>();
-        const tasks = (data.tasks || []).map((t: any) => {
-          let id = t.id;
-          if (seenIds.has(id)) {
-            id = uuidv4();
-          }
-          seenIds.add(id);
-
-          return {
-            ...t,
-            id,
-            duration:
-              typeof t.duration === "number" && !isNaN(t.duration)
-                ? t.duration
-                : 0,
-            startDate: t.startDate ? new Date(t.startDate) : undefined,
-            endDate: t.endDate ? new Date(t.endDate) : undefined,
-            earlyStart: t.earlyStart ? new Date(t.earlyStart) : undefined,
-            earlyFinish: t.earlyFinish ? new Date(t.earlyFinish) : undefined,
-            lateStart: t.lateStart ? new Date(t.lateStart) : undefined,
-            lateFinish: t.lateFinish ? new Date(t.lateFinish) : undefined,
-            manualStartDate: t.manualStartDate
-              ? new Date(t.manualStartDate)
-              : undefined,
-            manualEndDate: t.manualEndDate
-              ? new Date(t.manualEndDate)
-              : undefined,
-          };
-        });
-
-        let parsedBufferConfig = {
-          type: "ratio" as const,
-          ratio: 50,
-          hours: 80,
-          endDate: null as Date | null,
-          feedingBufferRatio: 50,
-          feedingBufferMode: "task" as const,
-        };
-        if (data.bufferConfig) {
-          parsedBufferConfig = {
-            ...data.bufferConfig,
-            feedingBufferRatio: data.bufferConfig.feedingBufferRatio || 50,
-            feedingBufferMode: data.bufferConfig.feedingBufferMode || "task",
-            endDate: data.bufferConfig.endDate
-              ? new Date(data.bufferConfig.endDate)
-              : null,
-          };
-        } else if (data.projectBufferRatio !== undefined) {
-          parsedBufferConfig.ratio = data.projectBufferRatio;
-        }
-
-        let projectStartDate = new Date();
-        if (data.projectStartDate) {
-          projectStartDate = new Date(data.projectStartDate);
-        } else {
-          projectStartDate.setHours(0, 0, 0, 0);
-        }
-
-        const defaultGanttSettings = {
-          viewMode: "wbs",
-          columns: defaultGanttColumns,
-          collapsedTasks: [],
-          selectedResources: [],
-        };
-
-        set({
-          tasks,
-          resources: data.resources || [],
-          dailyLogs: data.dailyLogs || [],
-          taskStatusLogs: data.taskStatusLogs || [],
-          feverHistory: data.feverHistory || [],
-          feverZones: data.feverZones || {
-            startRed: 10,
-            startYellow: 5,
-            endRed: 80,
-            endYellow: 60,
-          },
-          bufferConfig: parsedBufferConfig,
-          ganttSettings: data.ganttSettings
-            ? {
-                ...defaultGanttSettings,
-                ...data.ganttSettings,
-                columns: data.ganttSettings.columns || defaultGanttColumns,
-              }
-            : defaultGanttSettings,
-          projectStartDate,
-          isLoading: false,
-        });
-        get().recalculateSchedule(projectStartDate);
-      }
-    } catch (e) {
-      console.error("Failed to load", e);
-      get().loadSampleData();
-      set({ isLoading: false });
+  setCurrentUser: (name) => {
+    if (typeof window !== "undefined") {
+      localStorage.setItem("ccpm_current_user", name);
     }
+    set({ currentUser: name });
+  },
+
+  restoreVersion: (id) => {
+    const version = get().versions.find((v) => v.id === id);
+    if (!version) return;
+    const data = version.data;
+    
+    // We parse similarly to fetchData
+    const seenIds = new Set<string>();
+    const tasks = (data.tasks || []).map((t: any) => {
+      let tid = t.id;
+      if (seenIds.has(tid)) {
+        tid = uuidv4();
+      }
+      seenIds.add(tid);
+
+      return {
+        ...t,
+        id: tid,
+        duration: typeof t.duration === "number" && !isNaN(t.duration) ? t.duration : 0,
+        startDate: t.startDate ? new Date(t.startDate) : undefined,
+        endDate: t.endDate ? new Date(t.endDate) : undefined,
+        earlyStart: t.earlyStart ? new Date(t.earlyStart) : undefined,
+        earlyFinish: t.earlyFinish ? new Date(t.earlyFinish) : undefined,
+        lateStart: t.lateStart ? new Date(t.lateStart) : undefined,
+        lateFinish: t.lateFinish ? new Date(t.lateFinish) : undefined,
+        manualStartDate: t.manualStartDate ? new Date(t.manualStartDate) : undefined,
+        manualEndDate: t.manualEndDate ? new Date(t.manualEndDate) : undefined,
+      };
+    });
+
+    let parsedBufferConfig = {
+      type: "ratio" as const,
+      ratio: 50,
+      hours: 80,
+      endDate: null as Date | null,
+      feedingBufferRatio: 50,
+      feedingBufferMode: "task" as const,
+    };
+    if (data.bufferConfig) {
+      parsedBufferConfig = {
+        ...data.bufferConfig,
+        feedingBufferRatio: data.bufferConfig.feedingBufferRatio || 50,
+        feedingBufferMode: data.bufferConfig.feedingBufferMode || "task",
+        endDate: data.bufferConfig.endDate ? new Date(data.bufferConfig.endDate) : null,
+      };
+    } else if (data.projectBufferRatio !== undefined) {
+      parsedBufferConfig.ratio = data.projectBufferRatio;
+    }
+
+    let projectStartDate = new Date();
+    if (data.projectStartDate) {
+      projectStartDate = new Date(data.projectStartDate);
+    } else {
+      projectStartDate.setHours(0, 0, 0, 0);
+    }
+
+    const d = new Date(version.timestamp);
+    const dateStr = d.toLocaleString('ja-JP', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+    const newVersion = {
+      id: uuidv4(),
+      timestamp: new Date().toISOString(),
+      author: get().currentUser || "Local User",
+      message: `${dateStr} のバージョンに復元しました`,
+      data: {
+        tasks,
+        resources: data.resources || [],
+        dailyLogs: data.dailyLogs || [],
+        taskStatusLogs: data.taskStatusLogs || [],
+        feverHistory: data.feverHistory || [],
+        feverZones: data.feverZones || {
+          startRed: 10,
+          startYellow: 5,
+          endRed: 80,
+          endYellow: 60,
+        },
+        bufferConfig: parsedBufferConfig,
+        ganttSettings: data.ganttSettings
+          ? {
+              ...defaultGanttSettings,
+              ...data.ganttSettings,
+            }
+          : defaultGanttSettings,
+        projectStartDate,
+      }
+    };
+
+    set({
+      tasks,
+      resources: data.resources || [],
+      dailyLogs: data.dailyLogs || [],
+      taskStatusLogs: data.taskStatusLogs || [],
+      feverHistory: data.feverHistory || [],
+      feverZones: data.feverZones || {
+        startRed: 10,
+        startYellow: 5,
+        endRed: 80,
+        endYellow: 60,
+      },
+      bufferConfig: parsedBufferConfig,
+      ganttSettings: data.ganttSettings
+        ? {
+            ...defaultGanttSettings,
+            ...data.ganttSettings,
+            columns: data.ganttSettings.columns || defaultGanttColumns,
+          }
+        : defaultGanttSettings,
+      projectStartDate,
+      workingHoursPerDay: data.workingHoursPerDay || 8,
+      versions: [...get().versions, newVersion].slice(-50),
+    });
+
+    get().recalculateSchedule(projectStartDate);
+    // saveData() 内でさらに自動的に差分履歴が作られないように、ここでは saveData() ではなく storageManager.save() を直接呼ぶか、もしくはそのまま saveData() を呼ぶが、直近のデータと一致するため差分追加はスキップされるはず。
+    get().saveData();
   },
 
   saveData: async () => {
@@ -1173,7 +1478,10 @@ export const useStore = create<State>((set, get) => ({
         bufferConfig,
         projectStartDate,
         ganttSettings,
+        versions,
+        currentUser,
       } = get();
+      
       try {
         const payload = {
           tasks,
@@ -1186,7 +1494,35 @@ export const useStore = create<State>((set, get) => ({
           projectStartDate: projectStartDate.toISOString(),
           ganttSettings,
         };
-        await storageManager.save(payload);
+
+        let newVersions = [...versions];
+        const lastVersion = newVersions[newVersions.length - 1];
+        const oldData = lastVersion ? lastVersion.data : null;
+        
+        const diffMessage = generateDiffMessage(oldData, payload);
+        
+        // Only push version if there is a real change or if it's the very first save
+        if (diffMessage !== "その他の設定変更" || !oldData) {
+          newVersions.push({
+            id: uuidv4(),
+            timestamp: new Date().toISOString(),
+            author: currentUser || "Local User",
+            message: diffMessage,
+            data: payload,
+          });
+          
+          // Keep only the last 50 versions to avoid massive payloads
+          if (newVersions.length > 50) {
+            newVersions = newVersions.slice(newVersions.length - 50);
+          }
+          set({ versions: newVersions });
+        }
+
+        await storageManager.getAdapter().saveProject(
+          get().currentProjectId!,
+          get().currentProjectName || "Default Project",
+          { ...payload, versions: newVersions }
+        );
       } catch (e) {
         console.error("Failed to save", e);
       }

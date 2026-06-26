@@ -1,3 +1,4 @@
+"use client";
 import React, { useState, useMemo, useEffect, useRef } from "react";
 import { Task, DailyLog, Resource } from "@/lib/store";
 import { Clock, X, ChevronRight, ChevronDown } from "lucide-react";
