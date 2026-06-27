@@ -12,6 +12,13 @@ import {
   Columns,
   ArrowUp,
   ArrowDown,
+  Search,
+  X,
+  Filter,
+  Check,
+  Calendar,
+  User,
+  CheckCircle2
 } from "lucide-react";
 import React, { useState, useMemo, useCallback, useEffect, useRef } from "react";
 
@@ -364,8 +371,8 @@ export default function WbsView() {
     const y = e.clientY - rect.top;
 
     let pos: "before" | "after" | "inside" = "inside";
-    if (y < rect.height * 0.25) pos = "before";
-    else if (y > rect.height * 0.75) pos = "after";
+    if (y < rect.height * 0.3) pos = "before";
+    else if (y > rect.height * 0.7) pos = "after";
 
     // Check if target is an expanded parent
     const state = useStore.getState();
@@ -412,8 +419,148 @@ export default function WbsView() {
     setDropPosition(null);
   };
 
+  const [advFilters, setAdvFilters] = useState<{
+    statuses: string[];
+    assignees: string[];
+    periodMode: "all" | "today" | "this_week" | "last_week" | "this_month" | "last_month" | "custom";
+    periodStart: string;
+    periodEnd: string;
+  }>({
+    statuses: [],
+    assignees: [],
+    periodMode: "all",
+    periodStart: "",
+    periodEnd: "",
+  });
+
+  const [activeMenu, setActiveMenu] = useState<"status" | "assignee" | "period" | null>(null);
+  const filterMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (filterMenuRef.current && !filterMenuRef.current.contains(e.target as Node)) {
+        setActiveMenu(null);
+      }
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, []);
+
+  const hasFilters = advFilters.statuses.length > 0 || advFilters.assignees.length > 0 || advFilters.periodMode !== "all";
+
   // Flatten the tree for excel-like indexing
   const visibleTasks = useMemo(() => {
+    const isMatch = (task: Task) => {
+      if (!hasFilters) return true;
+
+      if (advFilters.statuses.length > 0) {
+        if (!advFilters.statuses.includes(task.status || "todo")) return false;
+      }
+
+      if (advFilters.assignees.length > 0) {
+        const res = resources.find((r) => r.id === task.resourceId);
+        const assigneeName = res ? res.name : "未設定";
+        if (!advFilters.assignees.includes(assigneeName)) return false;
+      }
+
+      if (advFilters.periodMode !== "all") {
+        const tStart = task.manualStartDate || task.earlyStart || task.startDate;
+        const tEnd = task.manualEndDate || task.earlyFinish || task.endDate;
+        if (!tStart || !tEnd) return false;
+        
+        const start = new Date(tStart);
+        const end = new Date(tEnd);
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+
+        if (advFilters.periodMode === "today") {
+          if (start > today || end < today) return false;
+        } else if (advFilters.periodMode === "this_week") {
+          const getStartOfWeek = (d: Date) => {
+            const nd = new Date(d);
+            const day = nd.getDay();
+            const diff = nd.getDate() - day + (day === 0 ? -6 : 1);
+            nd.setDate(diff);
+            nd.setHours(0, 0, 0, 0);
+            return nd;
+          };
+          const weekStart = getStartOfWeek(today);
+          const weekEnd = new Date(weekStart);
+          weekEnd.setDate(weekEnd.getDate() + 6);
+          weekEnd.setHours(23, 59, 59, 999);
+          if (start > weekEnd || end < weekStart) return false;
+        } else if (advFilters.periodMode === "last_week") {
+          const getStartOfWeek = (d: Date) => {
+            const nd = new Date(d);
+            const day = nd.getDay();
+            const diff = nd.getDate() - day + (day === 0 ? -6 : 1);
+            nd.setDate(diff);
+            nd.setHours(0, 0, 0, 0);
+            return nd;
+          };
+          const thisWeekStart = getStartOfWeek(today);
+          const lastWeekStart = new Date(thisWeekStart);
+          lastWeekStart.setDate(lastWeekStart.getDate() - 7);
+          const lastWeekEnd = new Date(lastWeekStart);
+          lastWeekEnd.setDate(lastWeekEnd.getDate() + 6);
+          lastWeekEnd.setHours(23, 59, 59, 999);
+          if (start > lastWeekEnd || end < lastWeekStart) return false;
+        } else if (advFilters.periodMode === "this_month") {
+          const monthStart = new Date(today.getFullYear(), today.getMonth(), 1);
+          const monthEnd = new Date(today.getFullYear(), today.getMonth() + 1, 0, 23, 59, 59, 999);
+          if (start > monthEnd || end < monthStart) return false;
+        } else if (advFilters.periodMode === "last_month") {
+          const monthStart = new Date(today.getFullYear(), today.getMonth() - 1, 1);
+          const monthEnd = new Date(today.getFullYear(), today.getMonth(), 0, 23, 59, 59, 999);
+          if (start > monthEnd || end < monthStart) return false;
+        } else if (advFilters.periodMode === "custom") {
+          if (advFilters.periodStart) {
+            const cStart = new Date(advFilters.periodStart);
+            if (end < cStart) return false;
+          }
+          if (advFilters.periodEnd) {
+            const cEnd = new Date(advFilters.periodEnd);
+            cEnd.setHours(23, 59, 59, 999);
+            if (start > cEnd) return false;
+          }
+        }
+      }
+
+      return true;
+    };
+
+    const matchMap = new Map<string, boolean>();
+    if (hasFilters) {
+      const computeMatch = (taskId: string): boolean => {
+        if (matchMap.has(taskId)) return matchMap.get(taskId)!;
+        const t = tasks.find((x) => x.id === taskId);
+        if (!t) return false;
+        const children = tasks.filter(
+          (x) =>
+            x.parentId === taskId &&
+            x.type !== "project_buffer" &&
+            x.type !== "feeding_buffer",
+        );
+        let matched = false;
+        if (children.length > 0) {
+          for (const child of children) {
+            if (computeMatch(child.id)) {
+              matched = true;
+            }
+          }
+        } else {
+          matched = isMatch(t);
+        }
+        matchMap.set(taskId, matched);
+        return matched;
+      };
+      tasks.forEach((t) => {
+        if (t.type !== "project_buffer" && t.type !== "feeding_buffer") {
+          computeMatch(t.id);
+        }
+      });
+    }
+
     const result: { task: Task; depth: number; index: number }[] = [];
     let counter = 0;
 
@@ -425,15 +572,22 @@ export default function WbsView() {
           t.type !== "feeding_buffer",
       );
       for (const child of children) {
-        result.push({ task: child, depth, index: counter++ });
-        if (child.isExpanded) {
-          traverse(child.id, depth + 1);
+        if (hasFilters) {
+          if (matchMap.get(child.id)) {
+            result.push({ task: child, depth, index: counter++ });
+            traverse(child.id, depth + 1);
+          }
+        } else {
+          result.push({ task: child, depth, index: counter++ });
+          if (child.isExpanded) {
+            traverse(child.id, depth + 1);
+          }
         }
       }
     };
     traverse(undefined, 0);
     return result;
-  }, [tasks]);
+  }, [tasks, resources, advFilters, hasFilters]);
 
   const handleUpdate = useCallback(
     (id: string, updates: Partial<Task>) => {
@@ -871,18 +1025,19 @@ export default function WbsView() {
     : null;
 
   // Calculate Overall Totals
-  const leafTasks = tasks.filter(
-    (t) => t.type === "regular" && !tasks.some((p) => p.parentId === t.id),
-  );
-  const totalDuration = leafTasks.reduce((acc, t) => acc + t.duration, 0);
-  const totalActual = leafTasks.reduce((acc, t) => {
+  const filteredLeafTasks = visibleTasks
+    .map(vt => vt.task)
+    .filter((t) => t.type === "regular" && !visibleTasks.some((vt) => vt.task.parentId === t.id));
+
+  const totalDuration = filteredLeafTasks.reduce((acc, t) => acc + t.duration, 0);
+  const totalActual = filteredLeafTasks.reduce((acc, t) => {
     const act =
       t.actualDuration !== undefined
         ? t.actualDuration
         : t.duration * ((t.progress || 0) / 100);
     return acc + act;
   }, 0);
-  const totalExpected = leafTasks.reduce((acc, t) => {
+  const totalExpected = filteredLeafTasks.reduce((acc, t) => {
     const act =
       t.actualDuration !== undefined
         ? t.actualDuration
@@ -893,7 +1048,7 @@ export default function WbsView() {
         : Math.max(0, t.duration - act);
     return acc + act + rem;
   }, 0);
-  const totalRemaining = leafTasks.reduce((acc, t) => {
+  const totalRemaining = filteredLeafTasks.reduce((acc, t) => {
     const act =
       t.actualDuration !== undefined
         ? t.actualDuration
@@ -927,7 +1082,7 @@ export default function WbsView() {
             </div>
           )}
           
-          <div className="flex justify-between items-end w-full">
+          <div className="flex justify-between items-end w-full mb-3">
             <div className="flex gap-4 items-end">
               <div className="w-[300px]">
                 <label className="block text-xs font-medium text-slate-700 mb-1 flex items-center gap-2">
@@ -955,16 +1110,143 @@ export default function WbsView() {
               </button>
             </div>
 
-            <div className="relative shrink-0" ref={colMenuRef}>
-              <button
-                onClick={() => setShowColSettings(!showColSettings)}
-                className="text-slate-600 hover:text-slate-900 px-3 py-1.5 rounded-md bg-white border border-slate-200 shadow-sm hover:bg-slate-50 transition-colors flex items-center gap-2 text-xs font-medium"
-                title="表示項目の設定"
-              >
-                <Columns className="w-3.5 h-3.5" /> 表示項目
-              </button>
-              {showColSettings && (
-                <div className="absolute right-0 top-full mt-1 w-64 bg-white border border-slate-200 shadow-xl rounded-lg z-[100] p-3">
+            <div className="flex items-center gap-3">
+              
+              {/* ステータス */}
+              <div className="relative shrink-0" ref={filterMenuRef}>
+                <div className="flex items-center gap-2">
+                  <div className="relative">
+                    <button
+                      onClick={() => setActiveMenu(activeMenu === "status" ? null : "status")}
+                      className={`text-slate-600 hover:text-slate-900 px-3 py-1.5 rounded-md border ${advFilters.statuses.length > 0 ? "border-blue-500 bg-blue-50" : "border-slate-200 bg-white"} shadow-sm hover:bg-slate-50 transition-colors flex items-center gap-2 text-xs font-medium h-[32px]`}
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" /> ステータス {advFilters.statuses.length > 0 && `(${advFilters.statuses.length})`}
+                    </button>
+                    {activeMenu === "status" && (
+                      <div className="absolute right-0 top-full mt-1 w-56 bg-white border border-slate-200 shadow-xl rounded-lg z-[100] p-2">
+                        <div className="flex justify-between items-center mb-2 px-1">
+                          <span className="text-xs font-bold text-slate-700">ステータス</span>
+                          <button onClick={() => setAdvFilters(p => ({ ...p, statuses: [] }))} className="text-[10px] text-blue-600 hover:underline">クリア</button>
+                        </div>
+                        <div className="flex flex-col gap-1">
+                          <button onClick={() => setAdvFilters(p => ({ ...p, statuses: ["todo", "in_progress"] }))} className="text-left px-2 py-1.5 text-xs text-blue-700 bg-blue-50 hover:bg-blue-100 rounded mb-1 font-medium">未完了のみ (Todo & 進行中)</button>
+                          {[
+                            { id: "todo", label: "未着手" },
+                            { id: "in_progress", label: "進行中" },
+                            { id: "done", label: "完了" },
+                          ].map((s) => (
+                            <label key={s.id} className="flex items-center gap-2 px-2 py-1.5 hover:bg-slate-50 rounded cursor-pointer">
+                              <input type="checkbox" checked={advFilters.statuses.includes(s.id)} onChange={(e) => {
+                                if (e.target.checked) setAdvFilters(p => ({ ...p, statuses: [...p.statuses, s.id] }));
+                                else setAdvFilters(p => ({ ...p, statuses: p.statuses.filter(x => x !== s.id) }));
+                              }} />
+                              <span className="text-xs text-slate-700">{s.label}</span>
+                            </label>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* 担当者 */}
+                  <div className="relative">
+                    <button
+                      onClick={() => setActiveMenu(activeMenu === "assignee" ? null : "assignee")}
+                      className={`text-slate-600 hover:text-slate-900 px-3 py-1.5 rounded-md border ${advFilters.assignees.length > 0 ? "border-blue-500 bg-blue-50" : "border-slate-200 bg-white"} shadow-sm hover:bg-slate-50 transition-colors flex items-center gap-2 text-xs font-medium h-[32px]`}
+                    >
+                      <User className="w-3.5 h-3.5" /> 担当者 {advFilters.assignees.length > 0 && `(${advFilters.assignees.length})`}
+                    </button>
+                    {activeMenu === "assignee" && (
+                      <div className="absolute right-0 top-full mt-1 w-56 bg-white border border-slate-200 shadow-xl rounded-lg z-[100] p-2">
+                        <div className="flex justify-between items-center mb-2 px-1">
+                          <span className="text-xs font-bold text-slate-700">担当者</span>
+                          <button onClick={() => setAdvFilters(p => ({ ...p, assignees: [] }))} className="text-[10px] text-blue-600 hover:underline">クリア</button>
+                        </div>
+                        <div className="flex flex-col gap-1 max-h-[40vh] overflow-y-auto">
+                          {resources.map((r) => (
+                            <label key={r.id} className="flex items-center gap-2 px-2 py-1.5 hover:bg-slate-50 rounded cursor-pointer">
+                              <input type="checkbox" checked={advFilters.assignees.includes(r.name)} onChange={(e) => {
+                                if (e.target.checked) setAdvFilters(p => ({ ...p, assignees: [...p.assignees, r.name] }));
+                                else setAdvFilters(p => ({ ...p, assignees: p.assignees.filter(x => x !== r.name) }));
+                              }} />
+                              <span className="text-xs text-slate-700">{r.name}</span>
+                            </label>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* 期間 */}
+                  <div className="relative">
+                    <button
+                      onClick={() => setActiveMenu(activeMenu === "period" ? null : "period")}
+                      className={`text-slate-600 hover:text-slate-900 px-3 py-1.5 rounded-md border ${advFilters.periodMode !== "all" ? "border-blue-500 bg-blue-50" : "border-slate-200 bg-white"} shadow-sm hover:bg-slate-50 transition-colors flex items-center gap-2 text-xs font-medium h-[32px]`}
+                    >
+                      <Calendar className="w-3.5 h-3.5" /> 期間 {advFilters.periodMode !== "all" && "(設定中)"}
+                    </button>
+                    {activeMenu === "period" && (
+                      <div className="absolute right-0 top-full mt-1 w-64 bg-white border border-slate-200 shadow-xl rounded-lg z-[100] p-2">
+                        <div className="flex flex-col gap-1 mb-2">
+                          {[
+                            { id: "all", label: "すべての期間" },
+                            { id: "today", label: "今日" },
+                            { id: "this_week", label: "今週" },
+                            { id: "last_week", label: "先週" },
+                            { id: "this_month", label: "今月" },
+                            { id: "last_month", label: "先月" },
+                            { id: "custom", label: "カスタム範囲" },
+                          ].map((pm) => (
+                            <button
+                              key={pm.id}
+                              onClick={() => setAdvFilters(p => ({ ...p, periodMode: pm.id as any }))}
+                              className={`text-left px-2 py-1.5 text-xs rounded transition-colors ${advFilters.periodMode === pm.id ? "bg-blue-600 text-white font-medium" : "text-slate-700 hover:bg-slate-50"}`}
+                            >
+                              {pm.label}
+                            </button>
+                          ))}
+                        </div>
+                        {advFilters.periodMode === "custom" && (
+                          <div className="border-t border-slate-100 pt-2 mt-1 px-1">
+                            <div className="flex flex-col gap-2">
+                              <div>
+                                <label className="text-[10px] text-slate-500 mb-1 block">開始日以降</label>
+                                <input type="date" className="w-full text-xs border border-slate-200 rounded px-2 py-1 outline-none" value={advFilters.periodStart} onChange={e => setAdvFilters(p => ({ ...p, periodStart: e.target.value }))} />
+                              </div>
+                              <div>
+                                <label className="text-[10px] text-slate-500 mb-1 block">終了日以前</label>
+                                <input type="date" className="w-full text-xs border border-slate-200 rounded px-2 py-1 outline-none" value={advFilters.periodEnd} onChange={e => setAdvFilters(p => ({ ...p, periodEnd: e.target.value }))} />
+                              </div>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                  
+                  {hasFilters && (
+                    <button
+                      onClick={() => setAdvFilters({ statuses: [], assignees: [], periodMode: "all", periodStart: "", periodEnd: "" })}
+                      className="text-red-500 hover:text-red-700 px-2 py-1.5 rounded-md hover:bg-red-50 text-[11px] font-medium flex items-center gap-1 border border-transparent transition-colors ml-1"
+                      title="すべてのフィルタをクリア"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                      フィルタ解除
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="relative shrink-0" ref={colMenuRef}>
+                <button
+                  onClick={() => setShowColSettings(!showColSettings)}
+                  className="text-slate-600 hover:text-slate-900 px-3 py-1.5 rounded-md bg-white border border-slate-200 shadow-sm hover:bg-slate-50 transition-colors flex items-center gap-2 text-xs font-medium"
+                  title="表示項目の設定"
+                >
+                  <Columns className="w-3.5 h-3.5" /> 表示項目
+                </button>
+                {showColSettings && (
+                  <div className="absolute right-0 top-full mt-1 w-64 bg-white border border-slate-200 shadow-xl rounded-lg z-[100] p-3">
                   <div className="flex justify-between items-center border-b border-slate-100 pb-2 mb-2">
                     <h3 className="text-sm font-bold text-slate-800">項目の設定</h3>
                     <button
@@ -1033,8 +1315,9 @@ export default function WbsView() {
                 </div>
               </div>
             )}
+            </div>
+            </div>
           </div>
-        </div>
         </div>
         <div className="bg-white rounded-xl shadow-sm border border-slate-200 flex-1 overflow-hidden flex flex-col min-h-0">
           <div className="flex-1 overflow-auto hide-scrollbar relative">
@@ -1046,7 +1329,7 @@ export default function WbsView() {
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200 text-xs text-slate-500 font-bold sticky top-0 z-[60]">
               <th className="p-0 border-r border-slate-200 sticky left-0 z-[70] bg-slate-100 w-12 min-w-[48px] max-w-[48px] shadow-[1px_0_0_0_#e2e8f0]">
-                <div className="px-2 py-2 text-center">No.</div>
+                <div className="flex items-center justify-center h-full min-h-[32px] px-2 text-center">No.</div>
               </th>
               {columns
                 .filter((c) => c.visible)
@@ -1063,33 +1346,35 @@ export default function WbsView() {
                       left: stickyInfo?.isSticky ? stickyInfo.left : undefined,
                     }}
                   >
-                    <div
-                      draggable
-                      onDragStart={(e) => handleColDragStart(e, col.id)}
-                      onDragOver={(e) => handleColDragOver(e, col.id)}
-                      onDrop={(e) => handleColDrop(e, col.id)}
-                      onDragEnter={(e) => {
-                        if (draggedColId) {
-                          e.preventDefault();
-                          setDragOverColId(col.id);
-                        }
-                      }}
-                      onDragEnd={handleColDragEnd}
-                      className="flex justify-between items-center w-full h-full p-2 px-3 cursor-grab active:cursor-grabbing group/th"
-                    >
-                      <span
-                        className={`truncate flex-1 ${["duration", "actualDuration"].includes(col.id) ? "text-right" : "text-center"}`}
+                    <div className="flex flex-col h-full relative">
+                      <div
+                        draggable
+                        onDragStart={(e) => handleColDragStart(e, col.id)}
+                        onDragOver={(e) => handleColDragOver(e, col.id)}
+                        onDrop={(e) => handleColDrop(e, col.id)}
+                        onDragEnter={(e) => {
+                          if (draggedColId) {
+                            e.preventDefault();
+                            setDragOverColId(col.id);
+                          }
+                        }}
+                        onDragEnd={handleColDragEnd}
+                        className="flex justify-between items-center w-full p-2 px-3 cursor-grab active:cursor-grabbing group/th min-h-[32px]"
                       >
-                        {col.label}
-                      </span>
+                        <span
+                          className={`truncate flex-1 ${["duration", "actualDuration"].includes(col.id) ? "text-right" : "text-center"}`}
+                        >
+                          {col.label}
+                        </span>
+                      </div>
+                      <div
+                        onMouseDown={(e) =>
+                          handleColResizeStart(e, col.id, col.width)
+                        }
+                        className="absolute right-0 top-0 bottom-0 w-[5px] cursor-col-resize hover:bg-blue-400 active:bg-blue-600 z-30"
+                        style={{ transform: "translateX(2px)" }}
+                      />
                     </div>
-                    <div
-                      onMouseDown={(e) =>
-                        handleColResizeStart(e, col.id, col.width)
-                      }
-                      className="absolute right-0 top-0 bottom-0 w-[5px] cursor-col-resize hover:bg-blue-400 active:bg-blue-600 z-30"
-                      style={{ transform: "translateX(2px)" }}
-                    />
                   </th>
                   );
                 })}
@@ -1117,15 +1402,15 @@ export default function WbsView() {
               let dragClass = "";
               if (dragOverId === task.id) {
                 if (dropPosition === "before")
-                  dragClass = "border-t-2 border-t-blue-500";
+                  dragClass = "[&>td]:shadow-[inset_0_2px_0_0_#3b82f6]";
                 else if (dropPosition === "after")
-                  dragClass = "border-b-2 border-b-blue-500";
+                  dragClass = "[&>td]:shadow-[inset_0_-2px_0_0_#3b82f6]";
                 else if (dropPosition === "inside")
                   dragClass =
-                    "bg-blue-100/40 outline outline-2 outline-blue-500 z-10 relative";
+                    "[&>td]:bg-blue-100/50 [&>td]:shadow-[inset_0_0_0_2px_#3b82f6] relative z-10";
               }
               if (draggingIds.includes(task.id)) {
-                dragClass += " opacity-50 bg-slate-100";
+                dragClass += " opacity-60 bg-blue-50/40 [&>td]:shadow-[inset_0_0_0_1px_#93c5fd] border-dashed border-blue-200 relative z-20";
               }
 
               return (
@@ -1197,10 +1482,10 @@ export default function WbsView() {
                                     handleDragStart(e, task.id, index)
                                   }
                                   onDragEnd={handleDragEnd}
-                                  className="w-5 flex shrink-0 cursor-grab active:cursor-grabbing opacity-0 group-hover:opacity-100 transition-opacity text-slate-300 hover:text-slate-500 pr-1"
+                                  className="w-5 flex shrink-0 cursor-grab active:cursor-grabbing opacity-30 group-hover:opacity-100 transition-opacity text-slate-400 group-hover:text-blue-500 pr-1"
                                   title="ドラッグして移動"
                                 >
-                                  <GripVertical className="w-3.5 h-3.5" />
+                                  <GripVertical className="w-4 h-4" />
                                 </div>
                                 <div className="w-5 flex shrink-0 justify-center h-full items-center">
                                   {isParent ? (
