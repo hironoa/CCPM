@@ -124,7 +124,7 @@ export default function VersionsView() {
       </div>
 
       {confirmModalId && (
-        <div className="fixed inset-0 bg-slate-900/50 flex items-center justify-center z-50 p-4 animate-in fade-in duration-200">
+        <div className="fixed inset-0 bg-slate-900/50 flex items-center justify-center z-[200] p-4 animate-in fade-in duration-200">
           <div className="bg-white rounded-xl shadow-xl w-full max-w-md overflow-hidden animate-in zoom-in-95 duration-200">
             <div className="p-6">
               <h3 className="text-lg font-bold text-slate-800 mb-2 flex items-center gap-2">

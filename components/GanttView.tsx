@@ -2864,7 +2864,7 @@ export default function GanttView() {
       {/* Custom Confirm Modal for Dependency Deletion */}
       {confirmDeleteConn && (
         <div
-          className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/40 backdrop-blur-sm"
+          className="fixed inset-0 z-[200] flex items-center justify-center bg-slate-900/40 backdrop-blur-sm"
           onMouseDown={(e) => {
             e.stopPropagation();
             setConfirmDeleteConn(null);

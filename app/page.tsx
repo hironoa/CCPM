@@ -254,7 +254,7 @@ export default function Home() {
         <ProjectSettingsModal isOpen={isSettingsModalOpen} onClose={() => setIsSettingsModalOpen(false)} />
 
         {isScheduleModalOpen && (
-          <div className="fixed inset-0 bg-slate-900/50 flex items-center justify-center z-50 p-4">
+          <div className="fixed inset-0 bg-slate-900/50 flex items-center justify-center z-[200] p-4">
             <div className="bg-white rounded-xl shadow-xl w-full max-w-md overflow-hidden relative animate-in fade-in zoom-in duration-200">
               <div className="p-6">
                 <h2 className="text-lg font-bold text-slate-800 mb-2">自動計画の実行</h2>
@@ -326,7 +326,7 @@ export default function Home() {
         )}
 
         {isNewProjectModalOpen && (
-          <div className="fixed inset-0 bg-slate-900/50 flex items-center justify-center z-50 p-4">
+          <div className="fixed inset-0 bg-slate-900/50 flex items-center justify-center z-[200] p-4">
             <div className="bg-white rounded-xl shadow-xl w-full max-w-sm overflow-hidden relative animate-in fade-in zoom-in duration-200">
               <div className="p-6">
                 <h2 className="text-lg font-bold text-slate-800 mb-4">新規プロジェクト</h2>
@@ -368,7 +368,7 @@ export default function Home() {
         )}
 
         {isRenameProjectModalOpen && (
-          <div className="fixed inset-0 bg-slate-900/50 flex items-center justify-center z-50 p-4">
+          <div className="fixed inset-0 bg-slate-900/50 flex items-center justify-center z-[200] p-4">
             <div className="bg-white rounded-xl shadow-xl w-full max-w-sm overflow-hidden relative animate-in fade-in zoom-in duration-200">
               <div className="p-6">
                 <h2 className="text-lg font-bold text-slate-800 mb-4">プロジェクト名の変更</h2>
