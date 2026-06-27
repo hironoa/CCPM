@@ -92,12 +92,25 @@ const defaultColumns: ColumnDef[] = [
 export default function WbsView() {
   const { tasks, resources, addTask, addTasks, updateTask, deleteTask } =
     useStore();
-  const [newTaskName, setNewTaskName] = useState("");
-  const [targetParentId, setTargetParentId] = useState<string | undefined>(
-    undefined,
-  );
 
-  const [columns, setColumns] = useState<ColumnDef[]>(defaultColumns);
+  const [columns, setColumns] = useState<ColumnDef[]>(() => {
+    if (typeof window !== "undefined") {
+      const saved = localStorage.getItem("wbs-columns");
+      if (saved) {
+        try {
+          return JSON.parse(saved);
+        } catch (e) {
+          // ignore
+        }
+      }
+    }
+    return defaultColumns;
+  });
+
+  useEffect(() => {
+    localStorage.setItem("wbs-columns", JSON.stringify(columns));
+  }, [columns]);
+
   const [showColSettings, setShowColSettings] = useState(false);
   const colMenuRef = useRef<HTMLDivElement>(null);
 
@@ -1003,27 +1016,6 @@ export default function WbsView() {
     }
   };
 
-  const handleAddTask = () => {
-    if (newTaskName.trim()) {
-      addTask({
-        name: newTaskName,
-        duration: 8,
-        type: "regular",
-        parentId: targetParentId,
-      });
-      setNewTaskName("");
-      setTargetParentId(undefined); // Reset
-
-      if (targetParentId) {
-        updateTask(targetParentId, { isExpanded: true });
-      }
-    }
-  };
-
-  const targetParentTask = targetParentId
-    ? tasks.find((t) => t.id === targetParentId)
-    : null;
-
   // Calculate Overall Totals
   const filteredLeafTasks = visibleTasks
     .map(vt => vt.task)
@@ -1067,52 +1059,9 @@ export default function WbsView() {
       <div
         className={`flex-1 bg-slate-50/50 p-4 sm:p-6 pb-8 relative flex flex-col min-h-0 ${resizingColId ? "select-none pointer-events-none" : ""}`}
       >
-        <div className="flex flex-col gap-3 relative z-[100] shrink-0 mb-3">
-          {targetParentTask && (
-            <div className="bg-blue-50 border border-blue-200 text-blue-800 px-4 py-2 rounded-md text-sm flex justify-between items-center">
-              <span>
-                「<strong>{targetParentTask.name}</strong>」のサブタスクを追加中
-              </span>
-              <button
-                onClick={() => setTargetParentId(undefined)}
-                className="text-blue-500 hover:text-blue-700 font-medium"
-              >
-                キャンセル
-              </button>
-            </div>
-          )}
-          
-          <div className="flex justify-between items-end w-full mb-3">
-            <div className="flex gap-4 items-end">
-              <div className="w-[300px]">
-                <label className="block text-xs font-medium text-slate-700 mb-1 flex items-center gap-2">
-                  <span>タスク一括追加</span>
-                  <span className="text-[10px] font-normal text-slate-400 bg-slate-100 px-1.5 py-0.5 rounded">
-                    複数セルのコピペにも対応してます
-                  </span>
-                </label>
-                <input
-                  type="text"
-                  value={newTaskName}
-                  onChange={(e) => setNewTaskName(e.target.value)}
-                  className="w-full border border-slate-200 rounded-md px-3 py-1.5 text-xs focus:ring-1 focus:ring-blue-500 outline-none"
-                  placeholder="新しいタスク名 (Enterで追加)..."
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") handleAddTask();
-                  }}
-                />
-              </div>
-              <button
-                onClick={handleAddTask}
-                className="bg-blue-600 text-white px-3 py-1.5 rounded-md hover:bg-blue-700 flex items-center gap-1.5 text-xs font-medium shrink-0 h-[32px]"
-              >
-                <Plus className="w-4 h-4" /> 追加
-              </button>
-            </div>
-
-            <div className="flex items-center gap-3">
-              
-              {/* ステータス */}
+        <div className="flex flex-col relative z-[100] shrink-0 mb-2">
+          <div className="flex justify-between items-end w-full">
+              {/* ステータス等フィルター (左側) */}
               <div className="relative shrink-0" ref={filterMenuRef}>
                 <div className="flex items-center gap-2">
                   <div className="relative">
@@ -1123,7 +1072,7 @@ export default function WbsView() {
                       <CheckCircle2 className="w-3.5 h-3.5" /> ステータス {advFilters.statuses.length > 0 && `(${advFilters.statuses.length})`}
                     </button>
                     {activeMenu === "status" && (
-                      <div className="absolute right-0 top-full mt-1 w-56 bg-white border border-slate-200 shadow-xl rounded-lg z-[100] p-2">
+                      <div className="absolute left-0 top-full mt-1 w-56 bg-white border border-slate-200 shadow-xl rounded-lg z-[100] p-2">
                         <div className="flex justify-between items-center mb-2 px-1">
                           <span className="text-xs font-bold text-slate-700">ステータス</span>
                           <button onClick={() => setAdvFilters(p => ({ ...p, statuses: [] }))} className="text-[10px] text-blue-600 hover:underline">クリア</button>
@@ -1157,7 +1106,7 @@ export default function WbsView() {
                       <User className="w-3.5 h-3.5" /> 担当者 {advFilters.assignees.length > 0 && `(${advFilters.assignees.length})`}
                     </button>
                     {activeMenu === "assignee" && (
-                      <div className="absolute right-0 top-full mt-1 w-56 bg-white border border-slate-200 shadow-xl rounded-lg z-[100] p-2">
+                      <div className="absolute left-0 top-full mt-1 w-56 bg-white border border-slate-200 shadow-xl rounded-lg z-[100] p-2">
                         <div className="flex justify-between items-center mb-2 px-1">
                           <span className="text-xs font-bold text-slate-700">担当者</span>
                           <button onClick={() => setAdvFilters(p => ({ ...p, assignees: [] }))} className="text-[10px] text-blue-600 hover:underline">クリア</button>
@@ -1186,7 +1135,7 @@ export default function WbsView() {
                       <Calendar className="w-3.5 h-3.5" /> 期間 {advFilters.periodMode !== "all" && "(設定中)"}
                     </button>
                     {activeMenu === "period" && (
-                      <div className="absolute right-0 top-full mt-1 w-64 bg-white border border-slate-200 shadow-xl rounded-lg z-[100] p-2">
+                      <div className="absolute left-0 top-full mt-1 w-64 bg-white border border-slate-200 shadow-xl rounded-lg z-[100] p-2">
                         <div className="flex flex-col gap-1 mb-2">
                           {[
                             { id: "all", label: "すべての期間" },
@@ -1237,6 +1186,7 @@ export default function WbsView() {
                 </div>
               </div>
 
+            <div className="flex items-center gap-3">
               <div className="relative shrink-0" ref={colMenuRef}>
                 <button
                   onClick={() => setShowColSettings(!showColSettings)}
@@ -2273,12 +2223,13 @@ export default function WbsView() {
                                 </button>
                                 <button
                                   onClick={() => {
-                                    setTargetParentId(task.id);
-                                    (
-                                      document.querySelector(
-                                        'input[type="text"]',
-                                      ) as HTMLElement
-                                    )?.focus();
+                                    addTask({
+                                      name: "新しいタスク",
+                                      duration: 8,
+                                      type: "regular",
+                                      parentId: task.id,
+                                    });
+                                    updateTask(task.id, { isExpanded: true });
                                   }}
                                   className="p-1 text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 rounded mx-0.5"
                                   title="サブタスクを追加"
