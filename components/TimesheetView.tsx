@@ -45,7 +45,7 @@ export default function TimesheetView() {
     if (currentUser && currentUser !== selectedResourceId && currentUser !== "Local User") {
       setSelectedResourceId(currentUser);
     }
-  }, [currentUser]);
+  }, [currentUser, selectedResourceId]);
 
   // selectedResourceIdが空だったり存在しないidになった場合、最初の担当者にする
   useMemo(() => {
@@ -102,8 +102,6 @@ export default function TimesheetView() {
     leafTasks,
     dailyLogs,
     currentWeekDays,
-    selectedResourceId,
-    viewMode,
     selectedStatus,
   ]);
 

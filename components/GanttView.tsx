@@ -630,10 +630,12 @@ export default function GanttView() {
   const [draggedColId, setDraggedColId] = useState<string | null>(null);
   const [dragOverColId, setDragOverColId] = useState<string | null>(null);
 
+  const colDragTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+
   const handleColDragStart = (e: React.DragEvent, colId: string) => {
     setDraggedColId(colId);
     e.dataTransfer.effectAllowed = "move";
-    setTimeout(() => setDragOverColId(colId), 0);
+    colDragTimeoutRef.current = setTimeout(() => setDragOverColId(colId), 0);
   };
 
   const handleColDragOver = (e: React.DragEvent, colId: string) => {
@@ -664,6 +666,10 @@ export default function GanttView() {
   };
 
   const handleColDragEnd = () => {
+    if (colDragTimeoutRef.current) {
+      clearTimeout(colDragTimeoutRef.current);
+      colDragTimeoutRef.current = null;
+    }
     setDraggedColId(null);
     setDragOverColId(null);
   };
@@ -685,6 +691,8 @@ export default function GanttView() {
     setColumns(newCols);
   };
 
+  const dragTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+
   const handleDragStart = (e: React.DragEvent<HTMLElement>, id: string) => {
     const idsToDrag = [id];
     e.dataTransfer.setData(
@@ -692,7 +700,7 @@ export default function GanttView() {
       JSON.stringify({ type: "task", ids: idsToDrag }),
     );
     e.dataTransfer.effectAllowed = "move";
-    setTimeout(() => setDraggingIds(idsToDrag), 0);
+    dragTimeoutRef.current = setTimeout(() => setDraggingIds(idsToDrag), 0);
   };
 
   const handleDragOver = (e: React.DragEvent<HTMLDivElement>, id: string) => {
@@ -745,6 +753,10 @@ export default function GanttView() {
   };
 
   const handleDragEnd = () => {
+    if (dragTimeoutRef.current) {
+      clearTimeout(dragTimeoutRef.current);
+      dragTimeoutRef.current = null;
+    }
     setDraggingIds([]);
     setDragOverId(null);
     setDropPosition(null);
@@ -1323,7 +1335,8 @@ export default function GanttView() {
     if (
       target.tagName === "INPUT" ||
       target.tagName === "BUTTON" ||
-      target.closest("[data-no-pan]")
+      target.closest("[data-no-pan]") ||
+      target.closest("[draggable]")
     ) {
       return;
     }
@@ -1514,7 +1527,7 @@ export default function GanttView() {
       });
     });
     return lines;
-  }, [visibleTasks, projectStartDate, extraPastDays]);
+  }, [visibleTasks, tasks, projectStartDate, extraPastDays]);
 
   if (!isMounted) {
     return (
@@ -1864,6 +1877,7 @@ export default function GanttView() {
                 <div
                   className="shrink-0 border-r border-slate-200 sticky left-0 bg-slate-50 z-40 flex items-stretch shadow-[2px_0_4px_rgba(0,0,0,0.02)] h-full"
                   style={{ width: leftPaneWidth }}
+                  data-no-pan="true"
                 >
                   {columns
                     .filter((c) => c.visible)
@@ -2158,12 +2172,12 @@ export default function GanttView() {
                   let dragClass = "";
                   if (dragOverId === task.id) {
                     if (dropPosition === "before")
-                      dragClass = "border-t-2 border-t-blue-500";
+                      dragClass = "after:absolute after:inset-x-0 after:top-0 after:h-0.5 after:bg-blue-500 after:z-[100]";
                     else if (dropPosition === "after")
-                      dragClass = "border-b-2 border-b-blue-500";
+                      dragClass = "after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:bg-blue-500 after:z-[100]";
                     else if (dropPosition === "inside")
                       dragClass =
-                        "bg-blue-100/40 outline outline-2 outline-blue-500 z-10";
+                        "bg-blue-100/40 outline outline-2 outline-blue-500 z-[100]";
                   }
                   if (draggingIds.includes(task.id)) {
                     dragClass += " opacity-50 bg-slate-100";
@@ -2180,6 +2194,7 @@ export default function GanttView() {
                       <div
                         className="shrink-0 border-b border-r border-slate-200 sticky left-0 bg-white group-hover:bg-slate-50 z-20 flex items-stretch text-sm shadow-[2px_0_4px_rgba(0,0,0,0.02)] transition-colors h-full"
                         style={{ width: leftPaneWidth }}
+                        data-no-pan="true"
                       >
                         {columns.filter((c) => c.visible).map((col) => {
                           if (col.id === 'name') {
@@ -2196,7 +2211,7 @@ export default function GanttView() {
                                   draggable
                                   onDragStart={(e) => handleDragStart(e, task.id)}
                                   onDragEnd={handleDragEnd}
-                                  className="w-4 flex shrink-0 cursor-grab active:cursor-grabbing opacity-0 group-hover:opacity-100 transition-opacity text-slate-300 hover:text-slate-500 mr-1"
+                                  className="w-4 flex shrink-0 cursor-grab active:cursor-grabbing opacity-30 group-hover:opacity-100 transition-opacity text-slate-400 group-hover:text-blue-500 mr-1"
                                   title="ドラッグして移動"
                                 >
                                   <GripVertical className="w-3.5 h-3.5" />

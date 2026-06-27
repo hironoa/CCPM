@@ -654,6 +654,9 @@ export const useStore = create<State>((set, get) => ({
         lateFinish: t.lateFinish ? new Date(t.lateFinish) : undefined,
         manualStartDate: t.manualStartDate ? new Date(t.manualStartDate) : undefined,
         manualEndDate: t.manualEndDate ? new Date(t.manualEndDate) : undefined,
+        baselineEarlyStart: t.baselineEarlyStart ? new Date(t.baselineEarlyStart) : undefined,
+        baselineEarlyFinish: t.baselineEarlyFinish ? new Date(t.baselineEarlyFinish) : undefined,
+        baselineEndOfFeedingBuffer: t.baselineEndOfFeedingBuffer ? new Date(t.baselineEndOfFeedingBuffer) : undefined,
       }));
       
       let parsedBufferConfig = {
@@ -1388,6 +1391,9 @@ export const useStore = create<State>((set, get) => ({
         lateFinish: t.lateFinish ? new Date(t.lateFinish) : undefined,
         manualStartDate: t.manualStartDate ? new Date(t.manualStartDate) : undefined,
         manualEndDate: t.manualEndDate ? new Date(t.manualEndDate) : undefined,
+        baselineEarlyStart: t.baselineEarlyStart ? new Date(t.baselineEarlyStart) : undefined,
+        baselineEarlyFinish: t.baselineEarlyFinish ? new Date(t.baselineEarlyFinish) : undefined,
+        baselineEndOfFeedingBuffer: t.baselineEndOfFeedingBuffer ? new Date(t.baselineEndOfFeedingBuffer) : undefined,
       };
     });
 

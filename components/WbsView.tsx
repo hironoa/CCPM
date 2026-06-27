@@ -200,10 +200,12 @@ export default function WbsView() {
   const [draggedColId, setDraggedColId] = useState<string | null>(null);
   const [dragOverColId, setDragOverColId] = useState<string | null>(null);
 
+  const colDragTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+
   const handleColDragStart = (e: React.DragEvent, colId: string) => {
     setDraggedColId(colId);
     e.dataTransfer.effectAllowed = "move";
-    setTimeout(() => setDragOverColId(colId), 0);
+    colDragTimeoutRef.current = setTimeout(() => setDragOverColId(colId), 0);
   };
 
   const handleColDragOver = (e: React.DragEvent, colId: string) => {
@@ -233,6 +235,10 @@ export default function WbsView() {
   };
 
   const handleColDragEnd = () => {
+    if (colDragTimeoutRef.current) {
+      clearTimeout(colDragTimeoutRef.current);
+      colDragTimeoutRef.current = null;
+    }
     setDraggedColId(null);
     setDragOverColId(null);
   };
@@ -343,6 +349,8 @@ export default function WbsView() {
     "before" | "after" | "inside" | null
   >(null);
 
+  const dragTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+
   const handleDragStart = (
     e: React.DragEvent<HTMLElement>,
     id: string,
@@ -370,7 +378,7 @@ export default function WbsView() {
       JSON.stringify({ type: "task", ids: idsToDrag }),
     );
     e.dataTransfer.effectAllowed = "move";
-    setTimeout(() => setDraggingIds(idsToDrag), 0);
+    dragTimeoutRef.current = setTimeout(() => setDraggingIds(idsToDrag), 0);
   };
 
   const handleDragOver = (
@@ -427,6 +435,10 @@ export default function WbsView() {
   };
 
   const handleDragEnd = () => {
+    if (dragTimeoutRef.current) {
+      clearTimeout(dragTimeoutRef.current);
+      dragTimeoutRef.current = null;
+    }
     setDraggingIds([]);
     setDragOverId(null);
     setDropPosition(null);

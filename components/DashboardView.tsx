@@ -95,7 +95,7 @@ export default function DashboardView() {
       totalActualH: Math.round(totalActual * 10) / 10,
       totalRemainingH: Math.round(totalRemaining * 10) / 10,
     };
-  }, [tasks, workingHoursPerDay]);
+  }, [tasks]);
 
   return (
     <div className="flex flex-col h-full bg-slate-50/30 overflow-y-auto w-full p-4 sm:p-6 gap-6 relative">
