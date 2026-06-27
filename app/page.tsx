@@ -1,7 +1,7 @@
 'use client';
 import { useState, useEffect } from 'react';
 import { useStore } from '@/lib/store';
-import { LayoutDashboard, GanttChartSquare, Network, KanbanSquare, TrendingUp, Users, ListTree, LineChart, MessageCircle, Clock, Upload, Wand2, History, CheckCircle2, ChevronLeft, ChevronRight, Database, FolderSync, ChevronDown } from 'lucide-react';
+import { LayoutDashboard, GanttChartSquare, Network, KanbanSquare, TrendingUp, Users, ListTree, LineChart, MessageCircle, Clock, Upload, Wand2, History, CheckCircle2, ChevronLeft, ChevronRight, Database, FolderSync, ChevronDown, Settings } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import KanbanView from '@/components/KanbanView';
 import FeverView from '@/components/FeverView';
@@ -10,6 +10,7 @@ import WbsView from '@/components/WbsView';
 import DashboardView from '@/components/DashboardView';
 import DailyScrumView from '@/components/DailyScrumView';
 import ImportModal from '@/components/ImportModal';
+import ProjectSettingsModal from '@/components/ProjectSettingsModal';
 import LogsView from '@/components/LogsView';
 import VersionsView from '@/components/VersionsView';
 
@@ -24,6 +25,7 @@ export default function Home() {
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [isScheduleModalOpen, setIsScheduleModalOpen] = useState(false);
+  const [isSettingsModalOpen, setIsSettingsModalOpen] = useState(false);
   const [isNewProjectModalOpen, setIsNewProjectModalOpen] = useState(false);
   const [isRenameProjectModalOpen, setIsRenameProjectModalOpen] = useState(false);
   const [newProjectName, setNewProjectName] = useState("");
@@ -172,25 +174,6 @@ export default function Home() {
             {activeView === 'gantt' && <span className="ml-2 text-xs font-medium bg-blue-100/50 text-blue-700 px-2 py-0.5 rounded-full border border-blue-200/50">Interactive</span>}
           </div>
           <div className="flex items-center gap-3 ml-auto overflow-x-auto whitespace-nowrap scrollbar-hide shrink-0 pb-1 -mb-1">
-             <div className="flex items-center gap-2 pr-4 border-r border-slate-200 shrink-0">
-               <label htmlFor="global-working-hours" className="text-sm font-medium text-slate-600 border-b border-transparent border-dashed cursor-help" title="1日の稼働時間（スケジュール計算やドラッグ時のリサイズ単位の基準になります）">
-                 稼働時間/日 (h)
-               </label>
-               <input
-                 id="global-working-hours"
-                 type="number"
-                 min="1"
-                 max="24"
-                 value={workingHoursPerDay}
-                 onChange={(e) => {
-                   const v = Number(e.target.value);
-                   if (v >= 1 && v <= 24) {
-                     useStore.getState().setWorkingHoursPerDay(Math.round(v));
-                   }
-                 }}
-                 className="w-16 h-8 text-sm font-medium border border-slate-200 rounded-md px-2 text-right focus:outline-none focus:ring-2 focus:ring-blue-500/50"
-               />
-             </div>
              <div className="flex items-center gap-2 mr-4 border-r border-slate-200 pr-4 shrink-0">
                <span className="text-sm font-medium text-slate-500 whitespace-nowrap">ユーザー:</span>
                <select
@@ -244,6 +227,13 @@ export default function Home() {
                 <Upload className="w-4 h-4" />
                 インポート
              </button>
+             <button
+                onClick={() => setIsSettingsModalOpen(true)}
+                className="p-1.5 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-md transition-colors"
+                title="プロジェクト設定"
+             >
+                <Settings className="w-5 h-5" />
+             </button>
           </div>
         </header>
         <div className="flex-1 flex flex-col min-h-0 relative bg-white">
@@ -261,6 +251,7 @@ export default function Home() {
            {activeView === 'versions' && <VersionsView />}
         </div>
         <ImportModal isOpen={isImportModalOpen} onClose={() => setIsImportModalOpen(false)} />
+        <ProjectSettingsModal isOpen={isSettingsModalOpen} onClose={() => setIsSettingsModalOpen(false)} />
 
         {isScheduleModalOpen && (
           <div className="fixed inset-0 bg-slate-900/50 flex items-center justify-center z-50 p-4">

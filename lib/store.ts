@@ -623,7 +623,7 @@ export const useStore = create<State>((set, get) => ({
         feedingBufferMode: "task",
       },
       projectStartDate: new Date().toISOString(),
-      workingHoursPerDay: 8,
+      workingHoursPerDay: 6,
       ganttSettings: defaultGanttSettings,
       versions: [],
     };
@@ -693,7 +693,7 @@ export const useStore = create<State>((set, get) => ({
         bufferConfig: parsedBufferConfig,
         ganttSettings: data.ganttSettings || defaultGanttSettings,
         projectStartDate,
-        workingHoursPerDay: data.workingHoursPerDay || 8,
+        workingHoursPerDay: data.workingHoursPerDay || 6,
         isLoading: false,
       });
       get().recalculateSchedule(projectStartDate);
@@ -1468,7 +1468,7 @@ export const useStore = create<State>((set, get) => ({
           }
         : defaultGanttSettings,
       projectStartDate,
-      workingHoursPerDay: data.workingHoursPerDay || 8,
+      workingHoursPerDay: data.workingHoursPerDay || 6,
       versions: [...get().versions, newVersion].slice(-50),
     });
 
