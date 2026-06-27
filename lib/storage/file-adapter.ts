@@ -12,6 +12,13 @@ export class FileStorageAdapter implements PersistenceAdapter {
     return this.dirHandle !== null;
   }
 
+  getConnectedPath(): string | null {
+    if (this.dirHandle) {
+      return this.dirHandle.name;
+    }
+    return null;
+  }
+
   async connect(): Promise<void> {
     if (typeof window === "undefined" || !("showDirectoryPicker" in window)) {
       throw new Error("お使いのブラウザはFile System Access APIをサポートしていません。別のブラウザをお試しください。");

@@ -20,7 +20,7 @@ const PertView = dynamic(() => import('@/components/PertView'), { ssr: false });
 const EvmView = dynamic(() => import('@/components/EvmView'), { ssr: false });
 
 export default function Home() {
-  const { isLoading, loadWorkspace, activeView, setActiveView, storageProviderId, switchStorageProvider, projects, currentProjectId, currentProjectName, switchProject, createProject, updateProjectName, deleteProject } = useStore();
+  const { isLoading, loadWorkspace, activeView, setActiveView, storageProviderId, storageConnectedPath, switchStorageProvider, projects, currentProjectId, currentProjectName, switchProject, createProject, updateProjectName, deleteProject } = useStore();
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [isScheduleModalOpen, setIsScheduleModalOpen] = useState(false);
@@ -171,8 +171,8 @@ export default function Home() {
             </h1>
             {activeView === 'gantt' && <span className="ml-2 text-xs font-medium bg-blue-100/50 text-blue-700 px-2 py-0.5 rounded-full border border-blue-200/50">Interactive</span>}
           </div>
-          <div className="flex items-center gap-3 ml-auto">
-             <div className="flex items-center gap-2 pr-4 border-r border-slate-200">
+          <div className="flex items-center gap-3 ml-auto overflow-x-auto whitespace-nowrap scrollbar-hide shrink-0 pb-1 -mb-1">
+             <div className="flex items-center gap-2 pr-4 border-r border-slate-200 shrink-0">
                <label htmlFor="global-working-hours" className="text-sm font-medium text-slate-600 border-b border-transparent border-dashed cursor-help" title="1日の稼働時間（スケジュール計算やドラッグ時のリサイズ単位の基準になります）">
                  稼働時間/日 (h)
                </label>
@@ -191,7 +191,7 @@ export default function Home() {
                  className="w-16 h-8 text-sm font-medium border border-slate-200 rounded-md px-2 text-right focus:outline-none focus:ring-2 focus:ring-blue-500/50"
                />
              </div>
-             <div className="flex items-center gap-2 mr-4 border-r border-slate-200 pr-4 hidden md:flex">
+             <div className="flex items-center gap-2 mr-4 border-r border-slate-200 pr-4 shrink-0">
                <span className="text-sm font-medium text-slate-500 whitespace-nowrap">ユーザー:</span>
                <select
                  value={currentUser || ''}
@@ -204,23 +204,31 @@ export default function Home() {
                  ))}
                </select>
              </div>
-             <div className="flex items-center gap-2 mr-2 border-r border-slate-200 pr-4 hidden sm:flex">
-               <Database className="w-4 h-4 text-slate-400" />
-               <select
-                 value={storageProviderId || 'local'}
-                 onChange={(e) => {
-                   const val = e.target.value;
-                   if (val === 'file') {
-                      switchStorageProvider('file');
-                   } else {
-                      switchStorageProvider(val);
-                   }
-                 }}
-                 className="bg-transparent text-sm font-medium text-slate-700 outline-none cursor-pointer"
-               >
-                 <option value="local">ブラウザ内部保存</option>
-                 <option value="file">ローカル/共有フォルダ連携</option>
-               </select>
+             <div className="flex flex-col items-end justify-center gap-1 mr-2 border-r border-slate-200 pr-4 shrink-0">
+               <div className="flex items-center gap-2">
+                 <Database className="w-4 h-4 text-slate-400" />
+                 <select
+                   value={storageProviderId || 'local'}
+                   onChange={(e) => {
+                     const val = e.target.value;
+                     if (val === 'file') {
+                        switchStorageProvider('file');
+                     } else {
+                        switchStorageProvider(val);
+                     }
+                   }}
+                   className="bg-transparent text-sm font-medium text-slate-700 outline-none cursor-pointer"
+                 >
+                   <option value="local">ブラウザ内部保存</option>
+                   <option value="file">ローカル/共有フォルダ連携</option>
+                 </select>
+               </div>
+               {storageProviderId === 'file' && storageConnectedPath && (
+                 <div className="flex items-center gap-1 text-[10px] text-slate-500 font-medium bg-slate-100 px-1.5 py-0.5 rounded" title={`接続中フォルダ: ${storageConnectedPath}`}>
+                   <FolderSync className="w-3 h-3 text-blue-500" />
+                   <span className="truncate max-w-[120px]">{storageConnectedPath}</span>
+                 </div>
+               )}
              </div>
              <button
                 onClick={() => setIsScheduleModalOpen(true)}

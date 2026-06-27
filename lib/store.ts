@@ -216,6 +216,7 @@ export interface State {
   setActiveView: (view: State["activeView"]) => void;
   recalculateSchedule: (projectStartDate: Date) => void;
   storageProviderId: string;
+  storageConnectedPath: string | null;
   switchStorageProvider: (id: string, isNew?: boolean) => Promise<void>;
 }
 
@@ -540,18 +541,25 @@ export const useStore = create<State>((set, get) => ({
     feedingBufferMode: "task",
   },
   storageProviderId: "local",
+  storageConnectedPath: null,
 
   switchStorageProvider: async (id: string, isNew?: boolean) => {
     try {
       await storageManager.setAdapter(id);
       set({ isLoading: true });
-      set({ storageProviderId: storageManager.getActiveAdapterId() });
+      set({ 
+        storageProviderId: storageManager.getActiveAdapterId(),
+        storageConnectedPath: storageManager.getAdapter().getConnectedPath?.() || null
+      });
       await get().loadWorkspace();
     } catch (e: any) {
       console.error("ストレージ変更に失敗しました", e);
       alert(`ストレージの変更に失敗しました。\n\n詳細: ${e.message || String(e)}`);
       // Revert select display
-      set({ storageProviderId: storageManager.getActiveAdapterId() });
+      set({ 
+        storageProviderId: storageManager.getActiveAdapterId(),
+        storageConnectedPath: storageManager.getAdapter().getConnectedPath?.() || null
+      });
     } finally {
       set({ isLoading: false });
     }
@@ -565,7 +573,12 @@ export const useStore = create<State>((set, get) => ({
         adapter.listProjects(),
         adapter.loadGlobalUsers()
       ]);
-      set({ projects, globalUsers });
+      set({ 
+        projects, 
+        globalUsers,
+        storageProviderId: storageManager.getActiveAdapterId(),
+        storageConnectedPath: adapter.getConnectedPath?.() || null
+      });
 
       const currentId = get().currentProjectId;
       if (projects.length > 0) {

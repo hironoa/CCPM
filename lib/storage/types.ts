@@ -17,6 +17,9 @@ export interface PersistenceAdapter {
   /** 利用可能かどうか判定（設定済み、接続済みなど） */
   isReady(): boolean;
   
+  /** 接続中のパスまたは識別子を取得（表示用） */
+  getConnectedPath?(): string | null;
+  
   /** プロジェクトの一覧を取得 */
   listProjects(): Promise<ProjectInfo[]>;
   
