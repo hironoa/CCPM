@@ -79,6 +79,14 @@ const DraggableTaskBar = ({
       : Math.max(0, task.duration - actual);
   const expectedTotal = isParent ? task.duration : actual + remaining;
 
+  const effectiveWorkingHours = useMemo(() => {
+    if (task.resourceId) {
+      const res = useStore.getState().resources.find(r => r.id === task.resourceId);
+      if (res && res.capacity) return res.capacity;
+    }
+    return workingHoursPerDay;
+  }, [task.resourceId, workingHoursPerDay]);
+
   const [isResizing, setIsResizing] = useState(false);
   const [localDuration, setLocalDuration] = useState(expectedTotal);
 
@@ -127,15 +135,15 @@ const DraggableTaskBar = ({
       const diffX = currentX - startX;
       let dayDiff = diffX / DayWidth;
 
-      const targetDuration = initialDuration - dayDiff * workingHoursPerDay;
+      const targetDuration = initialDuration - dayDiff * effectiveWorkingHours;
       const newDuration = Math.max(
-        workingHoursPerDay,
-        Math.round(targetDuration / workingHoursPerDay) * workingHoursPerDay,
+        effectiveWorkingHours,
+        Math.round(targetDuration / effectiveWorkingHours) * effectiveWorkingHours,
       );
 
       // Re-calculate actualDayDiff based on the clamped newDuration
       const actualDayDiff =
-        (initialDuration - newDuration) / workingHoursPerDay;
+        (initialDuration - newDuration) / effectiveWorkingHours;
       const newOffset = initialOffset + actualDayDiff;
 
       setLocalDuration(newDuration);
@@ -152,13 +160,13 @@ const DraggableTaskBar = ({
       const diffX = currentX - startX;
       let dayDiff = diffX / DayWidth;
 
-      const targetDuration = initialDuration - dayDiff * workingHoursPerDay;
+      const targetDuration = initialDuration - dayDiff * effectiveWorkingHours;
       const newDuration = Math.max(
-        workingHoursPerDay,
-        Math.round(targetDuration / workingHoursPerDay) * workingHoursPerDay,
+        effectiveWorkingHours,
+        Math.round(targetDuration / effectiveWorkingHours) * effectiveWorkingHours,
       );
       const actualDayDiff =
-        (initialDuration - newDuration) / workingHoursPerDay;
+        (initialDuration - newDuration) / effectiveWorkingHours;
       const newOffset = initialOffset + actualDayDiff;
 
       if (newDuration !== initialDuration || newOffset !== initialOffset) {
@@ -216,7 +224,7 @@ const DraggableTaskBar = ({
         : Math.max(0, task.duration - actualLocal);
     const expectedTotalLocal = actualLocal + remainingLocal;
     const displayDuration = expectedTotalLocal;
-    const widthPx = (displayDuration / workingHoursPerDay) * DayWidth;
+    const widthPx = (displayDuration / effectiveWorkingHours) * DayWidth;
 
     const onMouseMove = (moveEvent: MouseEvent) => {
       const currentScroll = scrollContainer ? scrollContainer.scrollLeft : 0;
@@ -273,10 +281,10 @@ const DraggableTaskBar = ({
       const currentX = moveEvent.clientX + currentScroll;
       const diffX = currentX - startX;
       const dayDiff = diffX / DayWidth;
-      const targetDuration = initialDuration + dayDiff * workingHoursPerDay;
+      const targetDuration = initialDuration + dayDiff * effectiveWorkingHours;
       const newDuration = Math.max(
-        workingHoursPerDay,
-        Math.round(targetDuration / workingHoursPerDay) * workingHoursPerDay,
+        effectiveWorkingHours,
+        Math.round(targetDuration / effectiveWorkingHours) * effectiveWorkingHours,
       );
       setLocalDuration(newDuration);
     };
@@ -290,10 +298,10 @@ const DraggableTaskBar = ({
       const currentX = upEvent.clientX + currentScroll;
       const diffX = currentX - startX;
       const dayDiff = diffX / DayWidth;
-      const targetDuration = initialDuration + dayDiff * workingHoursPerDay;
+      const targetDuration = initialDuration + dayDiff * effectiveWorkingHours;
       const newDuration = Math.max(
-        workingHoursPerDay,
-        Math.round(targetDuration / workingHoursPerDay) * workingHoursPerDay,
+        effectiveWorkingHours,
+        Math.round(targetDuration / effectiveWorkingHours) * effectiveWorkingHours,
       );
 
       if (newDuration !== initialDuration) {
@@ -374,7 +382,7 @@ const DraggableTaskBar = ({
   if (isResizing || isResizingLeft || isMoving) {
     const startMs =
       projectStartDate.getTime() + currentStartOffset * 24 * 60 * 60 * 1000;
-    const endMs = addWorkingHoursMs(startMs, displayDuration);
+    const endMs = addWorkingHoursMs(startMs, displayDuration, effectiveWorkingHours);
     widthPx = Math.max(
       DayWidth,
       ((endMs - startMs) / (24 * 60 * 60 * 1000)) * DayWidth,
@@ -386,9 +394,9 @@ const DraggableTaskBar = ({
           (24 * 60 * 60 * 1000)) *
         DayWidth;
       if (widthPx === 0 && displayDuration > 0)
-        widthPx = (displayDuration / workingHoursPerDay) * DayWidth;
+        widthPx = (displayDuration / effectiveWorkingHours) * DayWidth;
     } else {
-      widthPx = (displayDuration / workingHoursPerDay) * DayWidth;
+      widthPx = (displayDuration / effectiveWorkingHours) * DayWidth;
     }
   }
 

@@ -204,7 +204,7 @@ export default function Home() {
                  ))}
                </select>
              </div>
-             <div className="flex flex-col items-end justify-center gap-1 mr-2 border-r border-slate-200 pr-4 shrink-0">
+             <div className="flex items-center gap-3 mr-2 border-r border-slate-200 pr-4 shrink-0">
                <div className="flex items-center gap-2">
                  <Database className="w-4 h-4 text-slate-400" />
                  <select
@@ -224,9 +224,9 @@ export default function Home() {
                  </select>
                </div>
                {storageProviderId === 'file' && storageConnectedPath && (
-                 <div className="flex items-center gap-1 text-[10px] text-slate-500 font-medium bg-slate-100 px-1.5 py-0.5 rounded" title={`接続中フォルダ: ${storageConnectedPath}`}>
-                   <FolderSync className="w-3 h-3 text-blue-500" />
-                   <span className="truncate max-w-[120px]">{storageConnectedPath}</span>
+                 <div className="flex items-center gap-1.5 text-xs text-slate-500 font-medium bg-slate-100 px-2 py-1 rounded" title={`接続中フォルダ: ${storageConnectedPath}`}>
+                   <FolderSync className="w-3.5 h-3.5 text-blue-500" />
+                   <span className="truncate max-w-[150px]">{storageConnectedPath}</span>
                  </div>
                )}
              </div>
