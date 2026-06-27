@@ -31,8 +31,14 @@ export default function ProjectSettingsModal({
   };
 
   return (
-    <div className="fixed inset-0 bg-slate-900/50 flex items-center justify-center z-[200] p-4">
-      <div className="bg-white rounded-xl shadow-xl w-full max-w-md overflow-hidden animate-in fade-in zoom-in duration-200">
+    <div 
+      className="fixed inset-0 bg-slate-900/50 flex items-center justify-center z-[200] p-4"
+      onMouseDown={onClose}
+    >
+      <div 
+        className="bg-white rounded-xl shadow-xl w-full max-w-md overflow-hidden animate-in fade-in zoom-in duration-200"
+        onMouseDown={(e) => e.stopPropagation()}
+      >
         <div className="flex items-center justify-between p-4 border-b border-slate-200 bg-slate-50">
           <h2 className="text-lg font-bold text-slate-800">プロジェクト設定</h2>
           <button
