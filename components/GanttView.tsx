@@ -2772,6 +2772,7 @@ export default function GanttView() {
                                   >
                                     <option value="todo">TODO</option>
                                     <option value="in_progress">進行中</option>
+                                    <option value="on_hold">保留</option>
                                     <option value="done">完了</option>
                                   </select>
                                 </div>

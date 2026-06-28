@@ -25,6 +25,7 @@ import { Flame } from "lucide-react";
 const statuses: { id: TaskStatus; title: string; color: string }[] = [
   { id: "todo", title: "未着手", color: "bg-slate-100 border-slate-200" },
   { id: "in_progress", title: "進行中", color: "bg-blue-50 border-blue-200" },
+  { id: "on_hold", title: "保留/待ち", color: "bg-orange-50 border-orange-200" },
   { id: "done", title: "完了", color: "bg-green-50 border-green-200" },
 ];
 
@@ -138,7 +139,7 @@ function Column({
       <div className="p-4 font-bold border-b border-inherit text-slate-700 flex justify-between items-center bg-white/40 rounded-t-xl">
         <div className="flex items-center gap-2">
           <div
-            className={`w-2 h-2 rounded-full ${status.id === "todo" ? "bg-slate-400" : status.id === "in_progress" ? "bg-blue-500" : "bg-green-500"}`}
+            className={`w-2 h-2 rounded-full ${status.id === "todo" ? "bg-slate-400" : status.id === "in_progress" ? "bg-blue-500" : status.id === "on_hold" ? "bg-orange-500" : "bg-green-500"}`}
           />
           {status.title}
         </div>

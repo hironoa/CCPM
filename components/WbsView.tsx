@@ -1090,10 +1090,11 @@ export default function WbsView() {
                           <button onClick={() => setAdvFilters(p => ({ ...p, statuses: [] }))} className="text-[10px] text-blue-600 hover:underline">クリア</button>
                         </div>
                         <div className="flex flex-col gap-1">
-                          <button onClick={() => setAdvFilters(p => ({ ...p, statuses: ["todo", "in_progress"] }))} className="text-left px-2 py-1.5 text-xs text-blue-700 bg-blue-50 hover:bg-blue-100 rounded mb-1 font-medium">未完了のみ (Todo & 進行中)</button>
+                          <button onClick={() => setAdvFilters(p => ({ ...p, statuses: ["todo", "in_progress", "on_hold"] }))} className="text-left px-2 py-1.5 text-xs text-blue-700 bg-blue-50 hover:bg-blue-100 rounded mb-1 font-medium">未完了のみ (Todo & 進行中 & 保留)</button>
                           {[
                             { id: "todo", label: "未着手" },
                             { id: "in_progress", label: "進行中" },
+                            { id: "on_hold", label: "保留/待ち" },
                             { id: "done", label: "完了" },
                           ].map((s) => (
                             <label key={s.id} className="flex items-center gap-2 px-2 py-1.5 hover:bg-slate-50 rounded cursor-pointer">
@@ -2152,7 +2153,9 @@ export default function WbsView() {
                                       ? "text-green-700"
                                       : task.status === "in_progress"
                                         ? "text-blue-700"
-                                        : "text-slate-500"
+                                        : task.status === "on_hold"
+                                          ? "text-orange-600"
+                                          : "text-slate-500"
                                   }`}
                                   value={task.status}
                                   onChange={(e) => {
@@ -2174,6 +2177,7 @@ export default function WbsView() {
                                 >
                                   <option value="todo">未着手</option>
                                   <option value="in_progress">進行中</option>
+                                  <option value="on_hold">保留/待ち</option>
                                   <option value="done">完了</option>
                                 </select>
                               ) : (
@@ -2186,14 +2190,18 @@ export default function WbsView() {
                                       ? "text-green-700"
                                       : task.status === "in_progress"
                                         ? "text-blue-700"
-                                        : "text-slate-500"
+                                        : task.status === "on_hold"
+                                          ? "text-orange-600"
+                                          : "text-slate-500"
                                   }`}
                                 >
                                   {task.status === "done"
                                     ? "完了"
                                     : task.status === "todo"
                                       ? "未着手"
-                                      : "進行中"}
+                                      : task.status === "on_hold"
+                                        ? "保留/待ち"
+                                        : "進行中"}
                                 </div>
                               )}
                             </td>

@@ -1,312 +1,722 @@
 "use client";
-import { useStore, Task, Resource } from "@/lib/store";
-import { Flame, ChevronLeft, ChevronRight } from "lucide-react";
-import { useMemo, useState } from "react";
-import {
-  DndContext,
-  DragOverlay,
-  MouseSensor,
-  TouchSensor,
-  useSensor,
-  useSensors,
-  useDraggable,
-  useDroppable,
-} from "@dnd-kit/core";
+import { useStore, Task, Resource, TaskStatusLog } from "@/lib/store";
+import { Flame, CheckCircle2, Play, Pause, AlertCircle, Target, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Calendar, Info, Check, Filter } from "lucide-react";
+import { useMemo, useState, useEffect } from "react";
+import { DndContext, DragOverlay, closestCorners, PointerSensor, useSensor, useSensors, DragStartEvent, DragEndEvent } from "@dnd-kit/core";
+import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
 
-const TaskCard = ({ task, isOverlay }: { task: Task; isOverlay?: boolean }) => (
-  <div
-    className={`bg-white border text-left border-slate-200 rounded-lg p-3 shadow-sm hover:border-slate-300 transition-colors cursor-grab active:cursor-grabbing ${isOverlay ? "shadow-lg scale-105 rotate-2" : "hover:shadow-md"}`}
-  >
-    <div className="flex flex-col items-start gap-1.5 mb-2">
-      {task.isCritical && task.status !== "done" && (
-        <span className="flex shrink-0 text-red-500 bg-red-50 px-1.5 py-0.5 rounded text-[10px] items-center font-bold uppercase">
-          <Flame className="w-3 h-3 mr-1" /> CC
-        </span>
-      )}
-      <h4 className="font-semibold text-sm text-slate-800 break-words leading-tight">
-        {task.name}
-      </h4>
-    </div>
+// Utility to format dates
+const toLocalDateStr = (d: Date) => {
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+};
 
-    <div className="mt-3 flex flex-col gap-2 border-t border-slate-100 pt-3">
-      <div className="flex justify-between items-center">
-        <span className="text-[10px] font-mono bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded">
-          予定: {task.duration}h
-        </span>
-        <div className="flex gap-3 text-xs">
-          <div className="flex items-center gap-1">
-            <span className="text-slate-400 text-[10px]">実績:</span>
-            <span className="font-mono text-slate-700">
-              {task.actualDuration || 0}h
-            </span>
+const getFeverColor = (ccProgress: number, bufferConsumption: number, zones: any) => {
+  const f = Math.min(1, Math.max(0, ccProgress / 100));
+  const redThresh = zones.startRed + (zones.endRed - zones.startRed) * f;
+  const yellowThresh = zones.startYellow + (zones.endYellow - zones.startYellow) * f;
+  
+  if (bufferConsumption >= redThresh) return { label: "危険", bg: "bg-red-500", bgLight: "bg-red-50", text: "text-red-700" };
+  if (bufferConsumption >= yellowThresh) return { label: "警告", bg: "bg-amber-500", bgLight: "bg-amber-50", text: "text-amber-700" };
+  return { label: "順調", bg: "bg-emerald-500", bgLight: "bg-emerald-50", text: "text-emerald-700" };
+};
+
+// ==========================================
+// Sortable Task Card Component
+// ==========================================
+interface TaskCardProps {
+  task: Task;
+  variant: "done" | "today" | "blocked" | "backlog";
+  date: string;
+  isOverlay?: boolean;
+}
+
+const TaskCard = ({ task, variant, date, isOverlay = false }: TaskCardProps) => {
+  const { updateTask, dailyScrumRecords, updateDailyScrumGoal, addTaskIssue, resolveTaskIssue } = useStore();
+  
+  const [editingRem, setEditingRem] = useState(false);
+  const [tempRem, setTempRem] = useState(String(task.remainingDuration ?? Math.max(0, task.duration - (task.actualDuration || 0))));
+  
+  const [editingGoal, setEditingGoal] = useState(false);
+  const [addingIssue, setAddingIssue] = useState(false);
+  const [newIssueText, setNewIssueText] = useState("");
+  
+  const record = dailyScrumRecords[date];
+  const goal = record?.goals?.[task.id] || "";
+  const [tempGoal, setTempGoal] = useState(goal);
+
+  useEffect(() => { setTempGoal(goal); }, [goal]);
+
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({ id: task.id, data: { type: "Task", task, variant } });
+
+  const style = {
+    transform: CSS.Transform.toString(transform),
+    transition,
+    opacity: isDragging ? 0.4 : 1,
+    touchAction: "none" // Ensures smooth dragging on touch devices without scrolling
+  };
+
+  const saveRem = () => {
+    const val = parseFloat(tempRem);
+    if (!isNaN(val) && val >= 0) {
+      updateTask(task.id, { remainingDuration: val });
+    }
+    setEditingRem(false);
+  };
+
+  const saveGoal = () => {
+    updateDailyScrumGoal(date, task.id, tempGoal);
+    setEditingGoal(false);
+  };
+
+  const handleAddIssue = () => {
+    if (newIssueText.trim()) {
+      addTaskIssue(task.id, newIssueText.trim());
+      setNewIssueText("");
+    }
+    setAddingIssue(false);
+  };
+
+  const setStatus = (status: "in_progress" | "on_hold" | "done") => {
+    updateTask(task.id, { 
+      status, 
+      ...(status === "done" && { progress: 100, remainingDuration: 0 }) 
+    });
+  };
+
+  const borderColors = {
+    done: "border-emerald-200 bg-emerald-50/30",
+    today: "border-blue-200 bg-white shadow-sm hover:shadow",
+    blocked: "border-orange-300 bg-orange-50/50 shadow-sm hover:shadow",
+    backlog: "border-slate-200 bg-slate-50 shadow-sm hover:shadow"
+  };
+
+  const hasActiveIssue = task.issues?.some(iss => iss.status === "active");
+
+  return (
+    <div 
+      ref={setNodeRef} 
+      style={style} 
+      {...attributes} 
+      {...listeners}
+      className={`border rounded-lg p-3 relative flex flex-col gap-2 transition-all cursor-grab active:cursor-grabbing ${borderColors[variant]} ${isOverlay ? "shadow-lg scale-105 rotate-2" : ""} ${hasActiveIssue && variant !== "blocked" ? "ring-2 ring-orange-300 ring-offset-1" : ""}`}
+    >
+      <div className="flex justify-between items-start gap-2">
+        <div className="flex flex-col gap-1 flex-1">
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {task.isCritical && task.status !== "done" && (
+              <span className="flex shrink-0 text-red-600 bg-red-100 px-1 py-0.5 rounded text-[10px] items-center font-bold uppercase">
+                <Flame className="w-3 h-3 mr-0.5" /> CC
+              </span>
+            )}
+            <h4 className={`font-semibold text-sm break-words leading-tight ${variant === "done" ? "text-slate-500 line-through" : "text-slate-800"}`}>
+              {task.name}
+            </h4>
           </div>
-          <div className="flex items-center gap-1">
-            <span className="text-slate-400 text-[10px]">残:</span>
-            <span className="font-mono text-blue-600 font-medium">
-              {task.remainingDuration !== undefined
-                ? task.remainingDuration
-                : Math.max(0, task.duration - (task.actualDuration || 0))}
-              h
+          
+          <div className="flex items-center gap-3 text-xs text-slate-500 mt-1" onPointerDown={(e) => e.stopPropagation()}>
+            <span className="bg-slate-100/80 px-1.5 py-0.5 rounded font-mono">予定: {task.duration}h</span>
+            <span className="flex items-center gap-1">
+              残:
+              {editingRem && variant !== "done" ? (
+                <input
+                  type="number" min="0" step="0.5" autoFocus
+                  className="w-12 px-1 py-0.5 border border-blue-400 rounded outline-none font-mono text-blue-700 bg-white cursor-text"
+                  value={tempRem}
+                  onChange={(e) => setTempRem(e.target.value)}
+                  onBlur={saveRem}
+                  onKeyDown={(e) => e.key === "Enter" && saveRem()}
+                />
+              ) : (
+                <span 
+                  className={`font-mono font-bold px-1 rounded ${variant !== "done" ? "text-blue-600 cursor-pointer hover:underline hover:bg-blue-50" : "text-slate-500"}`}
+                  onClick={() => variant !== "done" && setEditingRem(true)}
+                >
+                  {task.remainingDuration !== undefined ? task.remainingDuration : Math.max(0, task.duration - (task.actualDuration || 0))}h
+                </span>
+              )}
             </span>
           </div>
         </div>
-      </div>
-    </div>
-  </div>
-);
 
-const DraggableTask = ({ task }: { task: Task }) => {
-  const { attributes, listeners, setNodeRef, transform, isDragging } =
-    useDraggable({
-      id: task.id,
-      data: { task },
-    });
-
-  const style = transform
-    ? {
-        transform: `translate3d(${transform.x}px, ${transform.y}px, 0)`,
-        opacity: isDragging ? 0.4 : 1,
-        touchAction: "none" as const,
-      }
-    : { touchAction: "none" as const };
-
-  return (
-    <div ref={setNodeRef} style={style} {...attributes} {...listeners}>
-      <TaskCard task={task} />
-    </div>
-  );
-};
-
-const DroppableCell = ({
-  id,
-  children,
-  className,
-}: {
-  id: string;
-  children: React.ReactNode;
-  className?: string;
-}) => {
-  const { isOver, setNodeRef } = useDroppable({ id });
-  return (
-    <div
-      ref={setNodeRef}
-      className={`${className} ${
-        isOver
-          ? "bg-blue-50 ring-2 ring-blue-500 ring-inset shadow-md"
-          : ""
-      }`}
-    >
-      {isOver && (
-        <div className="absolute inset-0 bg-blue-500/10 z-10 pointer-events-none rounded-[inherit]" />
-      )}
-      {children}
-    </div>
-  );
-};
-
-export default function DailyScrumView() {
-  const { tasks, resources, updateTask } = useStore();
-  const [activeTask, setActiveTask] = useState<Task | null>(null);
-  const [isBacklogCollapsed, setIsBacklogCollapsed] = useState(false);
-
-  const sensors = useSensors(useSensor(MouseSensor), useSensor(TouchSensor));
-
-  const swimlanes = useMemo(() => {
-    return resources.map((r) => ({
-      resource: r,
-      tasks: tasks.filter(
-        (t) =>
-          t.resourceId === r.id &&
-          t.type !== "project_buffer" &&
-          t.type !== "feeding_buffer" &&
-          !tasks.some((p) => p.parentId === t.id),
-      ),
-    }));
-  }, [tasks, resources]);
-
-  const unassignedTasks = useMemo(() => {
-    return tasks.filter(
-      (t) =>
-        !t.resourceId &&
-        (!t.type ||
-          (t.type !== "project_buffer" && t.type !== "feeding_buffer")) &&
-        !tasks.some((p) => p.parentId === t.id),
-    );
-  }, [tasks]);
-
-  const handleDragStart = (e: any) => {
-    const { active } = e;
-    const task = tasks.find((t) => t.id === active.id);
-    if (task) setActiveTask(task);
-  };
-
-  const handleDragEnd = (e: any) => {
-    setActiveTask(null);
-    const { active, over } = e;
-    if (!over) return;
-
-    const overId = over.id as string; // backlog-todo, or swimlane-{resourceId}-{status}
-    const taskId = active.id as string;
-
-    if (overId === "backlog-todo") {
-      updateTask(taskId, {
-        status: "todo",
-        resourceId: undefined, // ensure it's removed from resource
-        progress: 0,
-      });
-    } else if (overId.startsWith("swimlane-")) {
-      const parts = overId.replace("swimlane-", "").split("-");
-      // since resourceId might have hyphens, we pop the last element which is the status
-      const status = parts.pop() as "todo" | "in_progress" | "done";
-      const resourceId = parts.join("-");
-
-      updateTask(taskId, {
-        status,
-        resourceId,
-        progress: status === "done" ? 100 : status === "todo" ? 0 : 50,
-      });
-    }
-  };
-
-  return (
-    <DndContext
-      sensors={sensors}
-      onDragStart={handleDragStart}
-      onDragEnd={handleDragEnd}
-    >
-      <div className="flex flex-col h-full bg-white">
-        <div className="flex-1 overflow-hidden flex gap-6 bg-slate-50/30 p-4 sm:p-6">
-          {/* Unassigned Backlog (Left Pane) */}
-          <div
-            className={`bg-slate-100 border border-slate-200 rounded-lg flex flex-col shrink-0 shadow-inner transition-[width,transform] duration-300 ease-in-out relative ${isBacklogCollapsed ? "w-12" : "w-64"}`}
+        {/* Quick Actions (Disable drag when interacting) */}
+        <div className="flex items-center gap-1 bg-slate-100/50 rounded-full p-1 border border-slate-200/50 shrink-0" onPointerDown={(e) => e.stopPropagation()}>
+          <button 
+            onClick={() => setStatus("in_progress")}
+            title="進行中にする"
+            className={`p-1.5 rounded-full transition-colors cursor-pointer ${task.status === "in_progress" ? "bg-blue-100 text-blue-600 shadow-inner" : "text-slate-400 hover:text-blue-600 hover:bg-white"}`}
           >
-            {/* Header */}
-            <div className="h-12 border-b border-slate-200 bg-slate-50 flex items-center z-10 shrink-0 shadow-sm relative overflow-hidden">
-              <div
-                className={`flex items-center absolute left-3 transition-opacity duration-300 whitespace-nowrap ${isBacklogCollapsed ? "opacity-0" : "opacity-100"}`}
-              >
-                <span className="font-bold text-slate-700 text-sm">
-                  未割り当て
-                </span>
-                <span className="bg-slate-200 text-slate-600 text-xs px-2 py-0.5 rounded-full ml-1.5">
-                  {unassignedTasks.length}
-                </span>
-              </div>
-              <button
-                onClick={() => setIsBacklogCollapsed(!isBacklogCollapsed)}
-                className={`absolute p-1.5 hover:bg-slate-200 rounded text-slate-500 flex items-center justify-center transition-all duration-300 ${isBacklogCollapsed ? "left-1/2 -translate-x-1/2" : "right-1"}`}
-                title={isBacklogCollapsed ? "展開する" : "閉じる"}
-              >
-                {isBacklogCollapsed ? (
-                  <ChevronRight className="w-5 h-5" />
-                ) : (
-                  <ChevronLeft className="w-5 h-5" />
-                )}
-              </button>
-            </div>
+            <Play className="w-3.5 h-3.5" />
+          </button>
+          <button 
+            onClick={() => setStatus("on_hold")}
+            title="保留にする"
+            className={`p-1.5 rounded-full transition-colors cursor-pointer ${task.status === "on_hold" ? "bg-orange-100 text-orange-600 shadow-inner" : "text-slate-400 hover:text-orange-600 hover:bg-white"}`}
+          >
+            <Pause className="w-3.5 h-3.5" />
+          </button>
+          <button 
+            onClick={() => setStatus("done")}
+            title="完了にする"
+            className={`p-1.5 rounded-full transition-colors cursor-pointer ${task.status === "done" ? "bg-emerald-100 text-emerald-600 shadow-inner" : "text-slate-400 hover:text-emerald-600 hover:bg-white"}`}
+          >
+            <CheckCircle2 className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </div>
 
-            {/* Vertical layout when collapsed */}
-            <div
-              className={`absolute top-12 left-0 right-0 bottom-0 py-4 flex flex-col items-center cursor-pointer hover:bg-slate-200/50 transition-all duration-300 ${isBacklogCollapsed ? "opacity-100 z-10" : "opacity-0 pointer-events-none -translate-x-4"}`}
-              onClick={() => setIsBacklogCollapsed(false)}
+      {/* Goal Field */}
+      {(variant === "today" || goal) && (
+        <div className={`mt-1 border rounded p-1.5 flex flex-col gap-1 text-xs ${variant === "done" ? "bg-transparent border-transparent opacity-60" : "bg-blue-50/50 border-blue-100"}`} onPointerDown={(e) => e.stopPropagation()}>
+          <div className="flex items-center gap-1 font-semibold text-blue-700">
+            <Target className="w-3 h-3" /> 今日の目標:
+          </div>
+          {editingGoal && variant !== "done" ? (
+            <input 
+              type="text" autoFocus
+              className="px-1.5 py-0.5 border border-blue-300 rounded outline-none text-blue-900 bg-white cursor-text"
+              value={tempGoal}
+              onChange={(e) => setTempGoal(e.target.value)}
+              onBlur={saveGoal}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") saveGoal();
+                e.stopPropagation();
+              }}
+            />
+          ) : (
+            <div 
+              className={`px-1 py-0.5 rounded min-h-[20px] ${variant !== "done" ? "cursor-text hover:bg-blue-100/50" : ""} ${goal ? "text-blue-900" : "text-blue-400/70"}`}
+              onClick={() => variant !== "done" && setEditingGoal(true)}
             >
-              <div className="flex flex-col gap-1 items-center text-slate-500 font-bold text-xs mb-4">
-                <span>未</span>
-                <span>割</span>
-                <span>り</span>
-                <span>当</span>
-                <span>て</span>
-              </div>
-              <span className="bg-white border border-slate-200 text-slate-600 text-[10px] px-1.5 py-0.5 rounded-full font-bold shadow-sm">
-                {unassignedTasks.length}
-              </span>
+              {goal || "（目標を入力）"}
             </div>
+          )}
+        </div>
+      )}
 
-            {/* Droppable Area when expanded */}
-            <div
-              className={`flex flex-col flex-1 overflow-hidden transition-all duration-300 ${isBacklogCollapsed ? "opacity-0 pointer-events-none translate-x-4" : "opacity-100"}`}
-            >
-              <DroppableCell
-                id="backlog-todo"
-                className="flex-1 overflow-y-auto overflow-x-hidden p-2 flex flex-col gap-2 relative bg-slate-100/50"
-              >
-                {/* Fixed width inner container to prevent reflow while animating width */}
-                <div className="w-[238px]">
-                  {unassignedTasks.length === 0 ? (
-                    <div className="text-center p-8 text-slate-400 text-sm">
-                      なし
-                    </div>
-                  ) : (
-                    unassignedTasks.map((t) => (
-                      <DraggableTask key={t.id} task={t} />
-                    ))
-                  )}
-                </div>
-              </DroppableCell>
+      {/* Issues Field */}
+      {(variant === "blocked" || (task.issues && task.issues.length > 0)) && (
+        <div className={`mt-1 border rounded p-2 flex flex-col gap-1.5 text-xs ${variant === "done" ? "bg-transparent border-transparent opacity-60" : "bg-orange-50/50 border-orange-200"}`} onPointerDown={(e) => e.stopPropagation()}>
+          <div className="flex items-center justify-between gap-1 font-semibold text-orange-700">
+            <div className="flex items-center gap-1">
+              <AlertCircle className="w-3 h-3" /> 保留・待ち理由:
             </div>
           </div>
-
-          {/* User Swimlanes (Right Pane) */}
-          <div className="flex-1 overflow-hidden bg-white border border-slate-200 rounded-lg shadow-sm flex flex-col min-w-0">
-            <div className="grid grid-cols-[160px_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)] bg-slate-50 border-b border-slate-200 sticky top-0 z-10 font-bold text-slate-700 text-sm shadow-sm">
-              <div className="p-4 border-r border-slate-200">担当者</div>
-              <div className="p-4 border-r border-slate-200">To Do (未着手)</div>
-              <div className="p-4 border-r border-slate-200">
-                In Progress (進行中)
+          
+          <div className="flex flex-col gap-1.5">
+            {task.issues?.map(issue => (
+              <div key={issue.id} className={`flex items-start justify-between gap-2 p-1.5 rounded border ${issue.status === "resolved" ? "bg-slate-50 border-slate-200" : "bg-white border-orange-200 shadow-sm"}`}>
+                <span className={`flex-1 break-words leading-tight mt-0.5 ${issue.status === "resolved" ? "text-slate-500 line-through text-[11px]" : "text-orange-900"}`}>
+                  {issue.text}
+                </span>
+                {issue.status === "active" && variant !== "done" && (
+                  <button 
+                    onClick={() => resolveTaskIssue(task.id, issue.id)}
+                    className="shrink-0 flex items-center gap-1 text-[10px] bg-white border border-orange-200 px-1.5 py-0.5 rounded text-orange-600 hover:bg-orange-100 hover:border-orange-300 transition-colors cursor-pointer"
+                  >
+                    <Check className="w-3 h-3" /> 解決
+                  </button>
+                )}
               </div>
-              <div className="p-4">Done (完了)</div>
-            </div>
+            ))}
 
-            <div className="overflow-y-auto flex-1 h-0 flex flex-col">
-              {swimlanes.map(({ resource, tasks: userTasks }) => (
-                <div
-                  key={resource.id}
-                  className="grid grid-cols-[160px_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)] border-b-2 border-slate-200 group min-h-[80px] shrink-0"
+            {addingIssue && variant !== "done" ? (
+              <div className="flex gap-1 mt-1">
+                <input 
+                  type="text" autoFocus placeholder="問題を記述..."
+                  className="flex-1 px-1.5 py-0.5 border border-orange-300 rounded outline-none bg-white text-orange-900 cursor-text"
+                  value={newIssueText}
+                  onChange={(e) => setNewIssueText(e.target.value)}
+                  onBlur={() => { if (!newIssueText.trim()) setAddingIssue(false); }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") handleAddIssue();
+                    if (e.key === "Escape") setAddingIssue(false);
+                    e.stopPropagation();
+                  }}
+                />
+                <button onClick={handleAddIssue} className="px-2 py-0.5 bg-orange-500 text-white rounded font-bold cursor-pointer hover:bg-orange-600 text-[10px]">追加</button>
+              </div>
+            ) : (
+              variant !== "done" && (
+                <button 
+                  onClick={() => setAddingIssue(true)}
+                  className="text-left text-orange-600/70 hover:text-orange-600 hover:bg-orange-100/50 px-1 py-0.5 rounded text-[11px] mt-0.5 cursor-pointer"
                 >
-                  <div className="p-4 border-r-2 border-slate-200 bg-slate-50/50 flex flex-col justify-center shrink-0">
-                    <div className="font-semibold text-slate-800">
-                      {resource.name}
-                    </div>
-                    <div className="text-xs text-slate-500 mt-1">
-                      {resource.role}
-                    </div>
-                  </div>
+                  + 新しい保留・待ち理由を追加
+                </button>
+              )
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
 
-                  {(["todo", "in_progress", "done"] as const).map((status) => {
-                    const columnTasks = userTasks.filter(
-                      (t) => t.status === status,
-                    );
-                    return (
-                      <DroppableCell
-                        key={status}
-                        id={`swimlane-${resource.id}-${status}`}
-                        className="p-3 border-r border-slate-200 last:border-r-0 bg-white hover:bg-blue-50/10 transition-colors flex flex-col gap-2 relative min-h-full"
-                      >
-                        {columnTasks.map((t) => (
-                          <DraggableTask key={t.id} task={t} />
-                        ))}
-                        {columnTasks.length === 0 && (
-                          <div className="absolute inset-2 border-2 border-dashed border-slate-200 rounded-lg flex items-center justify-center text-slate-400/50 text-xs font-medium opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none">
-                            ここにドロップ
-                          </div>
+// ==========================================
+// Sortable Column Component
+// ==========================================
+import { useDroppable } from "@dnd-kit/core";
+
+const SortableColumn = ({ id, title, icon, tasks, variant, date, bgClass }: any) => {
+  const { setNodeRef } = useDroppable({ id });
+
+  return (
+    <div className={`p-4 flex flex-col gap-3 ${bgClass} flex-1 min-w-[250px]`}>
+      <h4 className="font-bold text-slate-800 text-sm flex items-center justify-between border-b border-slate-200/50 pb-2">
+        <span className="flex items-center gap-2">
+          {icon} {title}
+        </span>
+        <span className="bg-slate-200/70 text-slate-600 text-[10px] px-1.5 py-0.5 rounded-full">{tasks.length}</span>
+      </h4>
+      <div ref={setNodeRef} className="flex flex-col gap-3 min-h-[150px] h-full">
+        <SortableContext id={id} items={tasks.map((t: Task) => t.id)} strategy={verticalListSortingStrategy}>
+          {tasks.length > 0 ? (
+            tasks.map((t: Task) => <TaskCard key={t.id} task={t} variant={variant} date={date} />)
+          ) : (
+            <div className="flex items-center justify-center h-20 text-xs text-slate-400 border-2 border-dashed border-slate-200 rounded-lg">
+              タスクをドラッグ
+            </div>
+          )}
+        </SortableContext>
+      </div>
+    </div>
+  );
+};
+
+// ==========================================
+// Resource Section
+// ==========================================
+const ResourceSection = ({ 
+  resource, 
+  tasks, 
+  taskStatusLogs, 
+  dailyLogs,
+  dateStr, 
+  record,
+  yesterdayRecord
+}: { 
+  resource: Resource, 
+  tasks: Task[], 
+  taskStatusLogs: TaskStatusLog[],
+  dailyLogs: any[],
+  dateStr: string,
+  record: any,
+  yesterdayRecord: any
+}) => {
+  const [isCollapsed, setIsCollapsed] = useState(false);
+
+  // Yesterday Logic:
+  const prevDateObj = new Date(dateStr);
+  prevDateObj.setDate(prevDateObj.getDate() - 1);
+  const prevDateStr = toLocalDateStr(prevDateObj);
+
+  const yesterdayTasks = useMemo(() => {
+    const loggedTaskIds = dailyLogs.filter(l => l.date === prevDateStr && l.resourceId === resource.id).map(l => l.taskId);
+    const completedLogIds = taskStatusLogs.filter(l => l.date.startsWith(prevDateStr) && l.progress === 100).map(l => l.taskId);
+    const combinedIds = Array.from(new Set([...loggedTaskIds, ...completedLogIds]));
+    return tasks.filter(t => combinedIds.includes(t.id) && t.resourceId === resource.id);
+  }, [tasks, dailyLogs, taskStatusLogs, prevDateStr, resource.id]);
+
+  const yesterdayPlannedIds = yesterdayRecord?.resourcePlans?.[resource.id]?.plannedTaskIds || [];
+
+  // Today/Blocked Logic
+  const plan = useMemo(() => {
+    return record?.resourcePlans?.[resource.id] || { plannedTaskIds: [], blockedTaskIds: [] };
+  }, [record?.resourcePlans, resource.id]);
+  
+  const todayTasks = useMemo(() => {
+    return plan.plannedTaskIds.map((id: string) => tasks.find(t => t.id === id)).filter(Boolean) as Task[];
+  }, [plan.plannedTaskIds, tasks]);
+
+  const blockedTasks = useMemo(() => {
+    return plan.blockedTaskIds.map((id: string) => tasks.find(t => t.id === id)).filter(Boolean) as Task[];
+  }, [plan.blockedTaskIds, tasks]);
+
+  return (
+    <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden mb-6 flex flex-col shrink-0">
+      <div 
+        className="bg-slate-50 border-b border-slate-200 px-4 py-3 flex items-center justify-between cursor-pointer hover:bg-slate-100 transition-colors"
+        onClick={() => setIsCollapsed(!isCollapsed)}
+      >
+        <div className="flex items-center gap-3">
+          <div className="w-8 h-8 rounded-full bg-blue-100 text-blue-700 flex items-center justify-center font-bold">
+            {resource.name.charAt(0)}
+          </div>
+          <div>
+            <h3 className="font-bold text-slate-800 text-lg leading-tight">{resource.name}</h3>
+            <span className="text-xs text-slate-500">{resource.role || "メンバー"}</span>
+          </div>
+        </div>
+        <button className="text-slate-400 hover:text-slate-600">
+          {isCollapsed ? <ChevronDown className="w-5 h-5" /> : <ChevronUp className="w-5 h-5" />}
+        </button>
+      </div>
+
+      {!isCollapsed && (
+        <div className="flex flex-col lg:flex-row divide-y lg:divide-y-0 lg:divide-x divide-slate-100 overflow-x-auto min-h-[300px]">
+          {/* Yesterday */}
+          <div className="p-4 flex flex-col gap-3 bg-slate-50/50 flex-1 min-w-[220px]">
+            <h4 className="font-bold text-slate-600 text-sm flex items-center justify-between border-b border-slate-200 pb-2">
+              <span className="flex items-center gap-2"><CheckCircle2 className="w-4 h-4 text-emerald-500" /> 昨日やったこと</span>
+              <span className="bg-slate-200/70 text-slate-600 text-[10px] px-1.5 py-0.5 rounded-full">{yesterdayTasks.length}</span>
+            </h4>
+            <div className="flex flex-col gap-3 h-full">
+              {yesterdayTasks.length > 0 ? (
+                yesterdayTasks.map(t => {
+                  const wasPlanned = yesterdayPlannedIds.includes(t.id);
+                  const isDone = t.status === "done";
+                  const logsYesterday = dailyLogs.filter(l => l.date === prevDateStr && l.taskId === t.id && l.resourceId === resource.id);
+                  const hoursLogged = logsYesterday.reduce((acc, l) => acc + l.hours, 0);
+
+                  return (
+                    <div key={t.id} className="border rounded-lg p-2.5 bg-white border-slate-200 flex flex-col gap-1.5 shadow-sm">
+                      <div className="flex justify-between items-start gap-2">
+                        <h4 className={`font-semibold text-xs leading-tight ${isDone ? "line-through text-slate-500" : "text-slate-700"}`}>{t.name}</h4>
+                        {wasPlanned ? (
+                          <span className="shrink-0 text-[10px] bg-emerald-100 text-emerald-700 px-1.5 py-0.5 rounded font-bold">予定通り</span>
+                        ) : (
+                          <span className="shrink-0 text-[10px] bg-slate-200 text-slate-600 px-1.5 py-0.5 rounded font-bold">予定外</span>
                         )}
-                      </DroppableCell>
-                    );
-                  })}
-                </div>
-              ))}
-              {swimlanes.length === 0 && (
-                <div className="flex-1 flex items-center justify-center text-slate-400 p-8">
-                  担当者が登録されていません。リソースビューで追加してください。
+                      </div>
+                      <div className="flex items-center gap-2 text-[10px] text-slate-500 font-mono bg-slate-50 p-1 rounded">
+                        <span>実績: {hoursLogged}h</span>
+                        {isDone && <span className="text-emerald-600 font-bold ml-auto">完了!</span>}
+                      </div>
+                    </div>
+                  );
+                })
+              ) : (
+                <div className="flex items-center justify-center h-20 text-xs text-slate-400">
+                  昨日の実績はありません
                 </div>
               )}
             </div>
           </div>
+
+          <SortableColumn id={`today-${resource.id}`} title="今日やること" icon={<Play className="w-4 h-4 text-blue-500" />} tasks={todayTasks} variant="today" date={dateStr} bgClass="bg-white" />
+          <SortableColumn id={`blocked-${resource.id}`} title="保留・待ち" icon={<AlertCircle className="w-4 h-4 text-orange-500" />} tasks={blockedTasks} variant="blocked" date={dateStr} bgClass="bg-orange-50/10" />
         </div>
+      )}
+    </div>
+  );
+};
+
+// ==========================================
+// Main View
+// ==========================================
+export default function DailyScrumView() {
+  const { tasks, resources, feverHistory, feverZones, taskStatusLogs, dailyLogs, getOrCreateDailyScrumRecord, updateDailyScrumPlan, updateTask } = useStore();
+  const [dateStr, setDateStr] = useState(toLocalDateStr(new Date()));
+  const [activeTask, setActiveTask] = useState<Task | null>(null);
+
+  // Global Backlog Filters
+  const [filterResourceId, setFilterResourceId] = useState<string>("all");
+  const [filterStatus, setFilterStatus] = useState<string>("all");
+
+  // Initialize records
+  useEffect(() => {
+    getOrCreateDailyScrumRecord(dateStr);
+    const prevDate = new Date(dateStr);
+    prevDate.setDate(prevDate.getDate() - 1);
+    getOrCreateDailyScrumRecord(toLocalDateStr(prevDate));
+  }, [dateStr, getOrCreateDailyScrumRecord]);
+
+  const record = useStore(s => s.dailyScrumRecords[dateStr]);
+  const prevDateObj = new Date(dateStr);
+  prevDateObj.setDate(prevDateObj.getDate() - 1);
+  const prevDateStr = toLocalDateStr(prevDateObj);
+  const yesterdayRecord = useStore(s => s.dailyScrumRecords[prevDateStr]);
+
+  const latestFever = feverHistory.length > 0 ? feverHistory[feverHistory.length - 1] : null;
+  const feverColor = latestFever ? getFeverColor(latestFever.ccProgress, latestFever.bufferConsumption, feverZones) : getFeverColor(0,0,feverZones);
+
+  // Sensors for DND: Removed KeyboardSensor to prevent input freezing issues
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 5 } })
+  );
+
+  // Only use leaf tasks for the board
+  const leafTasks = useMemo(() => tasks.filter(t => !tasks.some(c => c.parentId === t.id)), [tasks]);
+
+  // Global Backlog Tasks Calculation
+  const globalBacklogTasks = useMemo(() => {
+    if (!record) return [];
+    
+    // Find all planned/blocked task IDs across all resources for the current date
+    const allPlannedIds = new Set<string>();
+    const allBlockedIds = new Set<string>();
+    
+    Object.values(record.resourcePlans).forEach(plan => {
+      plan.plannedTaskIds.forEach(id => allPlannedIds.add(id));
+      plan.blockedTaskIds.forEach(id => allBlockedIds.add(id));
+    });
+
+    let filtered = leafTasks.filter(t => 
+      t.type !== "project_buffer" && t.type !== "feeding_buffer" &&
+      t.status !== "done" &&
+      !allPlannedIds.has(t.id) &&
+      !allBlockedIds.has(t.id)
+    );
+
+    // Apply UI Filters
+    if (filterResourceId !== "all") {
+      filtered = filtered.filter(t => t.resourceId === filterResourceId);
+    }
+    if (filterStatus !== "all") {
+      filtered = filtered.filter(t => t.status === filterStatus);
+    }
+
+    return filtered;
+  }, [leafTasks, record, filterResourceId, filterStatus]);
+
+  const handleDragStart = (event: DragStartEvent) => {
+    const { active } = event;
+    setActiveTask(active.data.current?.task || null);
+  };
+
+  const handleDragEnd = (event: DragEndEvent) => {
+    setActiveTask(null);
+    const { active, over } = event;
+    if (!over) return;
+
+    const overContainer = over.data.current?.sortable?.containerId || String(over.id);
+    const activeTask = active.data.current?.task as Task;
+    if (!activeTask || !overContainer || !record) return;
+
+    // Parse overContainer
+    let overCol = "";
+    let overResId = "";
+    if (overContainer === "global-backlog") {
+      overCol = "backlog";
+    } else {
+      const parts = overContainer.split('-');
+      overCol = parts[0];
+      overResId = parts.slice(1).join('-');
+    }
+
+    // Find where it currently is in the plans
+    let activeResId = "";
+    let activeCol = "backlog";
+    for (const resId of Object.keys(record.resourcePlans)) {
+      if (record.resourcePlans[resId].plannedTaskIds.includes(activeTask.id)) {
+        activeResId = resId; activeCol = "today"; break;
+      }
+      if (record.resourcePlans[resId].blockedTaskIds.includes(activeTask.id)) {
+        activeResId = resId; activeCol = "blocked"; break;
+      }
+    }
+    
+    // If it was in backlog, it has no activeResId in the plan, but it has a resource assigned in the global Task.
+    if (activeCol === "backlog") {
+      activeResId = activeTask.resourceId;
+    }
+
+    // 1. Reordering in the SAME column
+    if (activeCol === overCol && activeResId === overResId && activeCol !== "backlog") {
+       const plan = record.resourcePlans[activeResId] || { plannedTaskIds: [], blockedTaskIds: [] };
+       let arr = activeCol === "today" ? [...plan.plannedTaskIds] : [...plan.blockedTaskIds];
+       
+       const oldIndex = arr.indexOf(activeTask.id);
+       let newIndex = arr.indexOf(String(over.id));
+       if (newIndex === -1) newIndex = arr.length; // dropped on empty space
+       
+       if (oldIndex !== -1 && newIndex !== -1) {
+         arr.splice(oldIndex, 1);
+         arr.splice(newIndex, 0, activeTask.id);
+         
+         const newPlanned = activeCol === "today" ? arr : plan.plannedTaskIds;
+         const newBlocked = activeCol === "blocked" ? arr : plan.blockedTaskIds;
+         updateDailyScrumPlan(dateStr, activeResId, newPlanned, newBlocked);
+       }
+       return;
+    }
+
+    // 2. Moving between columns or resources
+    // Remove from active
+    let activePlan = record.resourcePlans[activeResId] || { plannedTaskIds: [], blockedTaskIds: [] };
+    let newActivePlanned = activePlan.plannedTaskIds.filter(id => id !== activeTask.id);
+    let newActiveBlocked = activePlan.blockedTaskIds.filter(id => id !== activeTask.id);
+
+    // Add to over
+    let overPlan = activeResId === overResId ? 
+      { plannedTaskIds: newActivePlanned, blockedTaskIds: newActiveBlocked } : 
+      (record.resourcePlans[overResId] || { plannedTaskIds: [], blockedTaskIds: [] });
+    
+    let newOverPlanned = [...overPlan.plannedTaskIds];
+    let newOverBlocked = [...overPlan.blockedTaskIds];
+
+    if (overCol === "today") {
+      let idx = newOverPlanned.indexOf(String(over.id));
+      if (idx === -1) idx = newOverPlanned.length;
+      newOverPlanned.splice(idx, 0, activeTask.id);
+    } else if (overCol === "blocked") {
+      let idx = newOverBlocked.indexOf(String(over.id));
+      if (idx === -1) idx = newOverBlocked.length;
+      newOverBlocked.splice(idx, 0, activeTask.id);
+    }
+
+    // Save active plan (if it wasn't backlog)
+    if (activeCol !== "backlog") {
+      updateDailyScrumPlan(dateStr, activeResId, newActivePlanned, newActiveBlocked);
+    }
+
+    // Save over plan (if it's not backlog)
+    if (overCol !== "backlog") {
+      updateDailyScrumPlan(dateStr, overResId, newOverPlanned, newOverBlocked);
+    }
+
+    // Update global task status/resource if it moved
+    const updates: Partial<Task> = {};
+    if (overCol === "today") updates.status = "in_progress";
+    if (overCol === "blocked") updates.status = "on_hold";
+    if (overCol !== "backlog" && activeResId !== overResId) updates.resourceId = overResId;
+    
+    if (Object.keys(updates).length > 0) {
+      updateTask(activeTask.id, updates);
+    }
+  };
+
+  const shiftDate = (days: number) => {
+    const d = new Date(dateStr);
+    d.setDate(d.getDate() + days);
+    setDateStr(toLocalDateStr(d));
+  };
+
+  return (
+    <div className="flex flex-col h-full bg-slate-100/50 overflow-hidden">
+      {/* Top Header */}
+      <div className="bg-white border-b border-slate-200 px-4 py-3 shadow-sm z-20 flex flex-wrap gap-4 md:gap-8 items-center shrink-0 justify-between">
+        
+        {/* Date Switcher */}
+        <div className="flex items-center gap-2 bg-slate-100 rounded-lg p-1 border border-slate-200">
+          <button onClick={() => shiftDate(-1)} className="p-1.5 rounded hover:bg-white text-slate-600 shadow-sm transition-all"><ChevronLeft className="w-4 h-4" /></button>
+          <div className="flex items-center gap-2 px-3 font-bold text-slate-700 min-w-[140px] justify-center">
+            <Calendar className="w-4 h-4 text-blue-500" />
+            {dateStr}
+            {dateStr === toLocalDateStr(new Date()) && <span className="text-[10px] bg-blue-100 text-blue-700 px-1.5 py-0.5 rounded ml-1">今日</span>}
+          </div>
+          <button onClick={() => shiftDate(1)} className="p-1.5 rounded hover:bg-white text-slate-600 shadow-sm transition-all"><ChevronRight className="w-4 h-4" /></button>
+        </div>
+
+        <div className="flex items-center gap-6">
+          <div className="flex items-center gap-3">
+            <span className="text-sm font-bold text-slate-700">プロジェクト健康状態:</span>
+            <div className={`flex items-center gap-2 px-3 py-1.5 rounded-full border ${feverColor.bgLight} border-current`}>
+              <div className={`w-3 h-3 rounded-full ${feverColor.bg} shadow-inner`}></div>
+              <span className={`text-sm font-bold ${feverColor.text}`}>
+                {feverColor.label} (バッファ消費 {latestFever ? Math.round(latestFever.bufferConsumption) : 0}%)
+              </span>
+            </div>
+          </div>
+          <div className="h-6 w-px bg-slate-200 hidden md:block"></div>
+          <div className="flex flex-col">
+            <span className="text-slate-500 text-xs">全体CC進捗</span>
+            <span className="font-bold text-slate-700 text-base leading-none">{latestFever ? Math.round(latestFever.ccProgress) : 0}%</span>
+          </div>
+        </div>
+
       </div>
-      <DragOverlay>
-        {activeTask ? <TaskCard task={activeTask} isOverlay /> : null}
-      </DragOverlay>
-    </DndContext>
+
+      {/* Main Layout: Left Backlog, Right Resources */}
+      <div className="flex-1 flex flex-col lg:flex-row overflow-hidden p-4 md:p-6 bg-slate-100/50 gap-6">
+        
+        <DndContext sensors={sensors} collisionDetection={closestCorners} onDragStart={handleDragStart} onDragEnd={handleDragEnd}>
+          
+          {/* LEFT: Global Backlog */}
+          <div className="w-full lg:w-[320px] bg-white border border-slate-200 rounded-xl shadow-sm flex flex-col shrink-0 overflow-hidden h-full">
+            <div className="bg-slate-50 border-b border-slate-200 px-4 py-3">
+              <h3 className="font-bold text-slate-800 flex items-center justify-between mb-3">
+                <span className="flex items-center gap-2">
+                  <CheckCircle2 className="w-5 h-5 text-slate-400" />
+                  プロジェクト未予定
+                </span>
+                <span className="bg-slate-200 text-slate-600 text-xs px-2 py-0.5 rounded-full">{globalBacklogTasks.length}</span>
+              </h3>
+              
+              <div className="flex flex-col gap-2 text-xs">
+                <div className="flex items-center gap-2">
+                  <Filter className="w-3.5 h-3.5 text-slate-400" />
+                  <select 
+                    className="flex-1 border border-slate-200 rounded px-1.5 py-1 outline-none text-slate-700 cursor-pointer bg-white"
+                    value={filterResourceId}
+                    onChange={(e) => setFilterResourceId(e.target.value)}
+                  >
+                    <option value="all">全ての担当者</option>
+                    {resources.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
+                  </select>
+                </div>
+                <div className="flex items-center gap-2 pl-5">
+                  <select 
+                    className="flex-1 border border-slate-200 rounded px-1.5 py-1 outline-none text-slate-700 cursor-pointer bg-white"
+                    value={filterStatus}
+                    onChange={(e) => setFilterStatus(e.target.value)}
+                  >
+                    <option value="all">全てのステータス</option>
+                    <option value="not_started">未着手</option>
+                    <option value="in_progress">進行中</option>
+                    <option value="on_hold">保留</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4 custom-scrollbar">
+              <div ref={useDroppable({ id: "global-backlog" }).setNodeRef} className="min-h-full flex flex-col gap-3 pb-8">
+                <SortableContext id="global-backlog" items={globalBacklogTasks.map(t => t.id)} strategy={verticalListSortingStrategy}>
+                  {globalBacklogTasks.length > 0 ? (
+                    globalBacklogTasks.map(t => <TaskCard key={t.id} task={t} variant="backlog" date={dateStr} />)
+                  ) : (
+                    <div className="flex items-center justify-center h-20 text-xs text-slate-400 border-2 border-dashed border-slate-200 rounded-lg">
+                      表示するタスクがありません
+                    </div>
+                  )}
+                </SortableContext>
+              </div>
+            </div>
+          </div>
+
+          {/* RIGHT: Resources Boards */}
+          <div className="flex-1 overflow-y-auto custom-scrollbar pr-2 h-full">
+            <div className="max-w-[1400px] mx-auto flex flex-col pb-10">
+              {resources.map(resource => (
+                <ResourceSection 
+                  key={resource.id} 
+                  resource={resource} 
+                  tasks={tasks} 
+                  taskStatusLogs={taskStatusLogs}
+                  dailyLogs={dailyLogs}
+                  dateStr={dateStr}
+                  record={record}
+                  yesterdayRecord={yesterdayRecord}
+                />
+              ))}
+            </div>
+          </div>
+
+          <DragOverlay>
+            {activeTask ? <TaskCard task={activeTask} variant="today" date={dateStr} isOverlay /> : null}
+          </DragOverlay>
+
+        </DndContext>
+      </div>
+
+      <style dangerouslySetInnerHTML={{__html: `
+        .custom-scrollbar::-webkit-scrollbar { width: 6px; }
+        .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 10px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+      `}} />
+    </div>
   );
 }
