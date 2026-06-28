@@ -378,9 +378,15 @@ export default function TimesheetView() {
                                 <span className="text-[10px] text-slate-400 ml-0.5">h</span>
                               </td>
                               {currentWeekDays.map((wd) => {
+                                const targetResourceId = selectedResourceId !== "all" && selectedResourceId !== "unassigned" 
+                                  ? selectedResourceId 
+                                  : (currentUser || task.resourceId);
                                 const dayLogs = getLogsForDate(task.id, wd.dateStr);
-                                const totalHours = dayLogs.reduce((acc, l) => acc + l.hours, 0);
-                                const hoursStr = totalHours > 0 ? totalHours : "";
+                                const myLogs = dayLogs.filter((l) => l.resourceId === targetResourceId);
+                                const otherLogs = dayLogs.filter((l) => l.resourceId !== targetResourceId);
+                                const myHours = myLogs.reduce((acc, l) => acc + l.hours, 0);
+                                const otherHours = otherLogs.reduce((acc, l) => acc + l.hours, 0);
+                                const hoursStr = myHours > 0 ? myHours : "";
                                 const isSelected = selectedDate === wd.dateStr;
                                 const isSaturday = wd.shortName === "土";
                                 const isSundayOrHoliday = wd.shortName === "日" || wd.isHoliday;
@@ -394,23 +400,31 @@ export default function TimesheetView() {
                                     className={`p-0 border-l border-b border-slate-300 h-[64px] ${bgClass}`}
                                   >
                                     <div className="flex flex-col h-full relative group/cell">
-                                      <input
-                                        title="実績工数"
-                                        type="number"
-                                        min={0}
-                                        step={0.25}
-                                        value={hoursStr}
-                                        placeholder="-"
-                                        onChange={(e) => {
-                                          const valStr = e.target.value;
-                                          const valNum = Number(valStr) || 0;
-                                          const startTime = dayLogs.length > 0 ? dayLogs[0].startTime : undefined;
-                                          const targetResourceId =
-                                            selectedResourceId !== "all" && selectedResourceId !== "unassigned" ? selectedResourceId : task.resourceId;
-                                          updateDailyLog(task.id, wd.dateStr, valStr === "" ? 0 : valNum, startTime, targetResourceId);
-                                        }}
-                                        className="flex-1 w-full bg-transparent hover:bg-black/5 focus:bg-white text-center font-mono text-sm font-semibold text-slate-700 outline-none focus:ring-1 focus:ring-blue-400 transition-all border-b border-dashed border-slate-300 placeholder:text-slate-300"
-                                      />
+                                      <div className="relative flex-1 flex">
+                                        <input
+                                          title={otherHours > 0 ? `自分の工数 (他担当: ${otherHours}h)` : "実績工数"}
+                                          type="number"
+                                          min={0}
+                                          step={0.25}
+                                          value={hoursStr}
+                                          placeholder="-"
+                                          onChange={(e) => {
+                                            const valStr = e.target.value;
+                                            const valNum = Number(valStr) || 0;
+                                            const startTime = myLogs.length > 0 ? myLogs[0].startTime : undefined;
+                                            updateDailyLog(task.id, wd.dateStr, valStr === "" ? 0 : valNum, startTime, targetResourceId);
+                                          }}
+                                          className="flex-1 w-full bg-transparent hover:bg-black/5 focus:bg-white text-center font-mono text-sm font-semibold text-slate-700 outline-none focus:ring-1 focus:ring-blue-400 transition-all border-b border-dashed border-slate-300 placeholder:text-slate-300"
+                                        />
+                                        {otherHours > 0 && (
+                                          <div 
+                                            className="absolute top-0 right-0 px-1 text-[9px] text-slate-400 font-mono bg-slate-50/80 rounded-bl pointer-events-none" 
+                                            title={`他の担当者の工数: ${otherHours}h`}
+                                          >
+                                            +{otherHours}
+                                          </div>
+                                        )}
+                                      </div>
                                       <input
                                         title="残工数"
                                         type="number"
