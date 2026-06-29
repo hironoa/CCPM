@@ -32,10 +32,12 @@ interface TaskCardProps {
   variant: "done" | "today" | "blocked" | "backlog";
   date: string;
   isOverlay?: boolean;
+  columnResourceId?: string;
+  sortableId?: string;
 }
 
-const TaskCard = ({ task, variant, date, isOverlay = false }: TaskCardProps) => {
-  const { updateTask, dailyScrumRecords, updateDailyScrumGoal, addTaskIssue, resolveTaskIssue } = useStore();
+const TaskCard = ({ task, variant, date, isOverlay = false, columnResourceId, sortableId }: TaskCardProps) => {
+  const { updateTask, dailyScrumRecords, updateDailyScrumGoal, addTaskIssue, resolveTaskIssue, resources } = useStore();
   
   const [editingRem, setEditingRem] = useState(false);
   const [tempRem, setTempRem] = useState(String(task.remainingDuration ?? Math.max(0, task.duration - (task.actualDuration || 0))));
@@ -44,8 +46,10 @@ const TaskCard = ({ task, variant, date, isOverlay = false }: TaskCardProps) => 
   const [addingIssue, setAddingIssue] = useState(false);
   const [newIssueText, setNewIssueText] = useState("");
   
+  const effectiveResourceId = columnResourceId || task.resourceId;
   const record = dailyScrumRecords[date];
-  const goal = record?.goals?.[task.id] || "";
+  const goalKey = effectiveResourceId ? `${effectiveResourceId}-${task.id}` : task.id;
+  const goal = record?.goals?.[goalKey] || "";
   const [tempGoal, setTempGoal] = useState(goal);
 
   useEffect(() => { setTempGoal(goal); }, [goal]);
@@ -57,7 +61,7 @@ const TaskCard = ({ task, variant, date, isOverlay = false }: TaskCardProps) => 
     transform,
     transition,
     isDragging,
-  } = useSortable({ id: task.id, data: { type: "Task", task, variant } });
+  } = useSortable({ id: sortableId || task.id, data: { type: "Task", task, variant } });
 
   const style = {
     transform: CSS.Transform.toString(transform),
@@ -75,7 +79,9 @@ const TaskCard = ({ task, variant, date, isOverlay = false }: TaskCardProps) => 
   };
 
   const saveGoal = () => {
-    updateDailyScrumGoal(date, task.id, tempGoal);
+    if (effectiveResourceId) {
+      updateDailyScrumGoal(date, effectiveResourceId, task.id, tempGoal);
+    }
     setEditingGoal(false);
   };
 
@@ -87,12 +93,7 @@ const TaskCard = ({ task, variant, date, isOverlay = false }: TaskCardProps) => 
     setAddingIssue(false);
   };
 
-  const setStatus = (status: "in_progress" | "on_hold" | "done") => {
-    updateTask(task.id, { 
-      status, 
-      ...(status === "done" && { progress: 100, remainingDuration: 0 }) 
-    });
-  };
+
 
   const borderColors = {
     done: "border-emerald-200 bg-emerald-50/30",
@@ -102,18 +103,35 @@ const TaskCard = ({ task, variant, date, isOverlay = false }: TaskCardProps) => 
   };
 
   const hasActiveIssue = task.issues?.some(iss => iss.status === "active");
+  const isPlannedTodayBy = useMemo(() => {
+    if (variant !== "backlog" || !record?.resourcePlans) return [];
+    return Object.keys(record.resourcePlans).filter(resId => 
+      record.resourcePlans[resId].plannedTaskIds.includes(task.id) ||
+      record.resourcePlans[resId].blockedTaskIds.includes(task.id)
+    );
+  }, [variant, record, task.id]);
 
   return (
     <div 
-      ref={setNodeRef} 
-      style={style} 
+      ref={setNodeRef}
+      style={style}
+      className={`group relative flex flex-col gap-2 p-3 rounded-lg border shadow-sm transition-all text-left w-full cursor-grab active:cursor-grabbing ${isOverlay ? "shadow-xl ring-2 ring-blue-500 scale-105 z-50 bg-white" : "bg-white"} ${borderColors[variant]}`}
       {...attributes} 
       {...listeners}
-      className={`border rounded-lg p-3 relative flex flex-col gap-2 transition-all cursor-grab active:cursor-grabbing ${borderColors[variant]} ${isOverlay ? "shadow-lg scale-105 rotate-2" : ""} ${hasActiveIssue && variant !== "blocked" ? "ring-2 ring-orange-300 ring-offset-1" : ""}`}
     >
       <div className="flex justify-between items-start gap-2">
-        <div className="flex flex-col gap-1 flex-1">
-          <div className="flex items-center gap-1.5 flex-wrap">
+        <div className="flex flex-col gap-1 flex-1 min-w-0">
+          <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+            {isPlannedTodayBy.length > 0 && variant === "backlog" && (
+              <span className="flex text-blue-700 bg-blue-100 px-1.5 py-0.5 rounded text-[10px] items-center font-bold break-words whitespace-normal max-w-full" title="本日の予定に組み込まれています">
+                本日{isPlannedTodayBy.map(id => resources.find(r => r.id === id)?.name).filter(Boolean).join("・")}さんが予定
+              </span>
+            )}
+            {columnResourceId && task.resourceId && task.resourceId !== columnResourceId && variant !== "done" && variant !== "backlog" && (
+              <span className="flex text-emerald-700 bg-emerald-100 px-1.5 py-0.5 rounded text-[10px] items-center font-bold break-words whitespace-normal max-w-full" title="本来の担当者をサポートしています">
+                {resources.find(r => r.id === task.resourceId)?.name || "他"}さんの手伝い
+              </span>
+            )}
             {task.isCritical && task.status !== "done" && (
               <span className="flex shrink-0 text-red-600 bg-red-100 px-1 py-0.5 rounded text-[10px] items-center font-bold uppercase">
                 <Flame className="w-3 h-3 mr-0.5" /> CC
@@ -148,35 +166,10 @@ const TaskCard = ({ task, variant, date, isOverlay = false }: TaskCardProps) => 
             </span>
           </div>
         </div>
-
-        {/* Quick Actions (Disable drag when interacting) */}
-        <div className="flex items-center gap-1 bg-slate-100/50 rounded-full p-1 border border-slate-200/50 shrink-0" onPointerDown={(e) => e.stopPropagation()}>
-          <button 
-            onClick={() => setStatus("in_progress")}
-            title="進行中にする"
-            className={`p-1.5 rounded-full transition-colors cursor-pointer ${task.status === "in_progress" ? "bg-blue-100 text-blue-600 shadow-inner" : "text-slate-400 hover:text-blue-600 hover:bg-white"}`}
-          >
-            <Play className="w-3.5 h-3.5" />
-          </button>
-          <button 
-            onClick={() => setStatus("on_hold")}
-            title="保留にする"
-            className={`p-1.5 rounded-full transition-colors cursor-pointer ${task.status === "on_hold" ? "bg-orange-100 text-orange-600 shadow-inner" : "text-slate-400 hover:text-orange-600 hover:bg-white"}`}
-          >
-            <Pause className="w-3.5 h-3.5" />
-          </button>
-          <button 
-            onClick={() => setStatus("done")}
-            title="完了にする"
-            className={`p-1.5 rounded-full transition-colors cursor-pointer ${task.status === "done" ? "bg-emerald-100 text-emerald-600 shadow-inner" : "text-slate-400 hover:text-emerald-600 hover:bg-white"}`}
-          >
-            <CheckCircle2 className="w-3.5 h-3.5" />
-          </button>
-        </div>
       </div>
 
       {/* Goal Field */}
-      {(variant === "today" || goal) && (
+      {variant !== "backlog" && (
         <div className={`mt-1 border rounded p-1.5 flex flex-col gap-1 text-xs ${variant === "done" ? "bg-transparent border-transparent opacity-60" : "bg-blue-50/50 border-blue-100"}`} onPointerDown={(e) => e.stopPropagation()}>
           <div className="flex items-center gap-1 font-semibold text-blue-700">
             <Target className="w-3 h-3" /> 今日の目標:
@@ -190,6 +183,7 @@ const TaskCard = ({ task, variant, date, isOverlay = false }: TaskCardProps) => 
               onBlur={saveGoal}
               onKeyDown={(e) => {
                 if (e.key === "Enter") saveGoal();
+                if (e.key === "Escape") setEditingGoal(false);
                 e.stopPropagation();
               }}
             />
@@ -268,7 +262,7 @@ const TaskCard = ({ task, variant, date, isOverlay = false }: TaskCardProps) => 
 // ==========================================
 import { useDroppable } from "@dnd-kit/core";
 
-const SortableColumn = ({ id, title, icon, tasks, variant, date, bgClass }: any) => {
+const SortableColumn = ({ id, title, icon, tasks, variant, date, bgClass, resourceId }: any) => {
   const { setNodeRef } = useDroppable({ id });
 
   return (
@@ -280,9 +274,9 @@ const SortableColumn = ({ id, title, icon, tasks, variant, date, bgClass }: any)
         <span className="bg-slate-200/70 text-slate-600 text-[10px] px-1.5 py-0.5 rounded-full">{tasks.length}</span>
       </h4>
       <div ref={setNodeRef} className="flex flex-col gap-3 min-h-[150px] h-full">
-        <SortableContext id={id} items={tasks.map((t: Task) => t.id)} strategy={verticalListSortingStrategy}>
+        <SortableContext id={id} items={tasks.map((t: Task) => `${id}-${t.id}`)} strategy={verticalListSortingStrategy}>
           {tasks.length > 0 ? (
-            tasks.map((t: Task) => <TaskCard key={t.id} task={t} variant={variant} date={date} />)
+            tasks.map((t: Task) => <TaskCard key={`${id}-${t.id}`} sortableId={`${id}-${t.id}`} task={t} variant={variant} date={date} columnResourceId={resourceId} />)
           ) : (
             <div className="flex items-center justify-center h-20 text-xs text-slate-400 border-2 border-dashed border-slate-200 rounded-lg">
               タスクをドラッグ
@@ -404,8 +398,8 @@ const ResourceSection = ({
             </div>
           </div>
 
-          <SortableColumn id={`today-${resource.id}`} title="今日やること" icon={<Play className="w-4 h-4 text-blue-500" />} tasks={todayTasks} variant="today" date={dateStr} bgClass="bg-white" />
-          <SortableColumn id={`blocked-${resource.id}`} title="保留・待ち" icon={<AlertCircle className="w-4 h-4 text-orange-500" />} tasks={blockedTasks} variant="blocked" date={dateStr} bgClass="bg-orange-50/10" />
+          <SortableColumn id={`today-${resource.id}`} resourceId={resource.id} title="今日やること" icon={<Play className="w-4 h-4 text-blue-500" />} tasks={todayTasks} variant="today" date={dateStr} bgClass="bg-white" />
+          <SortableColumn id={`blocked-${resource.id}`} resourceId={resource.id} title="保留・待ち" icon={<AlertCircle className="w-4 h-4 text-orange-500" />} tasks={blockedTasks} variant="blocked" date={dateStr} bgClass="bg-orange-50/10" />
         </div>
       )}
     </div>
@@ -423,6 +417,15 @@ export default function DailyScrumView() {
   // Global Backlog Filters
   const [filterResourceId, setFilterResourceId] = useState<string>("all");
   const [filterStatus, setFilterStatus] = useState<string>("all");
+
+  const [pendingDrop, setPendingDrop] = useState<{
+    activeTask: Task;
+    activeCol: string;
+    activeResId: string;
+    overCol: string;
+    overResId: string;
+    overId: string;
+  } | null>(null);
 
   // Initialize records
   useEffect(() => {
@@ -464,9 +467,7 @@ export default function DailyScrumView() {
 
     let filtered = leafTasks.filter(t => 
       t.type !== "project_buffer" && t.type !== "feeding_buffer" &&
-      t.status !== "done" &&
-      !allPlannedIds.has(t.id) &&
-      !allBlockedIds.has(t.id)
+      t.status !== "done"
     );
 
     // Apply UI Filters
@@ -485,50 +486,22 @@ export default function DailyScrumView() {
     setActiveTask(active.data.current?.task || null);
   };
 
-  const handleDragEnd = (event: DragEndEvent) => {
-    setActiveTask(null);
-    const { active, over } = event;
-    if (!over) return;
-
-    const overContainer = over.data.current?.sortable?.containerId || String(over.id);
-    const activeTask = active.data.current?.task as Task;
-    if (!activeTask || !overContainer || !record) return;
-
-    // Parse overContainer
-    let overCol = "";
-    let overResId = "";
-    if (overContainer === "global-backlog") {
-      overCol = "backlog";
-    } else {
-      const parts = overContainer.split('-');
-      overCol = parts[0];
-      overResId = parts.slice(1).join('-');
-    }
-
-    // Find where it currently is in the plans
-    let activeResId = "";
-    let activeCol = "backlog";
-    for (const resId of Object.keys(record.resourcePlans)) {
-      if (record.resourcePlans[resId].plannedTaskIds.includes(activeTask.id)) {
-        activeResId = resId; activeCol = "today"; break;
-      }
-      if (record.resourcePlans[resId].blockedTaskIds.includes(activeTask.id)) {
-        activeResId = resId; activeCol = "blocked"; break;
-      }
-    }
-    
-    // If it was in backlog, it has no activeResId in the plan, but it has a resource assigned in the global Task.
-    if (activeCol === "backlog") {
-      activeResId = activeTask.resourceId;
-    }
-
+  const executeDrop = (
+    activeTask: Task, 
+    activeCol: string, 
+    activeResId: string, 
+    overCol: string, 
+    overResId: string, 
+    overId: string, 
+    action: "takeover" | "help"
+  ) => {
     // 1. Reordering in the SAME column
     if (activeCol === overCol && activeResId === overResId && activeCol !== "backlog") {
        const plan = record.resourcePlans[activeResId] || { plannedTaskIds: [], blockedTaskIds: [] };
        let arr = activeCol === "today" ? [...plan.plannedTaskIds] : [...plan.blockedTaskIds];
        
        const oldIndex = arr.indexOf(activeTask.id);
-       let newIndex = arr.indexOf(String(over.id));
+       let newIndex = arr.indexOf(overId);
        if (newIndex === -1) newIndex = arr.length; // dropped on empty space
        
        if (oldIndex !== -1 && newIndex !== -1) {
@@ -543,10 +516,10 @@ export default function DailyScrumView() {
     }
 
     // 2. Moving between columns or resources
-    // Remove from active
+    // Remove from active (ONLY if action === "takeover")
     let activePlan = record.resourcePlans[activeResId] || { plannedTaskIds: [], blockedTaskIds: [] };
-    let newActivePlanned = activePlan.plannedTaskIds.filter(id => id !== activeTask.id);
-    let newActiveBlocked = activePlan.blockedTaskIds.filter(id => id !== activeTask.id);
+    let newActivePlanned = action === "takeover" ? activePlan.plannedTaskIds.filter(id => id !== activeTask.id) : [...activePlan.plannedTaskIds];
+    let newActiveBlocked = action === "takeover" ? activePlan.blockedTaskIds.filter(id => id !== activeTask.id) : [...activePlan.blockedTaskIds];
 
     // Add to over
     let overPlan = activeResId === overResId ? 
@@ -556,35 +529,87 @@ export default function DailyScrumView() {
     let newOverPlanned = [...overPlan.plannedTaskIds];
     let newOverBlocked = [...overPlan.blockedTaskIds];
 
+    // Prevent duplicates
+    newOverPlanned = newOverPlanned.filter(id => id !== activeTask.id);
+    newOverBlocked = newOverBlocked.filter(id => id !== activeTask.id);
+
     if (overCol === "today") {
-      let idx = newOverPlanned.indexOf(String(over.id));
+      let idx = newOverPlanned.indexOf(overId);
       if (idx === -1) idx = newOverPlanned.length;
       newOverPlanned.splice(idx, 0, activeTask.id);
     } else if (overCol === "blocked") {
-      let idx = newOverBlocked.indexOf(String(over.id));
+      let idx = newOverBlocked.indexOf(overId);
       if (idx === -1) idx = newOverBlocked.length;
       newOverBlocked.splice(idx, 0, activeTask.id);
     }
 
-    // Save active plan (if it wasn't backlog)
-    if (activeCol !== "backlog") {
+    // Save active plan
+    if (activeCol !== "backlog" && action === "takeover") {
       updateDailyScrumPlan(dateStr, activeResId, newActivePlanned, newActiveBlocked);
     }
 
-    // Save over plan (if it's not backlog)
+    // Save over plan
     if (overCol !== "backlog") {
       updateDailyScrumPlan(dateStr, overResId, newOverPlanned, newOverBlocked);
     }
 
-    // Update global task status/resource if it moved
+    // Update global task status/resource
     const updates: Partial<Task> = {};
     if (overCol === "today") updates.status = "in_progress";
     if (overCol === "blocked") updates.status = "on_hold";
-    if (overCol !== "backlog" && activeResId !== overResId) updates.resourceId = overResId;
+    if (action === "takeover" && overCol !== "backlog" && activeTask.resourceId !== overResId) {
+      updates.resourceId = overResId;
+    }
     
     if (Object.keys(updates).length > 0) {
       updateTask(activeTask.id, updates);
     }
+  };
+
+  const handleDragEnd = (event: DragEndEvent) => {
+    setActiveTask(null);
+    const { active, over } = event;
+    if (!over) return;
+
+    const overContainer = over.data.current?.sortable?.containerId || String(over.id);
+    const activeTask = active.data.current?.task as Task;
+    if (!activeTask || !overContainer || !record) return;
+
+    let overCol = "";
+    let overResId = "";
+    if (overContainer === "global-backlog") {
+      overCol = "backlog";
+    } else {
+      const parts = overContainer.split('-');
+      overCol = parts[0];
+      overResId = parts.slice(1).join('-');
+    }
+
+    let activeResId = activeTask.resourceId || "";
+    let activeCol = "backlog";
+    
+    const activeContainer = active.data.current?.sortable?.containerId;
+    if (activeContainer && activeContainer !== "global-backlog") {
+      const parts = String(activeContainer).split('-');
+      activeCol = parts[0];
+      activeResId = parts.slice(1).join('-');
+    }
+
+    const isMovingToOtherPerson = overCol !== "backlog" && activeTask.resourceId && activeTask.resourceId !== overResId && activeResId !== overResId;
+    
+    if (isMovingToOtherPerson) {
+      setPendingDrop({
+        activeTask,
+        activeCol,
+        activeResId,
+        overCol,
+        overResId,
+        overId: String(over.id)
+      });
+      return;
+    }
+
+    executeDrop(activeTask, activeCol, activeResId, overCol, overResId, String(over.id), "takeover");
   };
 
   const shiftDate = (days: number) => {
@@ -639,7 +664,7 @@ export default function DailyScrumView() {
               <h3 className="font-bold text-slate-800 flex items-center justify-between mb-3">
                 <span className="flex items-center gap-2">
                   <CheckCircle2 className="w-5 h-5 text-slate-400" />
-                  プロジェクト未予定
+                  プロジェクトバックログ
                 </span>
                 <span className="bg-slate-200 text-slate-600 text-xs px-2 py-0.5 rounded-full">{globalBacklogTasks.length}</span>
               </h3>
@@ -663,7 +688,7 @@ export default function DailyScrumView() {
                     onChange={(e) => setFilterStatus(e.target.value)}
                   >
                     <option value="all">全てのステータス</option>
-                    <option value="not_started">未着手</option>
+                    <option value="todo">未着手</option>
                     <option value="in_progress">進行中</option>
                     <option value="on_hold">保留</option>
                   </select>
@@ -673,9 +698,9 @@ export default function DailyScrumView() {
 
             <div className="flex-1 overflow-y-auto p-4 custom-scrollbar">
               <div ref={useDroppable({ id: "global-backlog" }).setNodeRef} className="min-h-full flex flex-col gap-3 pb-8">
-                <SortableContext id="global-backlog" items={globalBacklogTasks.map(t => t.id)} strategy={verticalListSortingStrategy}>
+                <SortableContext id="global-backlog" items={globalBacklogTasks.map(t => `global-backlog-${t.id}`)} strategy={verticalListSortingStrategy}>
                   {globalBacklogTasks.length > 0 ? (
-                    globalBacklogTasks.map(t => <TaskCard key={t.id} task={t} variant="backlog" date={dateStr} />)
+                    globalBacklogTasks.map(t => <TaskCard key={`global-backlog-${t.id}`} sortableId={`global-backlog-${t.id}`} task={t} variant="backlog" date={dateStr} />)
                   ) : (
                     <div className="flex items-center justify-center h-20 text-xs text-slate-400 border-2 border-dashed border-slate-200 rounded-lg">
                       表示するタスクがありません
@@ -710,6 +735,47 @@ export default function DailyScrumView() {
 
         </DndContext>
       </div>
+
+      {/* Drag & Drop Action Modal */}
+      {pendingDrop && (
+        <div className="fixed inset-0 bg-slate-900/40 z-[100] flex items-center justify-center p-4 backdrop-blur-sm">
+          <div className="bg-white rounded-xl shadow-xl max-w-sm w-full p-5 flex flex-col gap-4 animate-in fade-in zoom-in duration-200">
+            <h3 className="font-bold text-slate-800 text-lg flex items-center gap-2">
+              <AlertCircle className="w-5 h-5 text-blue-500" />
+              アサイン方法の選択
+            </h3>
+            <p className="text-sm text-slate-600 leading-relaxed">
+              元の担当者（<strong>{resources.find(r => r.id === pendingDrop.activeTask.resourceId)?.name || '未定'}</strong>）からタスクを引き継ぎますか？それともこのタスクをお手伝いしますか？
+            </p>
+            <div className="flex flex-col gap-2 mt-2">
+              <button 
+                onClick={() => {
+                  executeDrop(pendingDrop.activeTask, pendingDrop.activeCol, pendingDrop.activeResId, pendingDrop.overCol, pendingDrop.overResId, pendingDrop.overId, "takeover");
+                  setPendingDrop(null);
+                }}
+                className="w-full bg-blue-500 hover:bg-blue-600 text-white font-bold py-2.5 px-4 rounded-lg transition-colors text-sm shadow-sm"
+              >
+                担当を引き継ぐ
+              </button>
+              <button 
+                onClick={() => {
+                  executeDrop(pendingDrop.activeTask, pendingDrop.activeCol, pendingDrop.activeResId, pendingDrop.overCol, pendingDrop.overResId, pendingDrop.overId, "help");
+                  setPendingDrop(null);
+                }}
+                className="w-full bg-emerald-500 hover:bg-emerald-600 text-white font-bold py-2.5 px-4 rounded-lg transition-colors text-sm shadow-sm"
+              >
+                このタスクを手伝う（コピー）
+              </button>
+              <button 
+                onClick={() => setPendingDrop(null)}
+                className="w-full bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold py-2 px-4 rounded-lg transition-colors text-sm mt-1"
+              >
+                キャンセル
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <style dangerouslySetInnerHTML={{__html: `
         .custom-scrollbar::-webkit-scrollbar { width: 6px; }

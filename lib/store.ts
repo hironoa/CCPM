@@ -230,7 +230,7 @@ export interface State {
   deleteDailyLog: (id: string) => void;
   getOrCreateDailyScrumRecord: (date: string) => DailyScrumRecord;
   updateDailyScrumPlan: (date: string, resourceId: string, plannedTaskIds: string[], blockedTaskIds: string[]) => void;
-  updateDailyScrumGoal: (date: string, taskId: string, goal: string) => void;
+  updateDailyScrumGoal: (date: string, resourceId: string, taskId: string, goal: string) => void;
   addTaskIssue: (taskId: string, text: string) => void;
   resolveTaskIssue: (taskId: string, issueId: string) => void;
   setTaskOnHoldReason: (taskId: string, reason: string) => void;
@@ -2287,7 +2287,7 @@ export const useStore = create<State>((set, get) => ({
     get().saveData();
   },
 
-  updateDailyScrumGoal: (date, taskId, goal) => {
+  updateDailyScrumGoal: (date, resourceId, taskId, goal) => {
     set(state => {
       const record = state.dailyScrumRecords[date] || get().getOrCreateDailyScrumRecord(date);
       return {
@@ -2295,7 +2295,7 @@ export const useStore = create<State>((set, get) => ({
           ...state.dailyScrumRecords,
           [date]: {
             ...record,
-            goals: { ...record.goals, [taskId]: goal }
+            goals: { ...record.goals, [`${resourceId}-${taskId}`]: goal }
           }
         }
       };
