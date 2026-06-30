@@ -14,6 +14,11 @@ const toLocalDateStr = (d: Date) => {
   return `${yyyy}-${mm}-${dd}`;
 };
 
+const parseLocalDate = (dateStr: string) => {
+  const [yyyy, mm, dd] = dateStr.split('-');
+  return new Date(Number(yyyy), Number(mm) - 1, Number(dd));
+};
+
 const getFeverColor = (ccProgress: number, bufferConsumption: number, zones: any) => {
   const f = Math.min(1, Math.max(0, ccProgress / 100));
   const redThresh = zones.startRed + (zones.endRed - zones.startRed) * f;
@@ -311,15 +316,22 @@ const ResourceSection = ({
   const [isCollapsed, setIsCollapsed] = useState(false);
 
   // Yesterday Logic:
-  const prevDateObj = new Date(dateStr);
+  const prevDateObj = parseLocalDate(dateStr);
   prevDateObj.setDate(prevDateObj.getDate() - 1);
   const prevDateStr = toLocalDateStr(prevDateObj);
 
   const yesterdayTasks = useMemo(() => {
-    const loggedTaskIds = dailyLogs.filter(l => l.date === prevDateStr && l.resourceId === resource.id).map(l => l.taskId);
-    const completedLogIds = taskStatusLogs.filter(l => l.date.startsWith(prevDateStr) && l.progress === 100).map(l => l.taskId);
-    const combinedIds = Array.from(new Set([...loggedTaskIds, ...completedLogIds]));
-    return tasks.filter(t => combinedIds.includes(t.id) && t.resourceId === resource.id);
+    // 実績ログ由来: ログのresourceIdで既にフィルタ済みなので、タスク本体のresourceIdでは除外しない
+    const loggedTaskIds = new Set(
+      dailyLogs.filter(l => l.date === prevDateStr && l.resourceId === resource.id).map(l => l.taskId)
+    );
+    // ステータスログ由来: resourceIdを持たないため、タスク本体の担当者で判定する
+    const completedLogIds = new Set(
+      taskStatusLogs.filter(l => l.date.startsWith(prevDateStr) && l.progress === 100).map(l => l.taskId)
+    );
+    return tasks.filter(t =>
+      loggedTaskIds.has(t.id) || (completedLogIds.has(t.id) && t.resourceId === resource.id)
+    );
   }, [tasks, dailyLogs, taskStatusLogs, prevDateStr, resource.id]);
 
   const yesterdayPlannedIds = yesterdayRecord?.resourcePlans?.[resource.id]?.plannedTaskIds || [];
@@ -430,13 +442,13 @@ export default function DailyScrumView() {
   // Initialize records
   useEffect(() => {
     getOrCreateDailyScrumRecord(dateStr);
-    const prevDate = new Date(dateStr);
+    const prevDate = parseLocalDate(dateStr);
     prevDate.setDate(prevDate.getDate() - 1);
     getOrCreateDailyScrumRecord(toLocalDateStr(prevDate));
   }, [dateStr, getOrCreateDailyScrumRecord]);
 
   const record = useStore(s => s.dailyScrumRecords[dateStr]);
-  const prevDateObj = new Date(dateStr);
+  const prevDateObj = parseLocalDate(dateStr);
   prevDateObj.setDate(prevDateObj.getDate() - 1);
   const prevDateStr = toLocalDateStr(prevDateObj);
   const yesterdayRecord = useStore(s => s.dailyScrumRecords[prevDateStr]);
@@ -502,7 +514,7 @@ export default function DailyScrumView() {
        
        const oldIndex = arr.indexOf(activeTask.id);
        let newIndex = arr.indexOf(overId);
-       if (newIndex === -1) newIndex = arr.length; // dropped on empty space
+       if (newIndex === -1) newIndex = arr.length;
        
        if (oldIndex !== -1 && newIndex !== -1) {
          arr.splice(oldIndex, 1);
@@ -544,7 +556,7 @@ export default function DailyScrumView() {
     }
 
     // Save active plan
-    if (activeCol !== "backlog" && action === "takeover") {
+    if (activeResId && activeResId !== overResId && action === "takeover") {
       updateDailyScrumPlan(dateStr, activeResId, newActivePlanned, newActiveBlocked);
     }
 
@@ -553,16 +565,19 @@ export default function DailyScrumView() {
       updateDailyScrumPlan(dateStr, overResId, newOverPlanned, newOverBlocked);
     }
 
-    // Update global task status/resource
-    const updates: Partial<Task> = {};
-    if (overCol === "today") updates.status = "in_progress";
-    if (overCol === "blocked") updates.status = "on_hold";
-    if (action === "takeover" && overCol !== "backlog" && activeTask.resourceId !== overResId) {
-      updates.resourceId = overResId;
-    }
-    
-    if (Object.keys(updates).length > 0) {
-      updateTask(activeTask.id, updates);
+    // Update global task status/resource (only when editing today's plan)
+    const today = toLocalDateStr(new Date());
+    if (dateStr === today) {
+      const updates: Partial<Task> = {};
+      if (overCol === "today") updates.status = "in_progress";
+      if (overCol === "blocked") updates.status = "on_hold";
+      if (action === "takeover" && overCol !== "backlog" && activeTask.resourceId !== overResId) {
+        updates.resourceId = overResId;
+      }
+
+      if (Object.keys(updates).length > 0) {
+        updateTask(activeTask.id, updates);
+      }
     }
   };
 
@@ -595,8 +610,11 @@ export default function DailyScrumView() {
       activeResId = parts.slice(1).join('-');
     }
 
+    // overIdはドロップ先タスクの生IDを使う（配列中のIDと一致させるため）
+    const overTaskId = over.data.current?.task?.id || "";
+
     const isMovingToOtherPerson = overCol !== "backlog" && activeTask.resourceId && activeTask.resourceId !== overResId && activeResId !== overResId;
-    
+
     if (isMovingToOtherPerson) {
       setPendingDrop({
         activeTask,
@@ -604,16 +622,16 @@ export default function DailyScrumView() {
         activeResId,
         overCol,
         overResId,
-        overId: String(over.id)
+        overId: overTaskId
       });
       return;
     }
 
-    executeDrop(activeTask, activeCol, activeResId, overCol, overResId, String(over.id), "takeover");
+    executeDrop(activeTask, activeCol, activeResId, overCol, overResId, overTaskId, "takeover");
   };
 
   const shiftDate = (days: number) => {
-    const d = new Date(dateStr);
+    const d = parseLocalDate(dateStr);
     d.setDate(d.getDate() + days);
     setDateStr(toLocalDateStr(d));
   };

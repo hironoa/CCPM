@@ -1470,6 +1470,7 @@ export const useStore = create<State>((set, get) => ({
         resources: data.resources || [],
         dailyLogs: data.dailyLogs || [],
         taskStatusLogs: data.taskStatusLogs || [],
+        dailyScrumRecords: data.dailyScrumRecords || {},
         feverHistory: data.feverHistory || [],
         feverZones: data.feverZones || {
           startRed: 10,

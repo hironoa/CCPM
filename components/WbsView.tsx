@@ -262,10 +262,10 @@ export default function WbsView() {
   const stickyColumns = useMemo(() => {
     const visibleCols = columns.filter((c) => c.visible);
     const nameIndex = visibleCols.findIndex((c) => c.id === "name");
-    
+
     let currentLeft = 48; // No. column width
     const styles = new Map<string, { isSticky: boolean; left: number }>();
-    
+
     visibleCols.forEach((col, index) => {
       const isSticky = index <= nameIndex;
       styles.set(col.id, { isSticky, left: currentLeft });
@@ -273,7 +273,7 @@ export default function WbsView() {
         currentLeft += col.width - 1; // overlap by 1px to prevent sub-pixel gaps
       }
     });
-    
+
     return styles;
   }, [columns]);
 
@@ -492,7 +492,7 @@ export default function WbsView() {
         const tStart = task.manualStartDate || task.earlyStart || task.startDate;
         const tEnd = task.manualEndDate || task.earlyFinish || task.endDate;
         if (!tStart || !tEnd) return false;
-        
+
         const start = new Date(tStart);
         const end = new Date(tEnd);
         const today = new Date();
@@ -1063,7 +1063,7 @@ export default function WbsView() {
         : Math.max(0, t.duration - act);
     return acc + rem;
   }, 0);
-  
+
   const overallProgress = totalExpected > 0 ? Math.round((totalActual / totalExpected) * 100) : 0;
 
   return (
@@ -1185,7 +1185,7 @@ export default function WbsView() {
                       </div>
                     )}
                   </div>
-                  
+
                   {hasFilters && (
                     <button
                       onClick={() => setAdvFilters({ statuses: [], assignees: [], periodMode: "all", periodStart: "", periodEnd: "" })}
@@ -1393,8 +1393,8 @@ export default function WbsView() {
                       const stickyInfo = stickyColumns.get(col.id);
                       const bgClass = isParent ? "bg-slate-50" : "bg-white";
                       const isSticky = stickyInfo?.isSticky;
-                      const stickyClass = isSticky 
-                        ? `sticky ${bgClass} group-hover:bg-blue-50 shadow-[1px_0_0_0_#f1f5f9]` 
+                      const stickyClass = isSticky
+                        ? `sticky ${bgClass} group-hover:bg-blue-50 shadow-[1px_0_0_0_#f1f5f9]`
                         : "relative bg-transparent";
                       const isSelected =
                         activeRect &&
@@ -2167,10 +2167,11 @@ export default function WbsView() {
                                           ? 100
                                           : st === "todo"
                                             ? 0
-                                            : task.progress === 100 ||
-                                                task.progress === 0
-                                              ? 50
-                                              : task.progress,
+                                            : st === "on_hold"
+                                              ? task.progress
+                                              : task.progress === 100 || task.progress === 0
+                                                ? 50
+                                                : task.progress,
                                     });
                                   }}
                                   onBlur={() => setEditingCell(null)}
@@ -2293,8 +2294,8 @@ export default function WbsView() {
                 .map((col, cIndex) => {
                   const stickyInfo = stickyColumns.get(col.id);
                   const isSticky = stickyInfo?.isSticky;
-                  const stickyClass = isSticky 
-                    ? "sticky z-40 bg-slate-50 shadow-[1px_0_0_0_#f1f5f9]" 
+                  const stickyClass = isSticky
+                    ? "sticky z-40 bg-slate-50 shadow-[1px_0_0_0_#f1f5f9]"
                     : "relative";
                   const cellStyle = { left: isSticky ? stickyInfo.left : undefined };
                   if (col.id === "name") {
