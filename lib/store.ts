@@ -2241,7 +2241,7 @@ export const useStore = create<State>((set, get) => ({
     state.resources.forEach(r => {
       // Find tasks assigned to this resource that overlap with the given date
       const scheduledTasks = state.tasks.filter(t => {
-        if (t.resourceId !== r.id || t.type === "project_buffer" || t.type === "feeding_buffer" || t.status === "done") return false;
+        if (t.resourceId !== r.id || t.type === "project_buffer" || t.type === "feeding_buffer" || t.status === "done" || t.status === "on_hold") return false;
         const eStart = t.earlyStart || t.startDate;
         const eFinish = t.earlyFinish || t.endDate;
         if (!eStart || !eFinish) return false;
