@@ -113,7 +113,7 @@ export interface State {
   projects: ProjectInfo[];
   currentProjectId: string | null;
   currentProjectName: string | null;
-  
+
   tasks: Task[];
   resources: Resource[];
   dailyLogs: DailyLog[];
@@ -171,12 +171,12 @@ export interface State {
   switchProject: (id: string) => Promise<void>;
   updateProjectName: (id: string, name: string) => Promise<void>;
   deleteProject: (id: string) => Promise<void>;
-  
+
   // Global Users Actions
   addGlobalUser: (user: Partial<GlobalUser>) => Promise<void>;
   updateGlobalUser: (id: string, updates: Partial<GlobalUser>) => Promise<void>;
   deleteGlobalUser: (id: string) => Promise<void>;
-  
+
   // Actions
   saveData: () => Promise<void>;
   loadSampleData: () => void;
@@ -540,7 +540,7 @@ export const useStore = create<State>((set, get) => ({
   projects: [],
   currentProjectId: null,
   currentProjectName: null,
-  
+
   tasks: [],
   resources: [],
   dailyLogs: [],
@@ -580,7 +580,7 @@ export const useStore = create<State>((set, get) => ({
     try {
       await storageManager.setAdapter(id);
       set({ isLoading: true });
-      set({ 
+      set({
         storageProviderId: storageManager.getActiveAdapterId(),
         storageConnectedPath: storageManager.getAdapter().getConnectedPath?.() || null
       });
@@ -589,7 +589,7 @@ export const useStore = create<State>((set, get) => ({
       console.error("ストレージ変更に失敗しました", e);
       alert(`ストレージの変更に失敗しました。\n\n詳細: ${e.message || String(e)}`);
       // Revert select display
-      set({ 
+      set({
         storageProviderId: storageManager.getActiveAdapterId(),
         storageConnectedPath: storageManager.getAdapter().getConnectedPath?.() || null
       });
@@ -606,8 +606,8 @@ export const useStore = create<State>((set, get) => ({
         adapter.listProjects(),
         adapter.loadGlobalUsers()
       ]);
-      set({ 
-        projects, 
+      set({
+        projects,
         globalUsers,
         storageProviderId: storageManager.getActiveAdapterId(),
         storageConnectedPath: adapter.getConnectedPath?.() || null
@@ -633,7 +633,7 @@ export const useStore = create<State>((set, get) => ({
     set({ isLoading: true });
     const id = uuidv4();
     const adapter = storageManager.getAdapter();
-    
+
     // Default project state
     const data = {
       tasks: [],
@@ -661,9 +661,9 @@ export const useStore = create<State>((set, get) => ({
       ganttSettings: defaultGanttSettings,
       versions: [],
     };
-    
+
     await adapter.saveProject(id, name, data);
-    
+
     const projects = await adapter.listProjects();
     set({ projects });
     await get().switchProject(id);
@@ -675,7 +675,7 @@ export const useStore = create<State>((set, get) => ({
     const data = await adapter.loadProject(id);
     const projects = await adapter.listProjects();
     const proj = projects.find(p => p.id === id);
-    
+
     if (data && proj) {
       // Re-hydrate dates like in fetchData
       const parsedTasks = (data.tasks || []).map((t: any) => ({
@@ -692,7 +692,7 @@ export const useStore = create<State>((set, get) => ({
         baselineEarlyFinish: t.baselineEarlyFinish ? new Date(t.baselineEarlyFinish) : undefined,
         baselineEndOfFeedingBuffer: t.baselineEndOfFeedingBuffer ? new Date(t.baselineEndOfFeedingBuffer) : undefined,
       }));
-      
+
       let parsedBufferConfig = {
         type: "ratio" as const,
         ratio: 50,
@@ -1404,7 +1404,7 @@ export const useStore = create<State>((set, get) => ({
     const version = get().versions.find((v) => v.id === id);
     if (!version) return;
     const data = version.data;
-    
+
     // We parse similarly to fetchData
     const seenIds = new Set<string>();
     const tasks = (data.tasks || []).map((t: any) => {
@@ -1538,7 +1538,7 @@ export const useStore = create<State>((set, get) => ({
         versions,
         currentUser,
       } = get();
-      
+
       try {
         const payload = {
           tasks,
@@ -1556,9 +1556,9 @@ export const useStore = create<State>((set, get) => ({
         let newVersions = [...versions];
         const lastVersion = newVersions[newVersions.length - 1];
         const oldData = lastVersion ? lastVersion.data : null;
-        
+
         const diffMessage = generateDiffMessage(oldData, payload);
-        
+
         // Only push version if there is a real change or if it's the very first save
         if (diffMessage !== "その他の設定変更" || !oldData) {
           newVersions.push({
@@ -1568,7 +1568,7 @@ export const useStore = create<State>((set, get) => ({
             message: diffMessage,
             data: payload,
           });
-          
+
           // Keep only the last 50 versions to avoid massive payloads
           if (newVersions.length > 50) {
             newVersions = newVersions.slice(newVersions.length - 50);
@@ -2237,7 +2237,7 @@ export const useStore = create<State>((set, get) => ({
       resourcePlans: {},
       goals: {}
     };
-    
+
     state.resources.forEach(r => {
       // Find tasks assigned to this resource that overlap with the given date
       const scheduledTasks = state.tasks.filter(t => {
@@ -2250,7 +2250,7 @@ export const useStore = create<State>((set, get) => ({
         const finishStr = new Date(eFinish).toLocaleDateString("en-CA");
         return startStr <= targetDateStr && targetDateStr <= finishStr;
       });
-      
+
       const blockedTasks = state.tasks.filter(t => t.resourceId === r.id && t.status === "on_hold");
 
       newRecord.resourcePlans[r.id] = {
@@ -2331,7 +2331,7 @@ export const useStore = create<State>((set, get) => ({
         if (t.id === taskId) {
           return {
             ...t,
-            issues: (t.issues || []).map(iss => 
+            issues: (t.issues || []).map(iss =>
               iss.id === issueId ? { ...iss, status: "resolved" } : iss
             )
           };

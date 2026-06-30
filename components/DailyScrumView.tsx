@@ -23,7 +23,7 @@ const getFeverColor = (ccProgress: number, bufferConsumption: number, zones: any
   const f = Math.min(1, Math.max(0, ccProgress / 100));
   const redThresh = zones.startRed + (zones.endRed - zones.startRed) * f;
   const yellowThresh = zones.startYellow + (zones.endYellow - zones.startYellow) * f;
-  
+
   if (bufferConsumption >= redThresh) return { label: "危険", bg: "bg-red-500", bgLight: "bg-red-50", text: "text-red-700" };
   if (bufferConsumption >= yellowThresh) return { label: "警告", bg: "bg-amber-500", bgLight: "bg-amber-50", text: "text-amber-700" };
   return { label: "順調", bg: "bg-emerald-500", bgLight: "bg-emerald-50", text: "text-emerald-700" };
@@ -43,14 +43,14 @@ interface TaskCardProps {
 
 const TaskCard = ({ task, variant, date, isOverlay = false, columnResourceId, sortableId }: TaskCardProps) => {
   const { updateTask, dailyScrumRecords, updateDailyScrumGoal, addTaskIssue, resolveTaskIssue, resources } = useStore();
-  
+
   const [editingRem, setEditingRem] = useState(false);
   const [tempRem, setTempRem] = useState(String(task.remainingDuration ?? Math.max(0, task.duration - (task.actualDuration || 0))));
-  
+
   const [editingGoal, setEditingGoal] = useState(false);
   const [addingIssue, setAddingIssue] = useState(false);
   const [newIssueText, setNewIssueText] = useState("");
-  
+
   const effectiveResourceId = columnResourceId || task.resourceId;
   const record = dailyScrumRecords[date];
   const goalKey = effectiveResourceId ? `${effectiveResourceId}-${task.id}` : task.id;
@@ -110,18 +110,18 @@ const TaskCard = ({ task, variant, date, isOverlay = false, columnResourceId, so
   const hasActiveIssue = task.issues?.some(iss => iss.status === "active");
   const isPlannedTodayBy = useMemo(() => {
     if (variant !== "backlog" || !record?.resourcePlans) return [];
-    return Object.keys(record.resourcePlans).filter(resId => 
+    return Object.keys(record.resourcePlans).filter(resId =>
       record.resourcePlans[resId].plannedTaskIds.includes(task.id) ||
       record.resourcePlans[resId].blockedTaskIds.includes(task.id)
     );
   }, [variant, record, task.id]);
 
   return (
-    <div 
+    <div
       ref={setNodeRef}
       style={style}
       className={`group relative flex flex-col gap-2 p-3 rounded-lg border shadow-sm transition-all text-left w-full cursor-grab active:cursor-grabbing ${isOverlay ? "shadow-xl ring-2 ring-blue-500 scale-105 z-50 bg-white" : "bg-white"} ${borderColors[variant]}`}
-      {...attributes} 
+      {...attributes}
       {...listeners}
     >
       <div className="flex justify-between items-start gap-2">
@@ -146,7 +146,7 @@ const TaskCard = ({ task, variant, date, isOverlay = false, columnResourceId, so
               {task.name}
             </h4>
           </div>
-          
+
           <div className="flex items-center gap-3 text-xs text-slate-500 mt-1" onPointerDown={(e) => e.stopPropagation()}>
             <span className="bg-slate-100/80 px-1.5 py-0.5 rounded font-mono">予定: {task.duration}h</span>
             <span className="flex items-center gap-1">
@@ -161,7 +161,7 @@ const TaskCard = ({ task, variant, date, isOverlay = false, columnResourceId, so
                   onKeyDown={(e) => e.key === "Enter" && saveRem()}
                 />
               ) : (
-                <span 
+                <span
                   className={`font-mono font-bold px-1 rounded ${variant !== "done" ? "text-blue-600 cursor-pointer hover:underline hover:bg-blue-50" : "text-slate-500"}`}
                   onClick={() => variant !== "done" && setEditingRem(true)}
                 >
@@ -180,7 +180,7 @@ const TaskCard = ({ task, variant, date, isOverlay = false, columnResourceId, so
             <Target className="w-3 h-3" /> 今日の目標:
           </div>
           {editingGoal && variant !== "done" ? (
-            <input 
+            <input
               type="text" autoFocus
               className="px-1.5 py-0.5 border border-blue-300 rounded outline-none text-blue-900 bg-white cursor-text"
               value={tempGoal}
@@ -193,7 +193,7 @@ const TaskCard = ({ task, variant, date, isOverlay = false, columnResourceId, so
               }}
             />
           ) : (
-            <div 
+            <div
               className={`px-1 py-0.5 rounded min-h-[20px] ${variant !== "done" ? "cursor-text hover:bg-blue-100/50" : ""} ${goal ? "text-blue-900" : "text-blue-400/70"}`}
               onClick={() => variant !== "done" && setEditingGoal(true)}
             >
@@ -211,7 +211,7 @@ const TaskCard = ({ task, variant, date, isOverlay = false, columnResourceId, so
               <AlertCircle className="w-3 h-3" /> 保留・待ち理由:
             </div>
           </div>
-          
+
           <div className="flex flex-col gap-1.5">
             {task.issues?.map(issue => (
               <div key={issue.id} className={`flex items-start justify-between gap-2 p-1.5 rounded border ${issue.status === "resolved" ? "bg-slate-50 border-slate-200" : "bg-white border-orange-200 shadow-sm"}`}>
@@ -219,7 +219,7 @@ const TaskCard = ({ task, variant, date, isOverlay = false, columnResourceId, so
                   {issue.text}
                 </span>
                 {issue.status === "active" && variant !== "done" && (
-                  <button 
+                  <button
                     onClick={() => resolveTaskIssue(task.id, issue.id)}
                     className="shrink-0 flex items-center gap-1 text-[10px] bg-white border border-orange-200 px-1.5 py-0.5 rounded text-orange-600 hover:bg-orange-100 hover:border-orange-300 transition-colors cursor-pointer"
                   >
@@ -231,7 +231,7 @@ const TaskCard = ({ task, variant, date, isOverlay = false, columnResourceId, so
 
             {addingIssue && variant !== "done" ? (
               <div className="flex gap-1 mt-1">
-                <input 
+                <input
                   type="text" autoFocus placeholder="問題を記述..."
                   className="flex-1 px-1.5 py-0.5 border border-orange-300 rounded outline-none bg-white text-orange-900 cursor-text"
                   value={newIssueText}
@@ -247,7 +247,7 @@ const TaskCard = ({ task, variant, date, isOverlay = false, columnResourceId, so
               </div>
             ) : (
               variant !== "done" && (
-                <button 
+                <button
                   onClick={() => setAddingIssue(true)}
                   className="text-left text-orange-600/70 hover:text-orange-600 hover:bg-orange-100/50 px-1 py-0.5 rounded text-[11px] mt-0.5 cursor-pointer"
                 >
@@ -296,17 +296,17 @@ const SortableColumn = ({ id, title, icon, tasks, variant, date, bgClass, resour
 // ==========================================
 // Resource Section
 // ==========================================
-const ResourceSection = ({ 
-  resource, 
-  tasks, 
-  taskStatusLogs, 
+const ResourceSection = ({
+  resource,
+  tasks,
+  taskStatusLogs,
   dailyLogs,
-  dateStr, 
+  dateStr,
   record,
   yesterdayRecord
-}: { 
-  resource: Resource, 
-  tasks: Task[], 
+}: {
+  resource: Resource,
+  tasks: Task[],
   taskStatusLogs: TaskStatusLog[],
   dailyLogs: any[],
   dateStr: string,
@@ -340,7 +340,7 @@ const ResourceSection = ({
   const plan = useMemo(() => {
     return record?.resourcePlans?.[resource.id] || { plannedTaskIds: [], blockedTaskIds: [] };
   }, [record?.resourcePlans, resource.id]);
-  
+
   const todayTasks = useMemo(() => {
     return plan.plannedTaskIds.map((id: string) => tasks.find(t => t.id === id)).filter(Boolean) as Task[];
   }, [plan.plannedTaskIds, tasks]);
@@ -351,7 +351,7 @@ const ResourceSection = ({
 
   return (
     <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden mb-6 flex flex-col shrink-0">
-      <div 
+      <div
         className="bg-slate-50 border-b border-slate-200 px-4 py-3 flex items-center justify-between cursor-pointer hover:bg-slate-100 transition-colors"
         onClick={() => setIsCollapsed(!isCollapsed)}
       >
@@ -467,17 +467,17 @@ export default function DailyScrumView() {
   // Global Backlog Tasks Calculation
   const globalBacklogTasks = useMemo(() => {
     if (!record) return [];
-    
+
     // Find all planned/blocked task IDs across all resources for the current date
     const allPlannedIds = new Set<string>();
     const allBlockedIds = new Set<string>();
-    
+
     Object.values(record.resourcePlans).forEach(plan => {
       plan.plannedTaskIds.forEach(id => allPlannedIds.add(id));
       plan.blockedTaskIds.forEach(id => allBlockedIds.add(id));
     });
 
-    let filtered = leafTasks.filter(t => 
+    let filtered = leafTasks.filter(t =>
       t.type !== "project_buffer" && t.type !== "feeding_buffer" &&
       t.status !== "done"
     );
@@ -499,27 +499,27 @@ export default function DailyScrumView() {
   };
 
   const executeDrop = (
-    activeTask: Task, 
-    activeCol: string, 
-    activeResId: string, 
-    overCol: string, 
-    overResId: string, 
-    overId: string, 
+    activeTask: Task,
+    activeCol: string,
+    activeResId: string,
+    overCol: string,
+    overResId: string,
+    overId: string,
     action: "takeover" | "help"
   ) => {
     // 1. Reordering in the SAME column
     if (activeCol === overCol && activeResId === overResId && activeCol !== "backlog") {
        const plan = record.resourcePlans[activeResId] || { plannedTaskIds: [], blockedTaskIds: [] };
        let arr = activeCol === "today" ? [...plan.plannedTaskIds] : [...plan.blockedTaskIds];
-       
+
        const oldIndex = arr.indexOf(activeTask.id);
        let newIndex = arr.indexOf(overId);
        if (newIndex === -1) newIndex = arr.length;
-       
+
        if (oldIndex !== -1 && newIndex !== -1) {
          arr.splice(oldIndex, 1);
          arr.splice(newIndex, 0, activeTask.id);
-         
+
          const newPlanned = activeCol === "today" ? arr : plan.plannedTaskIds;
          const newBlocked = activeCol === "blocked" ? arr : plan.blockedTaskIds;
          updateDailyScrumPlan(dateStr, activeResId, newPlanned, newBlocked);
@@ -534,10 +534,10 @@ export default function DailyScrumView() {
     let newActiveBlocked = action === "takeover" ? activePlan.blockedTaskIds.filter(id => id !== activeTask.id) : [...activePlan.blockedTaskIds];
 
     // Add to over
-    let overPlan = activeResId === overResId ? 
-      { plannedTaskIds: newActivePlanned, blockedTaskIds: newActiveBlocked } : 
+    let overPlan = activeResId === overResId ?
+      { plannedTaskIds: newActivePlanned, blockedTaskIds: newActiveBlocked } :
       (record.resourcePlans[overResId] || { plannedTaskIds: [], blockedTaskIds: [] });
-    
+
     let newOverPlanned = [...overPlan.plannedTaskIds];
     let newOverBlocked = [...overPlan.blockedTaskIds];
 
@@ -602,7 +602,7 @@ export default function DailyScrumView() {
 
     let activeResId = activeTask.resourceId || "";
     let activeCol = "backlog";
-    
+
     const activeContainer = active.data.current?.sortable?.containerId;
     if (activeContainer && activeContainer !== "global-backlog") {
       const parts = String(activeContainer).split('-');
@@ -640,7 +640,7 @@ export default function DailyScrumView() {
     <div className="flex flex-col h-full bg-slate-100/50 overflow-hidden">
       {/* Top Header */}
       <div className="bg-white border-b border-slate-200 px-4 py-3 shadow-sm z-20 flex flex-wrap gap-4 md:gap-8 items-center shrink-0 justify-between">
-        
+
         {/* Date Switcher */}
         <div className="flex items-center gap-2 bg-slate-100 rounded-lg p-1 border border-slate-200">
           <button onClick={() => shiftDate(-1)} className="p-1.5 rounded hover:bg-white text-slate-600 shadow-sm transition-all"><ChevronLeft className="w-4 h-4" /></button>
@@ -673,9 +673,9 @@ export default function DailyScrumView() {
 
       {/* Main Layout: Left Backlog, Right Resources */}
       <div className="flex-1 flex flex-col lg:flex-row overflow-hidden p-4 md:p-6 bg-slate-100/50 gap-6">
-        
+
         <DndContext sensors={sensors} collisionDetection={closestCorners} onDragStart={handleDragStart} onDragEnd={handleDragEnd}>
-          
+
           {/* LEFT: Global Backlog */}
           <div className="w-full lg:w-[320px] bg-white border border-slate-200 rounded-xl shadow-sm flex flex-col shrink-0 overflow-hidden h-full">
             <div className="bg-slate-50 border-b border-slate-200 px-4 py-3">
@@ -686,11 +686,11 @@ export default function DailyScrumView() {
                 </span>
                 <span className="bg-slate-200 text-slate-600 text-xs px-2 py-0.5 rounded-full">{globalBacklogTasks.length}</span>
               </h3>
-              
+
               <div className="flex flex-col gap-2 text-xs">
                 <div className="flex items-center gap-2">
                   <Filter className="w-3.5 h-3.5 text-slate-400" />
-                  <select 
+                  <select
                     className="flex-1 border border-slate-200 rounded px-1.5 py-1 outline-none text-slate-700 cursor-pointer bg-white"
                     value={filterResourceId}
                     onChange={(e) => setFilterResourceId(e.target.value)}
@@ -700,7 +700,7 @@ export default function DailyScrumView() {
                   </select>
                 </div>
                 <div className="flex items-center gap-2 pl-5">
-                  <select 
+                  <select
                     className="flex-1 border border-slate-200 rounded px-1.5 py-1 outline-none text-slate-700 cursor-pointer bg-white"
                     value={filterStatus}
                     onChange={(e) => setFilterStatus(e.target.value)}
@@ -733,10 +733,10 @@ export default function DailyScrumView() {
           <div className="flex-1 overflow-y-auto custom-scrollbar pr-2 h-full">
             <div className="max-w-[1400px] mx-auto flex flex-col pb-10">
               {resources.map(resource => (
-                <ResourceSection 
-                  key={resource.id} 
-                  resource={resource} 
-                  tasks={tasks} 
+                <ResourceSection
+                  key={resource.id}
+                  resource={resource}
+                  tasks={tasks}
                   taskStatusLogs={taskStatusLogs}
                   dailyLogs={dailyLogs}
                   dateStr={dateStr}
@@ -766,7 +766,7 @@ export default function DailyScrumView() {
               元の担当者（<strong>{resources.find(r => r.id === pendingDrop.activeTask.resourceId)?.name || '未定'}</strong>）からタスクを引き継ぎますか？それともこのタスクをお手伝いしますか？
             </p>
             <div className="flex flex-col gap-2 mt-2">
-              <button 
+              <button
                 onClick={() => {
                   executeDrop(pendingDrop.activeTask, pendingDrop.activeCol, pendingDrop.activeResId, pendingDrop.overCol, pendingDrop.overResId, pendingDrop.overId, "takeover");
                   setPendingDrop(null);
@@ -775,7 +775,7 @@ export default function DailyScrumView() {
               >
                 担当を引き継ぐ
               </button>
-              <button 
+              <button
                 onClick={() => {
                   executeDrop(pendingDrop.activeTask, pendingDrop.activeCol, pendingDrop.activeResId, pendingDrop.overCol, pendingDrop.overResId, pendingDrop.overId, "help");
                   setPendingDrop(null);
@@ -784,7 +784,7 @@ export default function DailyScrumView() {
               >
                 このタスクを手伝う（コピー）
               </button>
-              <button 
+              <button
                 onClick={() => setPendingDrop(null)}
                 className="w-full bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold py-2 px-4 rounded-lg transition-colors text-sm mt-1"
               >
