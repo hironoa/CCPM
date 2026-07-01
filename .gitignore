@@ -41,3 +41,6 @@ Thumbs.db
 
 # local worktrees
 .worktrees/
+
+# antigravity system files
+.antigravity/
