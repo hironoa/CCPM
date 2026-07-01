@@ -262,10 +262,10 @@ export default function WbsView() {
   const stickyColumns = useMemo(() => {
     const visibleCols = columns.filter((c) => c.visible);
     const nameIndex = visibleCols.findIndex((c) => c.id === "name");
-    
+
     let currentLeft = 48; // No. column width
     const styles = new Map<string, { isSticky: boolean; left: number }>();
-    
+
     visibleCols.forEach((col, index) => {
       const isSticky = index <= nameIndex;
       styles.set(col.id, { isSticky, left: currentLeft });
@@ -273,7 +273,7 @@ export default function WbsView() {
         currentLeft += col.width - 1; // overlap by 1px to prevent sub-pixel gaps
       }
     });
-    
+
     return styles;
   }, [columns]);
 
@@ -492,7 +492,7 @@ export default function WbsView() {
         const tStart = task.manualStartDate || task.earlyStart || task.startDate;
         const tEnd = task.manualEndDate || task.earlyFinish || task.endDate;
         if (!tStart || !tEnd) return false;
-        
+
         const start = new Date(tStart);
         const end = new Date(tEnd);
         const today = new Date();
@@ -1063,7 +1063,7 @@ export default function WbsView() {
         : Math.max(0, t.duration - act);
     return acc + rem;
   }, 0);
-  
+
   const overallProgress = totalExpected > 0 ? Math.round((totalActual / totalExpected) * 100) : 0;
 
   return (
@@ -1090,10 +1090,11 @@ export default function WbsView() {
                           <button onClick={() => setAdvFilters(p => ({ ...p, statuses: [] }))} className="text-[10px] text-blue-600 hover:underline">クリア</button>
                         </div>
                         <div className="flex flex-col gap-1">
-                          <button onClick={() => setAdvFilters(p => ({ ...p, statuses: ["todo", "in_progress"] }))} className="text-left px-2 py-1.5 text-xs text-blue-700 bg-blue-50 hover:bg-blue-100 rounded mb-1 font-medium">未完了のみ (Todo & 進行中)</button>
+                          <button onClick={() => setAdvFilters(p => ({ ...p, statuses: ["todo", "in_progress", "on_hold"] }))} className="text-left px-2 py-1.5 text-xs text-blue-700 bg-blue-50 hover:bg-blue-100 rounded mb-1 font-medium">未完了のみ (Todo & 進行中 & 保留)</button>
                           {[
                             { id: "todo", label: "未着手" },
                             { id: "in_progress", label: "進行中" },
+                            { id: "on_hold", label: "保留/待ち" },
                             { id: "done", label: "完了" },
                           ].map((s) => (
                             <label key={s.id} className="flex items-center gap-2 px-2 py-1.5 hover:bg-slate-50 rounded cursor-pointer">
@@ -1184,7 +1185,7 @@ export default function WbsView() {
                       </div>
                     )}
                   </div>
-                  
+
                   {hasFilters && (
                     <button
                       onClick={() => setAdvFilters({ statuses: [], assignees: [], periodMode: "all", periodStart: "", periodEnd: "" })}
@@ -1392,8 +1393,8 @@ export default function WbsView() {
                       const stickyInfo = stickyColumns.get(col.id);
                       const bgClass = isParent ? "bg-slate-50" : "bg-white";
                       const isSticky = stickyInfo?.isSticky;
-                      const stickyClass = isSticky 
-                        ? `sticky ${bgClass} group-hover:bg-blue-50 shadow-[1px_0_0_0_#f1f5f9]` 
+                      const stickyClass = isSticky
+                        ? `sticky ${bgClass} group-hover:bg-blue-50 shadow-[1px_0_0_0_#f1f5f9]`
                         : "relative bg-transparent";
                       const isSelected =
                         activeRect &&
@@ -2152,7 +2153,9 @@ export default function WbsView() {
                                       ? "text-green-700"
                                       : task.status === "in_progress"
                                         ? "text-blue-700"
-                                        : "text-slate-500"
+                                        : task.status === "on_hold"
+                                          ? "text-orange-600"
+                                          : "text-slate-500"
                                   }`}
                                   value={task.status}
                                   onChange={(e) => {
@@ -2164,16 +2167,18 @@ export default function WbsView() {
                                           ? 100
                                           : st === "todo"
                                             ? 0
-                                            : task.progress === 100 ||
-                                                task.progress === 0
-                                              ? 50
-                                              : task.progress,
+                                            : st === "on_hold"
+                                              ? task.progress
+                                              : task.progress === 100 || task.progress === 0
+                                                ? 50
+                                                : task.progress,
                                     });
                                   }}
                                   onBlur={() => setEditingCell(null)}
                                 >
                                   <option value="todo">未着手</option>
                                   <option value="in_progress">進行中</option>
+                                  <option value="on_hold">保留/待ち</option>
                                   <option value="done">完了</option>
                                 </select>
                               ) : (
@@ -2186,14 +2191,18 @@ export default function WbsView() {
                                       ? "text-green-700"
                                       : task.status === "in_progress"
                                         ? "text-blue-700"
-                                        : "text-slate-500"
+                                        : task.status === "on_hold"
+                                          ? "text-orange-600"
+                                          : "text-slate-500"
                                   }`}
                                 >
                                   {task.status === "done"
                                     ? "完了"
                                     : task.status === "todo"
                                       ? "未着手"
-                                      : "進行中"}
+                                      : task.status === "on_hold"
+                                        ? "保留/待ち"
+                                        : "進行中"}
                                 </div>
                               )}
                             </td>
@@ -2285,8 +2294,8 @@ export default function WbsView() {
                 .map((col, cIndex) => {
                   const stickyInfo = stickyColumns.get(col.id);
                   const isSticky = stickyInfo?.isSticky;
-                  const stickyClass = isSticky 
-                    ? "sticky z-40 bg-slate-50 shadow-[1px_0_0_0_#f1f5f9]" 
+                  const stickyClass = isSticky
+                    ? "sticky z-40 bg-slate-50 shadow-[1px_0_0_0_#f1f5f9]"
                     : "relative";
                   const cellStyle = { left: isSticky ? stickyInfo.left : undefined };
                   if (col.id === "name") {

@@ -272,10 +272,12 @@ export default function DashboardView() {
                           className={`px-2 py-0.5 rounded text-[10px] font-medium shrink-0 ${
                             task.status === "in_progress"
                               ? "bg-blue-100 text-blue-700"
-                              : "bg-slate-100 text-slate-600"
+                              : task.status === "on_hold"
+                                ? "bg-orange-100 text-orange-700"
+                                : "bg-slate-100 text-slate-600"
                           }`}
                         >
-                          {task.status === "in_progress" ? "進行中" : "未着手"}
+                          {task.status === "in_progress" ? "進行中" : task.status === "on_hold" ? "保留/待ち" : "未着手"}
                         </span>
                       </div>
                       <div className="text-xs text-slate-500 mt-2 pt-2 border-t border-slate-100/50">

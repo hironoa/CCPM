@@ -206,7 +206,7 @@ export default function TimelineTaskRow({
 
   const handleTrackPointerDown = (e: React.PointerEvent) => {
     if (!containerRef.current) return;
-    
+
     // ignore if clicked on empty space that is not the track itself
     if (e.button !== 0) return; // only left click
 
@@ -322,7 +322,9 @@ export default function TimelineTaskRow({
                 ? "bg-blue-100 text-blue-700"
                 : task.status === "done"
                   ? "bg-emerald-100 text-emerald-700"
-                  : "bg-slate-100 text-slate-600"
+                  : task.status === "on_hold"
+                    ? "bg-orange-100 text-orange-700"
+                    : "bg-slate-100 text-slate-600"
             }`}
           >
             {" "}
@@ -330,7 +332,9 @@ export default function TimelineTaskRow({
               ? "進行中"
               : task.status === "done"
                 ? "完了"
-                : "未着手"}{" "}
+                : task.status === "on_hold"
+                  ? "保留/待ち"
+                  : "未着手"}{" "}
           </span>
           <div className="text-[10px] font-mono text-slate-500">
             見積: <span className="font-bold">{task.duration}</span>h / 実績:{" "}

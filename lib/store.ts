@@ -3,8 +3,15 @@ import { v4 as uuidv4 } from "uuid";
 import * as JapaneseHolidays from "japanese-holidays";
 import { storageManager } from "./storage";
 
-export type TaskStatus = "todo" | "in_progress" | "done";
+export type TaskStatus = "todo" | "in_progress" | "on_hold" | "done";
 export type TaskType = "regular" | "project_buffer" | "feeding_buffer";
+
+export interface TaskIssue {
+  id: string;
+  text: string;
+  status: "active" | "resolved";
+  createdAt: string;
+}
 
 export interface Task {
   id: string;
@@ -15,6 +22,10 @@ export interface Task {
   predecessors: string[]; // task ids
   resourceId?: string;
   progress: number; // 0 to 100
+  onHoldReason?: string;
+  isTodayFocus?: boolean;
+  comments?: { id: string; text: string; createdAt: string }[];
+  issues?: TaskIssue[];
   actualDuration?: number; // 実績工数
   remainingDuration?: number; // 残り工数
   originalEstimate?: number; // 自動計画前の元の見積もり(CCPMの安全余裕算出用)
@@ -61,6 +72,15 @@ export interface TaskStatusLog {
   remainingDuration: number;
 }
 
+export interface DailyScrumRecord {
+  date: string; // YYYY-MM-DD
+  resourcePlans: Record<string, {
+    plannedTaskIds: string[];
+    blockedTaskIds: string[];
+  }>;
+  goals: Record<string, string>; // taskId -> goal string for this specific day
+}
+
 export interface ColumnDef {
   id: string;
   label: string;
@@ -93,11 +113,12 @@ export interface State {
   projects: ProjectInfo[];
   currentProjectId: string | null;
   currentProjectName: string | null;
-  
+
   tasks: Task[];
   resources: Resource[];
   dailyLogs: DailyLog[];
   taskStatusLogs: TaskStatusLog[];
+  dailyScrumRecords: Record<string, DailyScrumRecord>;
   feverHistory: {
     date: string;
     ccProgress: number;
@@ -150,12 +171,12 @@ export interface State {
   switchProject: (id: string) => Promise<void>;
   updateProjectName: (id: string, name: string) => Promise<void>;
   deleteProject: (id: string) => Promise<void>;
-  
+
   // Global Users Actions
   addGlobalUser: (user: Partial<GlobalUser>) => Promise<void>;
   updateGlobalUser: (id: string, updates: Partial<GlobalUser>) => Promise<void>;
   deleteGlobalUser: (id: string) => Promise<void>;
-  
+
   // Actions
   saveData: () => Promise<void>;
   loadSampleData: () => void;
@@ -206,6 +227,16 @@ export interface State {
   ) => void;
   updateDailyLogById: (logId: string, hours: number, startTime: number) => void;
   removeDailyLogById: (logId: string) => void;
+  deleteDailyLog: (id: string) => void;
+  getOrCreateDailyScrumRecord: (date: string) => DailyScrumRecord;
+  updateDailyScrumPlan: (date: string, resourceId: string, plannedTaskIds: string[], blockedTaskIds: string[]) => void;
+  updateDailyScrumGoal: (date: string, resourceId: string, taskId: string, goal: string) => void;
+  addTaskIssue: (taskId: string, text: string) => void;
+  resolveTaskIssue: (taskId: string, issueId: string) => void;
+  setTaskOnHoldReason: (taskId: string, reason: string) => void;
+  toggleTaskFocus: (taskId: string, isFocus: boolean) => void;
+  addTaskComment: (taskId: string, text: string) => void;
+  removeTaskComment: (taskId: string, commentId: string) => void;
   updateTaskStatusLog: (
     taskId: string,
     date: string,
@@ -409,6 +440,7 @@ const computeTaskStatus = (
   if (progress >= 100) status = "done";
   else if (progress > 0 && status === "todo") status = "in_progress";
   else if (progress < 100 && status === "done") status = "in_progress";
+  else if (progress < 100 && status === "on_hold") status = "on_hold";
 
   if (
     currentTask.status === "done" &&
@@ -508,11 +540,12 @@ export const useStore = create<State>((set, get) => ({
   projects: [],
   currentProjectId: null,
   currentProjectName: null,
-  
+
   tasks: [],
   resources: [],
   dailyLogs: [],
   taskStatusLogs: [],
+  dailyScrumRecords: {},
   feverHistory: [],
   feverZones: {
     startRed: 10,
@@ -547,7 +580,7 @@ export const useStore = create<State>((set, get) => ({
     try {
       await storageManager.setAdapter(id);
       set({ isLoading: true });
-      set({ 
+      set({
         storageProviderId: storageManager.getActiveAdapterId(),
         storageConnectedPath: storageManager.getAdapter().getConnectedPath?.() || null
       });
@@ -556,7 +589,7 @@ export const useStore = create<State>((set, get) => ({
       console.error("ストレージ変更に失敗しました", e);
       alert(`ストレージの変更に失敗しました。\n\n詳細: ${e.message || String(e)}`);
       // Revert select display
-      set({ 
+      set({
         storageProviderId: storageManager.getActiveAdapterId(),
         storageConnectedPath: storageManager.getAdapter().getConnectedPath?.() || null
       });
@@ -573,8 +606,8 @@ export const useStore = create<State>((set, get) => ({
         adapter.listProjects(),
         adapter.loadGlobalUsers()
       ]);
-      set({ 
-        projects, 
+      set({
+        projects,
         globalUsers,
         storageProviderId: storageManager.getActiveAdapterId(),
         storageConnectedPath: adapter.getConnectedPath?.() || null
@@ -600,13 +633,14 @@ export const useStore = create<State>((set, get) => ({
     set({ isLoading: true });
     const id = uuidv4();
     const adapter = storageManager.getAdapter();
-    
+
     // Default project state
     const data = {
       tasks: [],
       resources: [],
       dailyLogs: [],
       taskStatusLogs: [],
+      dailyScrumRecords: {},
       feverHistory: [],
       feverZones: {
         startRed: 10,
@@ -627,9 +661,9 @@ export const useStore = create<State>((set, get) => ({
       ganttSettings: defaultGanttSettings,
       versions: [],
     };
-    
+
     await adapter.saveProject(id, name, data);
-    
+
     const projects = await adapter.listProjects();
     set({ projects });
     await get().switchProject(id);
@@ -641,7 +675,7 @@ export const useStore = create<State>((set, get) => ({
     const data = await adapter.loadProject(id);
     const projects = await adapter.listProjects();
     const proj = projects.find(p => p.id === id);
-    
+
     if (data && proj) {
       // Re-hydrate dates like in fetchData
       const parsedTasks = (data.tasks || []).map((t: any) => ({
@@ -658,7 +692,7 @@ export const useStore = create<State>((set, get) => ({
         baselineEarlyFinish: t.baselineEarlyFinish ? new Date(t.baselineEarlyFinish) : undefined,
         baselineEndOfFeedingBuffer: t.baselineEndOfFeedingBuffer ? new Date(t.baselineEndOfFeedingBuffer) : undefined,
       }));
-      
+
       let parsedBufferConfig = {
         type: "ratio" as const,
         ratio: 50,
@@ -690,6 +724,7 @@ export const useStore = create<State>((set, get) => ({
         resources: data.resources || [],
         dailyLogs: data.dailyLogs || [],
         taskStatusLogs: data.taskStatusLogs || [],
+        dailyScrumRecords: data.dailyScrumRecords || {},
         feverHistory: data.feverHistory || [],
         feverZones: data.feverZones || { startRed: 10, startYellow: 5, endRed: 80, endYellow: 60 },
         versions: data.versions || [],
@@ -1369,7 +1404,7 @@ export const useStore = create<State>((set, get) => ({
     const version = get().versions.find((v) => v.id === id);
     if (!version) return;
     const data = version.data;
-    
+
     // We parse similarly to fetchData
     const seenIds = new Set<string>();
     const tasks = (data.tasks || []).map((t: any) => {
@@ -1435,6 +1470,7 @@ export const useStore = create<State>((set, get) => ({
         resources: data.resources || [],
         dailyLogs: data.dailyLogs || [],
         taskStatusLogs: data.taskStatusLogs || [],
+        dailyScrumRecords: data.dailyScrumRecords || {},
         feverHistory: data.feverHistory || [],
         feverZones: data.feverZones || {
           startRed: 10,
@@ -1458,6 +1494,7 @@ export const useStore = create<State>((set, get) => ({
       resources: data.resources || [],
       dailyLogs: data.dailyLogs || [],
       taskStatusLogs: data.taskStatusLogs || [],
+      dailyScrumRecords: data.dailyScrumRecords || {},
       feverHistory: data.feverHistory || [],
       feverZones: data.feverZones || {
         startRed: 10,
@@ -1492,6 +1529,7 @@ export const useStore = create<State>((set, get) => ({
         resources,
         dailyLogs,
         taskStatusLogs,
+        dailyScrumRecords,
         feverHistory,
         feverZones,
         bufferConfig,
@@ -1500,13 +1538,14 @@ export const useStore = create<State>((set, get) => ({
         versions,
         currentUser,
       } = get();
-      
+
       try {
         const payload = {
           tasks,
           resources,
           dailyLogs,
           taskStatusLogs,
+          dailyScrumRecords,
           feverHistory,
           feverZones,
           bufferConfig,
@@ -1517,9 +1556,9 @@ export const useStore = create<State>((set, get) => ({
         let newVersions = [...versions];
         const lastVersion = newVersions[newVersions.length - 1];
         const oldData = lastVersion ? lastVersion.data : null;
-        
+
         const diffMessage = generateDiffMessage(oldData, payload);
-        
+
         // Only push version if there is a real change or if it's the very first save
         if (diffMessage !== "その他の設定変更" || !oldData) {
           newVersions.push({
@@ -1529,7 +1568,7 @@ export const useStore = create<State>((set, get) => ({
             message: diffMessage,
             data: payload,
           });
-          
+
           // Keep only the last 50 versions to avoid massive payloads
           if (newVersions.length > 50) {
             newVersions = newVersions.slice(newVersions.length - 50);
@@ -1761,6 +1800,8 @@ export const useStore = create<State>((set, get) => ({
             } else if (updates.status === "in_progress" && newProgress === 0) {
               // todoから移した場合
               newProgress = 10; // 少し進捗した扱いにする（任意）
+            } else if (updates.status === "on_hold") {
+              // on_hold の場合は進捗を維持
             }
           }
 
@@ -1794,9 +1835,9 @@ export const useStore = create<State>((set, get) => ({
             newRemainingDuration = 0;
             newStatus = "done";
           } else if (newProgress < 100 && newProgress > 0) {
-            newStatus = "in_progress";
+            if (newStatus !== "on_hold") newStatus = "in_progress";
           } else if (newProgress === 0) {
-            newStatus = "todo";
+            if (newStatus !== "on_hold") newStatus = "todo";
           }
 
           // If the user manually updated progress or remainingDuration (or actualDuration from chart)
@@ -2175,6 +2216,166 @@ export const useStore = create<State>((set, get) => ({
       return { dailyLogs: newLogs, tasks: newTasks };
     });
     get().recalculateSchedule(get().projectStartDate);
+    get().saveData();
+  },
+
+  deleteDailyLog: (id) => {
+    set((state) => ({
+      dailyLogs: state.dailyLogs.filter((l) => l.id !== id),
+    }));
+    get().saveData();
+  },
+
+  getOrCreateDailyScrumRecord: (date) => {
+    const state = get();
+    if (state.dailyScrumRecords[date]) {
+      return state.dailyScrumRecords[date];
+    }
+    // Auto-populate from schedule
+    const newRecord: DailyScrumRecord = {
+      date,
+      resourcePlans: {},
+      goals: {}
+    };
+
+    state.resources.forEach(r => {
+      // Find tasks assigned to this resource that overlap with the given date
+      const scheduledTasks = state.tasks.filter(t => {
+        if (t.resourceId !== r.id || t.type === "project_buffer" || t.type === "feeding_buffer" || t.status === "done" || t.status === "on_hold") return false;
+        const eStart = t.earlyStart || t.startDate;
+        const eFinish = t.earlyFinish || t.endDate;
+        if (!eStart || !eFinish) return false;
+        const targetDateStr = date;
+        const startStr = new Date(eStart).toLocaleDateString("en-CA");
+        const finishStr = new Date(eFinish).toLocaleDateString("en-CA");
+        return startStr <= targetDateStr && targetDateStr <= finishStr;
+      });
+
+      const blockedTasks = state.tasks.filter(t => t.resourceId === r.id && t.status === "on_hold");
+
+      newRecord.resourcePlans[r.id] = {
+        plannedTaskIds: scheduledTasks.map(t => t.id),
+        blockedTaskIds: blockedTasks.map(t => t.id),
+      };
+    });
+
+    set(s => ({
+      dailyScrumRecords: { ...s.dailyScrumRecords, [date]: newRecord }
+    }));
+    get().saveData();
+    return newRecord;
+  },
+
+  updateDailyScrumPlan: (date, resourceId, plannedTaskIds, blockedTaskIds) => {
+    set(state => {
+      const record = state.dailyScrumRecords[date] || get().getOrCreateDailyScrumRecord(date);
+      return {
+        dailyScrumRecords: {
+          ...state.dailyScrumRecords,
+          [date]: {
+            ...record,
+            resourcePlans: {
+              ...record.resourcePlans,
+              [resourceId]: {
+                plannedTaskIds,
+                blockedTaskIds
+              }
+            }
+          }
+        }
+      };
+    });
+    get().saveData();
+  },
+
+  updateDailyScrumGoal: (date, resourceId, taskId, goal) => {
+    set(state => {
+      const record = state.dailyScrumRecords[date] || get().getOrCreateDailyScrumRecord(date);
+      return {
+        dailyScrumRecords: {
+          ...state.dailyScrumRecords,
+          [date]: {
+            ...record,
+            goals: { ...record.goals, [`${resourceId}-${taskId}`]: goal }
+          }
+        }
+      };
+    });
+    get().saveData();
+  },
+
+  addTaskIssue: (taskId, text) => {
+    set(state => ({
+      tasks: state.tasks.map(t => {
+        if (t.id === taskId) {
+          const issues = t.issues || [];
+          return {
+            ...t,
+            issues: [...issues, {
+              id: Math.random().toString(36).substr(2, 9),
+              text,
+              status: "active",
+              createdAt: new Date().toISOString()
+            }]
+          };
+        }
+        return t;
+      })
+    }));
+    get().saveData();
+  },
+
+  resolveTaskIssue: (taskId, issueId) => {
+    set(state => ({
+      tasks: state.tasks.map(t => {
+        if (t.id === taskId) {
+          return {
+            ...t,
+            issues: (t.issues || []).map(iss =>
+              iss.id === issueId ? { ...iss, status: "resolved" } : iss
+            )
+          };
+        }
+        return t;
+      })
+    }));
+    get().saveData();
+  },
+
+  setTaskOnHoldReason: (taskId, reason) => {
+    set((state) => ({
+      tasks: state.tasks.map((t) =>
+        t.id === taskId ? { ...t, onHoldReason: reason } : t
+      ),
+    }));
+    get().saveData();
+  },
+
+  toggleTaskFocus: (taskId, isFocus) => {
+    set((state) => ({
+      tasks: state.tasks.map((t) =>
+        t.id === taskId ? { ...t, isTodayFocus: isFocus } : t
+      ),
+    }));
+    get().saveData();
+  },
+
+  addTaskComment: (taskId, text) => {
+    const comment = { id: crypto.randomUUID(), text, createdAt: new Date().toISOString() };
+    set((state) => ({
+      tasks: state.tasks.map((t) =>
+        t.id === taskId ? { ...t, comments: [...(t.comments || []), comment] } : t
+      ),
+    }));
+    get().saveData();
+  },
+
+  removeTaskComment: (taskId, commentId) => {
+    set((state) => ({
+      tasks: state.tasks.map((t) =>
+        t.id === taskId ? { ...t, comments: (t.comments || []).filter(c => c.id !== commentId) } : t
+      ),
+    }));
     get().saveData();
   },
 
