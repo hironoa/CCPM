@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { v4 as uuidv4 } from "uuid";
 import * as JapaneseHolidays from "japanese-holidays";
 import { storageManager } from "./storage";
+import { syncDailyScrumRecord as reconcileDailyScrumRecord } from "./dailyScrumSync";
 
 export type TaskStatus = "todo" | "in_progress" | "on_hold" | "done";
 export type TaskType = "regular" | "project_buffer" | "feeding_buffer";
@@ -229,6 +230,7 @@ export interface State {
   removeDailyLogById: (logId: string) => void;
   deleteDailyLog: (id: string) => void;
   getOrCreateDailyScrumRecord: (date: string) => DailyScrumRecord;
+  syncDailyScrumRecord: (date: string, today: string) => void;
   updateDailyScrumPlan: (date: string, resourceId: string, plannedTaskIds: string[], blockedTaskIds: string[]) => void;
   updateDailyScrumGoal: (date: string, resourceId: string, taskId: string, goal: string) => void;
   addTaskIssue: (taskId: string, text: string) => void;
@@ -2264,6 +2266,29 @@ export const useStore = create<State>((set, get) => ({
     }));
     get().saveData();
     return newRecord;
+  },
+
+  syncDailyScrumRecord: (date, today) => {
+    if (date < today) return;
+
+    const state = get();
+    const record = state.dailyScrumRecords[date];
+    if (!record) return;
+
+    const result = reconcileDailyScrumRecord(
+      record,
+      state.tasks,
+      state.resources.map(resource => resource.id),
+    );
+    if (!result.changed) return;
+
+    set(currentState => ({
+      dailyScrumRecords: {
+        ...currentState.dailyScrumRecords,
+        [date]: result.record,
+      },
+    }));
+    get().saveData();
   },
 
   updateDailyScrumPlan: (date, resourceId, plannedTaskIds, blockedTaskIds) => {

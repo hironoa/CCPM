@@ -422,7 +422,7 @@ const ResourceSection = ({
 // Main View
 // ==========================================
 export default function DailyScrumView() {
-  const { tasks, resources, feverHistory, feverZones, taskStatusLogs, dailyLogs, getOrCreateDailyScrumRecord, updateDailyScrumPlan, updateTask } = useStore();
+  const { tasks, resources, feverHistory, feverZones, taskStatusLogs, dailyLogs, getOrCreateDailyScrumRecord, syncDailyScrumRecord, updateDailyScrumPlan, updateTask } = useStore();
   const [dateStr, setDateStr] = useState(toLocalDateStr(new Date()));
   const [activeTask, setActiveTask] = useState<Task | null>(null);
 
@@ -442,10 +442,13 @@ export default function DailyScrumView() {
   // Initialize records
   useEffect(() => {
     getOrCreateDailyScrumRecord(dateStr);
+    const today = toLocalDateStr(new Date());
+    if (dateStr >= today) syncDailyScrumRecord(dateStr, today);
+
     const prevDate = parseLocalDate(dateStr);
     prevDate.setDate(prevDate.getDate() - 1);
     getOrCreateDailyScrumRecord(toLocalDateStr(prevDate));
-  }, [dateStr, getOrCreateDailyScrumRecord]);
+  }, [dateStr, getOrCreateDailyScrumRecord, syncDailyScrumRecord]);
 
   const record = useStore(s => s.dailyScrumRecords[dateStr]);
   const prevDateObj = parseLocalDate(dateStr);
