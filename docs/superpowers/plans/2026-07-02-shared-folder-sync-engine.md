@@ -52,10 +52,12 @@ Expected: `compareRevision` 未定義でFAIL。
 ```ts
 export type RevisionVector = Record<string, number>;
 export type OperationAction = "create" | "update" | "delete" | "resolve";
+export type CollaborationScope =
+  | { kind: "workspace" }
+  | { kind: "project"; projectId: string };
 export interface CollaborationOperation {
   operationId: string;
-  scope: "workspace" | "project";
-  projectId?: string;
+  scope: CollaborationScope;
   actorId: string;
   deviceId: string;
   deviceSequence: number;
@@ -196,13 +198,13 @@ Fake IndexedDBとFake shared logを使い、(a) outbox保存後・ログ前の�
 ```ts
 export interface OperationOutbox {
   enqueue(operation: CollaborationOperation): Promise<void>;
-  listPending(projectId: string): Promise<CollaborationOperation[]>;
+  listPending(scope: CollaborationScope): Promise<CollaborationOperation[]>;
   markSent(operationId: string): Promise<void>;
-  discardGeneration(generation: number): Promise<number>;
+  discardGeneration(scope: CollaborationScope, generation: number): Promise<number>;
 }
 ```
 
-DB `ccpm-collaboration`、store `outbox`、keyPath `operationId`、index `projectId` と `status` を使用する。enqueueは冪等にputする。
+DB `ccpm-collaboration`、store `outbox`、keyPath `operationId`、index `scopeKey` と `status` を使用する。`scopeKey` はworkspaceなら `workspace`、projectなら `project:<projectId>` とする。enqueueは冪等にputし、workspace操作とproject操作を別々にflushできるようにする。
 
 - [ ] **Step 3: タイムアウト付き排他の失敗テストを書く**
 

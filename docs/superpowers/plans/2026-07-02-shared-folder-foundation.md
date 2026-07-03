@@ -151,11 +151,19 @@ test("壊れたJSONは既定値へ戻す", () => {
   const storage = new MemoryStorage({ ccpm_preferences_u1_p1: "{" });
   assert.deepEqual(loadPreferences(storage, "u1", "p1"), defaultPreferences);
 });
+
+test("deviceIdを一度だけ生成して端末へ保存する", () => {
+  const storage = new MemoryStorage();
+  const createId = () => "00000000-0000-4000-8000-000000000001";
+  assert.equal(getOrCreateDeviceId(storage, createId), createId());
+  assert.equal(getOrCreateDeviceId(storage, () => "別のID"), createId());
+  assert.equal(storage.getItem("ccpm_device_id"), createId());
+});
 ```
 
 - [ ] **Step 2: 失敗を確認する**
 
-Run: `npx tsx --test --test-name-pattern="表示設定|壊れたJSON" lib/preferences.test.ts`
+Run: `npx tsx --test --test-name-pattern="表示設定|壊れたJSON|deviceId" lib/preferences.test.ts`
 
 Expected: 対象関数が存在せずFAIL。
 
@@ -173,6 +181,23 @@ export const preferenceKey = (userId: string, projectId: string) =>
 ```
 
 `loadPreferences` は未知フィールドを無視し、`savePreferences` はJSON化する。Storageを引数で受け、Nodeテストでは `MemoryStorage` を使用できる形にする。
+
+端末IDは利用者・プロジェクト別設定へ含めず、ブラウザ単位の固定キーで初期化する。
+
+```ts
+export const getOrCreateDeviceId = (
+  storage: Storage,
+  createId: () => string = uuidv4,
+): string => {
+  const existing = storage.getItem("ccpm_device_id");
+  if (existing) return existing;
+  const created = createId();
+  storage.setItem("ccpm_device_id", created);
+  return created;
+};
+```
+
+ストア初期化時に一度呼び、共同編集operationとoutboxは必ずこのIDを使用する。localStorage消去後は新端末IDを生成し、古い同期世代のIDを復元しない。
 
 - [ ] **Step 4: storeへ読込・保存アクションを追加する**
 

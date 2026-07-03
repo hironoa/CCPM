@@ -32,7 +32,9 @@
 
 - [ ] **Step 1: 操作変換の失敗テストを書く**
 
-`addTask`、`updateTask`、`deleteTask`、依存追加/解除、リソース、日報、ステータスログ、スクラム、フィーバー、バッファ、プロジェクト開始日、作業時間、利用者、名称変更を表形式テストにする。
+project scopeとして `addTask`、`updateTask`、`deleteTask`、依存追加/解除、リソース、日報、ステータスログ、スクラム、フィーバー、バッファ、プロジェクト開始日、作業時間を表形式テストにする。
+
+workspace scopeとして `createProject`、`updateProjectName`、`deleteProject`、`addGlobalUser`、`updateGlobalUser`、`deleteGlobalUser` を個別テストにする。プロジェクト作成・名称変更・削除は `{ kind: "workspace" }`、`entityType: "project"`、対象project IDの `entityId` を持つ。GlobalUser操作は `entityType: "globalUser"` と対象user IDの `entityId` を持つことを確認する。
 
 ```ts
 test("predecessorsをadd/removeへ変換する", () => {
@@ -52,7 +54,7 @@ commitSharedChange: <T>(change: SharedChange<T>) => Promise<void>;
 applyRemoteOperations: (operations: CollaborationOperation[]) => void;
 ```
 
-LocalStorageまたは機能フラグ無効時は `saveData()`、共同編集時はoutboxへenqueueする。remote適用中は新operationを生成しない。
+LocalStorageまたは機能フラグ無効時は `saveData()`、共同編集時はproject scopeを `changes/project_<id>/`、workspace scopeを `workspace_changes/` 用outboxへenqueueする。remote適用中は新operationを生成しない。
 
 - [ ] **Step 4: 保存呼び出しを監査する**
 
@@ -79,7 +81,15 @@ git commit -m "feat(sync): 共有状態変更を操作ログへ変換"
 
 - [ ] **Step 1: pollingの失敗テストを書く**
 
-Fake clockとFake adapterで、既知headは1秒、新規列挙は3秒、hidden時は10秒以上、遅延時バックオフ、前回未完了時スキップ、focus時即時同期、stop時timer解放を検証する。
+Fake clockとFake adapterで、次を独立して検証する。
+
+- project scopeの既知head確認は1秒間隔
+- project scopeの新規端末・segment列挙は3秒間隔
+- workspace scopeのhead確認と新規列挙は3秒間隔
+- project selectorまたは利用者管理を開いた時はworkspace scopeを即時同期
+- workspace変更の保存直後はworkspace scopeを即時同期
+- hidden時は10秒以上、遅延時はバックオフ
+- 前回未完了なら次回をスキップし、focus時は即時同期、stop時は全timerを解放
 
 - [ ] **Step 2: Service契約を実装する**
 
@@ -91,7 +101,7 @@ export interface SyncServiceCallbacks {
 }
 ```
 
-`start(projectId)`、`stop()`、`syncNow()`、`flushOutbox()` を公開し、重複pollを禁止する。head連番が進んだ端末だけログを読む。
+`start(projectId)`、`stop()`、`syncNow(scope)`、`flushOutbox(scope)` を公開し、scopeごとの重複pollを禁止する。head連番が進んだ端末だけログを読む。project pollとworkspace pollは互いを待たず、同じscope内だけ直列化する。
 
 - [ ] **Step 3: クラッシュ復旧を統合テストする**
 
@@ -99,7 +109,7 @@ outbox後・ログ前では再起動後にflushし、ログ後・markSent前で�
 
 - [ ] **Step 4: appへ接続する**
 
-共有adapter、project、userが揃った時だけ開始し、project・保存先変更とunmountでstopする。同期完了前もsnapshot表示を許可する。
+共有adapter、project、userが揃った時だけproject pollを開始し、共有adapter接続後はworkspace pollも開始する。project・保存先変更とunmountで対象pollをstopする。プロジェクト選択UIと利用者管理UIを開く直前、およびworkspace operation送信直後に `syncNow({ kind: "workspace" })` を呼ぶ。同期完了前もsnapshot表示を許可する。
 
 - [ ] **Step 5: 検証・コミットする**
 
