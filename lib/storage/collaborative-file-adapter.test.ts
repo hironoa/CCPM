@@ -1,0 +1,72 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import type { CollaborationOperation, ProjectSnapshot } from "../collaboration/types.ts";
+import {
+  CollaborativeFileStorageAdapter,
+  type CollaborationFileStore,
+} from "./collaborative-file-adapter.ts";
+import type { PersistenceAdapter } from "./types.ts";
+
+class MemoryFileStore implements CollaborationFileStore {
+  files = new Map<string, string>();
+  async read(path: string) { return this.files.get(path) ?? null; }
+  async write(path: string, content: string) { this.files.set(path, content); }
+  async list(prefix: string) { return [...this.files.keys()].filter((path) => path.startsWith(prefix)); }
+}
+
+const baseAdapter: PersistenceAdapter = {
+  id: "fake", name: "fake", description: "fake", isReady: () => true,
+  listProjects: async () => [], loadProject: async () => null,
+  saveProject: async () => undefined, deleteProject: async () => undefined,
+  loadGlobalUsers: async () => [], saveGlobalUsers: async () => undefined,
+};
+
+const operation = (sequence: number): CollaborationOperation => ({
+  operationId: `op-${sequence}`,
+  scope: { kind: "project", projectId: "p1" },
+  actorId: "u1",
+  deviceId: "d1",
+  deviceSequence: sequence,
+  baseRevision: { d1: sequence - 1 },
+  entityType: "task",
+  entityId: "t1",
+  action: "update",
+  changes: { progress: sequence },
+  createdAt: "2026-07-05T00:00:00.000Z",
+});
+
+test("端末別ログを書いてheadから差分を再読込する", async () => {
+  const files = new MemoryFileStore();
+  const adapter = new CollaborativeFileStorageAdapter(baseAdapter, files, "d1");
+  const head = await adapter.appendOperations({ kind: "project", projectId: "p1" }, [operation(1)]);
+  assert.equal(head.deviceSequence, 1);
+  assert.deepEqual(await adapter.readOperations({ kind: "project", projectId: "p1" }, {}), [operation(1)]);
+  assert.equal((await adapter.listHeads({ kind: "project", projectId: "p1" })).length, 1);
+});
+
+test("100操作を超えたら次の不変segmentへ切り替える", async () => {
+  const files = new MemoryFileStore();
+  const adapter = new CollaborativeFileStorageAdapter(baseAdapter, files, "d1");
+  await adapter.appendOperations(
+    { kind: "project", projectId: "p1" },
+    Array.from({ length: 101 }, (_, index) => operation(index + 1)),
+  );
+  assert.equal([...files.files.keys()].some((path) => path.endsWith("d1_000002.json")), true);
+});
+
+test("破損ログと空segmentを無視し、snapshotを別名保存する", async () => {
+  const files = new MemoryFileStore();
+  files.files.set("changes/project_p1/d2_000001.json", "broken");
+  files.files.set("changes/project_p1/d3_000001.json", "[]");
+  const adapter = new CollaborativeFileStorageAdapter(baseAdapter, files, "d1");
+  assert.deepEqual(await adapter.readOperations({ kind: "project", projectId: "p1" }, {}), []);
+
+  const base: ProjectSnapshot = {
+    snapshotId: "s1", projectId: "p1", schemaVersion: 2, syncGeneration: 1,
+    revision: {}, appliedOperationIds: [], data: {}, createdAt: "2026-07-05T00:00:00.000Z",
+  };
+  await adapter.writeSnapshot(base);
+  await adapter.writeSnapshot({ ...base, snapshotId: "s2" });
+  assert.equal((await adapter.listSnapshots("p1")).length, 2);
+});

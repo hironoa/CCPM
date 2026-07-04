@@ -63,14 +63,14 @@ const applySetDelta = (current: unknown, delta: { add: string[]; remove: string[
   const values = new Set(Array.isArray(current) ? current.filter((item): item is string => typeof item === "string") : []);
   delta.remove.forEach((item) => values.delete(item));
   delta.add.forEach((item) => values.add(item));
-  return [...values].sort();
+  return Array.from(values).sort();
 };
 
 export function applyOperations<T extends CollaborationData>(
   baseData: T,
   operations: CollaborationOperation[],
 ): MergeResult<T> {
-  const data = structuredClone(baseData);
+  const data = structuredClone(baseData) as CollaborationData;
   const appliedOperationIds = new Set<string>();
   const conflicts = new Map<string, FieldConflict>();
   const fieldWrites = new Map<string, FieldWrite>();
@@ -143,9 +143,9 @@ export function applyOperations<T extends CollaborationData>(
   }
 
   return {
-    data,
+    data: data as T,
     revision,
     appliedOperationIds,
-    conflicts: [...conflicts.values()],
+    conflicts: Array.from(conflicts.values()),
   };
 }

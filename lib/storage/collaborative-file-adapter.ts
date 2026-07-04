@@ -1,0 +1,206 @@
+import {
+  scopeChangesDirectory,
+  scopeHeadPath,
+  scopeSegmentPath,
+  snapshotDirectory,
+  snapshotPath,
+} from "../collaboration/file-layout.ts";
+import { withDeviceLock } from "../collaboration/locks.ts";
+import { mergeRevisions } from "../collaboration/revision.ts";
+import type {
+  CollaborationOperation,
+  CollaborationScope,
+  DeviceHead,
+  ProjectSnapshot,
+  RevisionVector,
+} from "../collaboration/types.ts";
+import type { CollaborativePersistenceAdapter } from "./collaborative-types";
+import type { PersistenceAdapter, ProjectInfo } from "./types";
+
+const MAX_SEGMENT_OPERATIONS = 100;
+const MAX_SEGMENT_BYTES = 256 * 1024;
+
+export interface CollaborationFileStore {
+  read(path: string): Promise<string | null>;
+  write(path: string, content: string): Promise<void>;
+  list(prefix: string): Promise<string[]>;
+}
+
+type IterableDirectoryHandle = FileSystemDirectoryHandle & {
+  values(): AsyncIterableIterator<FileSystemHandle>;
+};
+
+const parseJson = <T>(content: string | null): T | null => {
+  if (!content) return null;
+  try { return JSON.parse(content) as T; } catch { return null; }
+};
+
+export class DirectoryCollaborationFileStore implements CollaborationFileStore {
+  private readonly root: FileSystemDirectoryHandle;
+
+  constructor(root: FileSystemDirectoryHandle) {
+    this.root = root;
+  }
+
+  private async directory(parts: string[], create: boolean) {
+    let directory = this.root;
+    for (const part of parts) directory = await directory.getDirectoryHandle(part, { create });
+    return directory;
+  }
+
+  async read(path: string) {
+    try {
+      const parts = path.split("/");
+      const fileName = parts.pop()!;
+      const file = await (await this.directory(parts, false)).getFileHandle(fileName);
+      return await (await file.getFile()).text();
+    } catch { return null; }
+  }
+
+  async write(path: string, content: string) {
+    const parts = path.split("/");
+    const fileName = parts.pop()!;
+    const file = await (await this.directory(parts, true)).getFileHandle(fileName, { create: true });
+    const writable = await file.createWritable();
+    await writable.write(content);
+    await writable.close();
+  }
+
+  async list(prefix: string) {
+    try {
+      const directory = await this.directory(prefix.split("/").filter(Boolean), false);
+      const paths: string[] = [];
+      for await (const entry of (directory as IterableDirectoryHandle).values()) {
+        if (entry.kind === "file") paths.push(`${prefix}/${entry.name}`);
+      }
+      return paths;
+    } catch { return []; }
+  }
+}
+
+export class CollaborativeFileStorageAdapter implements CollaborativePersistenceAdapter {
+  readonly supportsCollaboration = true as const;
+  readonly id = "collaborative-file";
+  readonly name = "共同編集フォルダ";
+  readonly description = "端末別の変更ログで共有フォルダを安全に同期します。";
+
+  private readonly base: PersistenceAdapter;
+  private readonly files: CollaborationFileStore;
+  private readonly deviceId: string;
+
+  constructor(base: PersistenceAdapter, files: CollaborationFileStore, deviceId: string) {
+    this.base = base;
+    this.files = files;
+    this.deviceId = deviceId;
+  }
+
+  connect = () => this.base.connect?.() ?? Promise.resolve();
+  restoreConnection = () => this.base.restoreConnection?.() ?? Promise.resolve(false);
+  isReady = () => this.base.isReady();
+  getConnectedPath = () => this.base.getConnectedPath?.() ?? null;
+  listProjects = (): Promise<ProjectInfo[]> => this.base.listProjects();
+  loadProject = (id: string) => this.base.loadProject(id);
+  saveProject = (id: string, name: string, data: unknown) => this.base.saveProject(id, name, data);
+  deleteProject = (id: string) => this.base.deleteProject(id);
+  loadGlobalUsers = () => this.base.loadGlobalUsers();
+  saveGlobalUsers = (users: unknown[]) => this.base.saveGlobalUsers(users);
+
+  async listHeads(scope: CollaborationScope): Promise<DeviceHead[]> {
+    const paths = await this.files.list(scopeChangesDirectory(scope));
+    const heads = await Promise.all(
+      paths.filter((path) => path.endsWith("_head.json")).map((path) => this.files.read(path)),
+    );
+    return heads
+      .map((content) => parseJson<DeviceHead>(content))
+      .filter((head): head is DeviceHead => head !== null);
+  }
+
+  async readOperations(scope: CollaborationScope, from: RevisionVector) {
+    const paths = (await this.files.list(scopeChangesDirectory(scope)))
+      .filter((path) => /_\d{6}\.json$/.test(path))
+      .sort();
+    const batches = await Promise.all(paths.map((path) => this.files.read(path)));
+    const seen = new Set<string>();
+    return batches.flatMap((content) => {
+      const operations = parseJson<CollaborationOperation[]>(content);
+      if (!Array.isArray(operations)) return [];
+      return operations.filter((operation) => {
+        if (!operation?.operationId || seen.has(operation.operationId)) return false;
+        seen.add(operation.operationId);
+        return operation.deviceSequence > (from[operation.deviceId] ?? 0);
+      });
+    });
+  }
+
+  async appendOperations(scope: CollaborationScope, operations: CollaborationOperation[]) {
+    return withDeviceLock(`ccpm:${scopeHeadPath(scope, this.deviceId)}`, async () => {
+      const headPath = scopeHeadPath(scope, this.deviceId);
+      const previous = parseJson<DeviceHead>(await this.files.read(headPath));
+      const ordered = [...operations]
+        .filter((operation) => operation.deviceId === this.deviceId)
+        .sort((left, right) => left.deviceSequence - right.deviceSequence);
+      if (ordered.length === 0) {
+        if (previous) return previous;
+        throw new Error("No operations for this device");
+      }
+      if (previous && ordered[0].deviceSequence <= previous.deviceSequence) {
+        const fresh = ordered.filter((operation) => operation.deviceSequence > previous.deviceSequence);
+        if (fresh.length === 0) return previous;
+        ordered.splice(0, ordered.length, ...fresh);
+      }
+
+      let segment = previous?.segment ?? 1;
+      let segmentOperations = parseJson<CollaborationOperation[]>(
+        await this.files.read(scopeSegmentPath(scope, this.deviceId, segment)),
+      ) ?? [];
+      for (const operation of ordered) {
+        const candidate = [...segmentOperations, operation];
+        if (
+          segmentOperations.length > 0 &&
+          (candidate.length > MAX_SEGMENT_OPERATIONS ||
+            new TextEncoder().encode(JSON.stringify(candidate)).byteLength > MAX_SEGMENT_BYTES)
+        ) {
+          segment += 1;
+          segmentOperations = [];
+        }
+        segmentOperations.push(operation);
+        await this.files.write(
+          scopeSegmentPath(scope, this.deviceId, segment),
+          JSON.stringify(segmentOperations),
+        );
+      }
+      const last = ordered.at(-1)!;
+      const head: DeviceHead = {
+        deviceId: this.deviceId,
+        deviceSequence: last.deviceSequence,
+        revision: mergeRevisions(previous?.revision ?? {}, last.baseRevision, {
+          [this.deviceId]: last.deviceSequence,
+        }),
+        segment,
+        operationCount: segmentOperations.length,
+        updatedAt: last.createdAt,
+      };
+      if (previous && head.deviceSequence < previous.deviceSequence) {
+        throw new Error("Device head sequence cannot decrease");
+      }
+      await this.files.write(headPath, JSON.stringify(head));
+      return head;
+    });
+  }
+
+  async listSnapshots(projectId: string) {
+    const contents = await Promise.all(
+      (await this.files.list(snapshotDirectory(projectId))).map((path) => this.files.read(path)),
+    );
+    return contents
+      .map((content) => parseJson<ProjectSnapshot>(content))
+      .filter((snapshot): snapshot is ProjectSnapshot => snapshot !== null);
+  }
+
+  writeSnapshot(snapshot: ProjectSnapshot) {
+    return this.files.write(
+      snapshotPath(snapshot.projectId, snapshot.snapshotId),
+      JSON.stringify(snapshot),
+    );
+  }
+}

@@ -1,6 +1,10 @@
 import { PersistenceAdapter } from "./types";
 import { LocalStorageAdapter } from "./local-adapter";
 import { FileStorageAdapter } from "./file-adapter";
+export { isCollaborativeAdapter } from "./collaborative-types";
+
+export const collaborationFeatureEnabled =
+  process.env.NEXT_PUBLIC_SHARED_FOLDER_COLLABORATION === "true";
 
 export class StorageManager {
   private activeAdapter!: PersistenceAdapter;

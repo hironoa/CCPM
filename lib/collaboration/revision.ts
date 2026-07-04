@@ -10,7 +10,7 @@ export function compareRevision(
   let rightGreater = false;
   const devices = new Set([...Object.keys(left), ...Object.keys(right)]);
 
-  for (const device of devices) {
+  for (const device of Array.from(devices)) {
     const leftValue = left[device] ?? 0;
     const rightValue = right[device] ?? 0;
     if (leftValue > rightValue) leftGreater = true;
