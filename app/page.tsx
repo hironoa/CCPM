@@ -32,9 +32,9 @@ export default function Home() {
   const [reduceEstimateRatio, setReduceEstimateRatio] = useState<string>("50");
   const [enableCcpmMode, setEnableCcpmMode] = useState(false);
   const workingHoursPerDay = useStore((state) => state.workingHoursPerDay);
-  const currentUser = useStore((state) => state.currentUser);
-  const setCurrentUser = useStore((state) => state.setCurrentUser);
-  const resources = useStore((state) => state.resources);
+  const currentUserId = useStore((state) => state.currentUserId);
+  const setCurrentUserId = useStore((state) => state.setCurrentUserId);
+  const globalUsers = useStore((state) => state.globalUsers);
   const [localWorkingHours, setLocalWorkingHours] = useState<string>("6");
   const [isProjectSelectorOpen, setIsProjectSelectorOpen] = useState(false);
 
@@ -177,13 +177,13 @@ export default function Home() {
              <div className="flex items-center gap-2 mr-4 border-r border-slate-200 pr-4 shrink-0">
                <span className="text-sm font-medium text-slate-500 whitespace-nowrap">ユーザー:</span>
                <select
-                 value={currentUser || ''}
-                 onChange={(e) => setCurrentUser(e.target.value)}
+                 value={currentUserId || ''}
+                 onChange={(e) => setCurrentUserId(e.target.value)}
                  className="w-32 h-8 text-sm font-medium border border-slate-200 rounded-md px-2 focus:outline-none focus:ring-2 focus:ring-blue-500/50"
                >
                  <option value="">未選択</option>
-                 {resources.map((r) => (
-                   <option key={r.id} value={r.id}>{r.name}</option>
+                 {globalUsers.map((user) => (
+                   <option key={user.id} value={user.id}>{user.name}</option>
                  ))}
                </select>
              </div>

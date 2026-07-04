@@ -27,20 +27,23 @@ export default function ResourceView() {
     updateTask,
   } = useStore();
   const [newResName, setNewResName] = useState("");
+  const [selectedGlobalUserId, setSelectedGlobalUserId] = useState("");
   const [newResCap, setNewResCap] = useState(8);
   const [newResProd, setNewResProd] = useState("1.0");
   const [activeTab, setActiveTab] = useState<"daily" | "weekly">("daily");
   const [activeMainTab, setActiveMainTab] = useState<"manage" | "load">("load");
 
-  const handleAdd = () => {
+  const handleAdd = (globalUserId?: string) => {
     const prodVal = Number(newResProd) || 1.0;
     if (newResName.trim()) {
       addResource({
+        globalUserId,
         name: newResName,
         capacity: newResCap,
         productivity: prodVal,
       });
       setNewResName("");
+      setSelectedGlobalUserId("");
       setNewResCap(8);
       setNewResProd("1.0");
     }
@@ -199,19 +202,23 @@ export default function ResourceView() {
                   既存のユーザーから選択
                 </label>
                 <select
-                  value={newResName}
+                  value={selectedGlobalUserId}
                   onChange={(e) => {
-                    setNewResName(e.target.value);
-                    const user = useStore.getState().globalUsers.find(u => u.name === e.target.value);
+                    const userId = e.target.value;
+                    setSelectedGlobalUserId(userId);
+                    const user = useStore.getState().globalUsers.find(
+                      (candidate) => candidate.id === userId,
+                    );
+                    setNewResName(user?.name || "");
                     if (user && user.defaultCapacity) setNewResCap(user.defaultCapacity);
                   }}
                   className="w-full border rounded-md px-3 py-2 text-sm bg-white"
                 >
                   <option value="">-- 新規作成するか選択 --</option>
                   {useStore.getState().globalUsers
-                    .filter(u => !resources.find(r => r.name === u.name))
+                    .filter(u => !resources.find(r => r.globalUserId === u.id))
                     .map(u => (
-                      <option key={u.id} value={u.name}>{u.name}</option>
+                      <option key={u.id} value={u.id}>{u.name}</option>
                   ))}
                 </select>
               </div>
@@ -222,7 +229,10 @@ export default function ResourceView() {
                 <input
                   type="text"
                   value={newResName}
-                  onChange={(e) => setNewResName(e.target.value)}
+                  onChange={(e) => {
+                    setNewResName(e.target.value);
+                    setSelectedGlobalUserId("");
+                  }}
                   className="w-full border rounded-md px-3 py-2 text-sm"
                   placeholder="例: 山田太郎"
                 />
@@ -258,14 +268,18 @@ export default function ResourceView() {
               </div>
             </div>
             <button
-              onClick={() => {
-                // Ensure user exists in global users
+              onClick={async () => {
                 const state = useStore.getState();
-                const existsGlobally = state.globalUsers.find(u => u.name === newResName.trim());
-                if (!existsGlobally && newResName.trim()) {
-                  state.addGlobalUser({ name: newResName.trim(), defaultCapacity: newResCap });
+                let globalUser = selectedGlobalUserId
+                  ? state.globalUsers.find((user) => user.id === selectedGlobalUserId)
+                  : state.globalUsers.find((user) => user.name === newResName.trim());
+                if (!globalUser && newResName.trim()) {
+                  globalUser = await state.addGlobalUser({
+                    name: newResName.trim(),
+                    defaultCapacity: newResCap,
+                  });
                 }
-                handleAdd();
+                handleAdd(globalUser?.id);
               }}
               className="mt-2 bg-blue-600 text-white flex items-center justify-center gap-2 py-2 rounded-md hover:bg-blue-700 transition"
             >

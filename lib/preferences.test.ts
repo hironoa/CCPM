@@ -5,6 +5,7 @@ import {
   getOrCreateDeviceId,
   loadPreferences,
   preferenceKey,
+  resolveResourceId,
   savePreferences,
 } from "./preferences.ts";
 
@@ -70,4 +71,13 @@ test("deviceIdを一度だけ生成して端末へ保存する", () => {
   assert.equal(getOrCreateDeviceId(storage, createId), createId());
   assert.equal(getOrCreateDeviceId(storage, () => "別のID"), createId());
   assert.equal(storage.getItem("ccpm_device_id"), createId());
+});
+
+test("GlobalUser.idからプロジェクト内Resource.idを解決する", () => {
+  const resources = [
+    { id: "r1", name: "山田", capacity: 8, globalUserId: "u1" },
+  ];
+
+  assert.equal(resolveResourceId(resources, "u1"), "r1");
+  assert.equal(resolveResourceId(resources, "u2"), null);
 });

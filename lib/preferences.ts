@@ -99,3 +99,12 @@ export const getOrCreateDeviceId = (
   storage.setItem("ccpm_device_id", created);
   return created;
 };
+
+export const resolveResourceId = <
+  T extends { id: string; globalUserId?: string },
+>(
+  resources: T[],
+  globalUserId: string,
+): string | null =>
+  resources.find((resource) => resource.globalUserId === globalUserId)?.id ??
+  null;

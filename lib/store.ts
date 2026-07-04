@@ -57,6 +57,7 @@ export interface Task {
 
 export interface Resource {
   id: string;
+  globalUserId?: string;
   name: string;
   capacity: number; // e.g., max tasks per day
   productivity?: number; // >1 means higher productivity, completing 1h standard work in <1h
@@ -142,7 +143,7 @@ export interface State {
     endYellow: number;
   };
   versions: ProjectVersion[];
-  currentUser: string;
+  currentUserId: string;
   deviceId: string;
   isLoading: boolean;
   activeView:
@@ -182,14 +183,14 @@ export interface State {
   deleteProject: (id: string) => Promise<void>;
 
   // Global Users Actions
-  addGlobalUser: (user: Partial<GlobalUser>) => Promise<void>;
+  addGlobalUser: (user: Partial<GlobalUser>) => Promise<GlobalUser>;
   updateGlobalUser: (id: string, updates: Partial<GlobalUser>) => Promise<void>;
   deleteGlobalUser: (id: string) => Promise<void>;
 
   // Actions
   saveData: () => Promise<void>;
   loadSampleData: () => void;
-  setCurrentUser: (name: string) => void;
+  setCurrentUserId: (id: string) => void;
   loadUserPreferences: () => void;
   saveUserPreferences: (updates?: Partial<UserPreferences>) => void;
   restoreVersion: (id: string) => void;
@@ -566,7 +567,10 @@ export const useStore = create<State>((set, get) => ({
     endYellow: 60,
   },
   versions: [],
-  currentUser: typeof window !== "undefined" ? localStorage.getItem("ccpm_current_user") || "Local User" : "Local User",
+  currentUserId:
+    typeof window !== "undefined"
+      ? localStorage.getItem("ccpm_current_user_id") || ""
+      : "",
   deviceId:
     typeof window !== "undefined" ? getOrCreateDeviceId(localStorage) : "",
   isLoading: true,
@@ -707,6 +711,16 @@ export const useStore = create<State>((set, get) => ({
         baselineEndOfFeedingBuffer: t.baselineEndOfFeedingBuffer ? new Date(t.baselineEndOfFeedingBuffer) : undefined,
       }));
 
+      const parsedResources = (data.resources || []).map((resource: Resource) => {
+        if (resource.globalUserId) return resource;
+        const matchingUsers = get().globalUsers.filter(
+          (user) => user.name === resource.name,
+        );
+        return matchingUsers.length === 1
+          ? { ...resource, globalUserId: matchingUsers[0].id }
+          : resource;
+      });
+
       let parsedBufferConfig = {
         type: "ratio" as const,
         ratio: 50,
@@ -735,7 +749,7 @@ export const useStore = create<State>((set, get) => ({
         currentProjectId: id,
         currentProjectName: proj.name,
         tasks: parsedTasks,
-        resources: data.resources || [],
+        resources: parsedResources,
         dailyLogs: data.dailyLogs || [],
         taskStatusLogs: data.taskStatusLogs || [],
         dailyScrumRecords: data.dailyScrumRecords || {},
@@ -748,6 +762,16 @@ export const useStore = create<State>((set, get) => ({
         workingHoursPerDay: data.workingHoursPerDay || 6,
         isLoading: false,
       });
+      if (typeof window !== "undefined" && !get().currentUserId) {
+        const legacyResourceId = localStorage.getItem("ccpm_current_user");
+        const migratedUserId = parsedResources.find(
+          (resource: Resource) => resource.id === legacyResourceId,
+        )?.globalUserId;
+        if (migratedUserId) {
+          localStorage.setItem("ccpm_current_user_id", migratedUserId);
+          set({ currentUserId: migratedUserId });
+        }
+      }
       get().recalculateSchedule(projectStartDate);
       get().loadUserPreferences();
     } else {
@@ -788,6 +812,7 @@ export const useStore = create<State>((set, get) => ({
     set({ globalUsers });
     const adapter = storageManager.getAdapter();
     await adapter.saveGlobalUsers(globalUsers);
+    return newUser;
   },
 
   updateGlobalUser: async (id, updates) => {
@@ -1409,22 +1434,22 @@ export const useStore = create<State>((set, get) => ({
     get().saveData();
   },
 
-  setCurrentUser: (name) => {
+  setCurrentUserId: (id) => {
     if (typeof window !== "undefined") {
-      localStorage.setItem("ccpm_current_user", name);
+      localStorage.setItem("ccpm_current_user_id", id);
     }
-    set({ currentUser: name });
+    set({ currentUserId: id });
     get().loadUserPreferences();
   },
 
   loadUserPreferences: () => {
     if (typeof window === "undefined") return;
     const state = get();
-    if (!state.currentProjectId || !state.currentUser) return;
+    if (!state.currentProjectId || !state.currentUserId) return;
 
     const preferences = loadPreferences(
       localStorage,
-      state.currentUser,
+      state.currentUserId,
       state.currentProjectId,
       {
         activeView: state.activeView,
@@ -1448,7 +1473,7 @@ export const useStore = create<State>((set, get) => ({
   saveUserPreferences: (updates = {}) => {
     if (typeof window === "undefined") return;
     const state = get();
-    if (!state.currentProjectId || !state.currentUser) return;
+    if (!state.currentProjectId || !state.currentUserId) return;
 
     const current: UserPreferences = {
       activeView: state.activeView,
@@ -1459,7 +1484,7 @@ export const useStore = create<State>((set, get) => ({
     };
     savePreferences(
       localStorage,
-      state.currentUser,
+      state.currentUserId,
       state.currentProjectId,
       {
         ...current,
@@ -1535,7 +1560,9 @@ export const useStore = create<State>((set, get) => ({
     const newVersion = {
       id: uuidv4(),
       timestamp: new Date().toISOString(),
-      author: get().currentUser || "Local User",
+      author:
+        get().globalUsers.find((user) => user.id === get().currentUserId)
+          ?.name || "Local User",
       message: `${dateStr} のバージョンに復元しました`,
       data: {
         tasks,
@@ -1609,7 +1636,8 @@ export const useStore = create<State>((set, get) => ({
         workingHoursPerDay,
         ganttSettings,
         versions,
-        currentUser,
+        currentUserId,
+        globalUsers,
       } = get();
 
       try {
@@ -1638,7 +1666,9 @@ export const useStore = create<State>((set, get) => ({
           newVersions.push({
             id: uuidv4(),
             timestamp: new Date().toISOString(),
-            author: currentUser || "Local User",
+            author:
+              globalUsers.find((user) => user.id === currentUserId)?.name ||
+              "Local User",
             message: diffMessage,
             data: payload,
           });
@@ -2160,6 +2190,7 @@ export const useStore = create<State>((set, get) => ({
   addResource: (res) => {
     const newRes: Resource = {
       id: uuidv4(),
+      globalUserId: res.globalUserId,
       name: res.name || "New Resource",
       capacity: res.capacity || 8,
       productivity: res.productivity || 1.0,
