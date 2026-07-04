@@ -1,0 +1,67 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import type { CollaborativePersistenceAdapter } from "../storage/collaborative-types.ts";
+import type { CollaborationOperation, CollaborationScope, DeviceHead } from "./types.ts";
+import { WorkspaceSyncService, type TimerPort } from "./sync-service.ts";
+
+class FakeTimers implements TimerPort {
+  intervals: Array<{ callback: () => void; ms: number }> = [];
+  setInterval(callback: () => void, ms: number) { this.intervals.push({ callback, ms }); return this.intervals.length; }
+  clearInterval() { /* tracked by service stop */ }
+}
+
+const operation: CollaborationOperation = {
+  operationId: "op-1", scope: { kind: "project", projectId: "p1" }, actorId: "u1",
+  deviceId: "d1", deviceSequence: 1, baseRevision: {}, entityType: "task",
+  entityId: "t1", action: "update", changes: { name: "new" }, createdAt: "2026-07-05T00:00:00.000Z",
+};
+const emptyOutbox = {
+  enqueue: async () => undefined,
+  listPending: async () => [],
+  markSent: async () => undefined,
+  discardGeneration: async () => 0,
+};
+
+const fakeAdapter = (read: () => Promise<CollaborationOperation[]>): CollaborativePersistenceAdapter => ({
+  id: "fake", name: "fake", description: "fake", supportsCollaboration: true,
+  isReady: () => true, listProjects: async () => [], loadProject: async () => null,
+  saveProject: async () => undefined, deleteProject: async () => undefined,
+  loadGlobalUsers: async () => [], saveGlobalUsers: async () => undefined,
+  listHeads: async (): Promise<DeviceHead[]> => [], readOperations: read,
+  appendOperations: async () => ({ deviceId: "d1", deviceSequence: 1, revision: { d1: 1 }, segment: 1, operationCount: 1, updatedAt: operation.createdAt }),
+  listSnapshots: async () => [], writeSnapshot: async () => undefined,
+});
+
+test("projectは1秒、workspaceは3秒間隔で開始しstopで解除する", () => {
+  const timers = new FakeTimers();
+  const service = new WorkspaceSyncService(fakeAdapter(async () => []), { onOperations() {}, onStatus() {}, onConflicts() {} }, emptyOutbox, timers);
+  service.start("p1");
+  assert.deepEqual(timers.intervals.map((item) => item.ms), [1000, 3000]);
+  service.stop();
+});
+
+test("同じscopeの前回同期が未完了なら次回を重複実行しない", async () => {
+  let release!: () => void;
+  let reads = 0;
+  const adapter = fakeAdapter(() => { reads += 1; return new Promise((resolve) => { release = () => resolve([operation]); }); });
+  const received: CollaborationOperation[] = [];
+  const service = new WorkspaceSyncService(adapter, { onOperations: (ops) => received.push(...ops), onStatus() {}, onConflicts() {} }, emptyOutbox);
+  const first = service.syncNow({ kind: "project", projectId: "p1" });
+  const second = service.syncNow({ kind: "project", projectId: "p1" });
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(reads, 1);
+  release();
+  await Promise.all([first, second]);
+  assert.deepEqual(received, [operation]);
+});
+
+test("outboxをscope別にflushする", async () => {
+  const appended: CollaborationScope[] = [];
+  const adapter = fakeAdapter(async () => []);
+  adapter.appendOperations = async (scope) => { appended.push(scope); return { deviceId: "d1", deviceSequence: 1, revision: { d1: 1 }, segment: 1, operationCount: 1, updatedAt: operation.createdAt }; };
+  const outbox = { enqueue: async () => undefined, listPending: async () => [operation], markSent: async () => undefined, discardGeneration: async () => 0 };
+  const service = new WorkspaceSyncService(adapter, { onOperations() {}, onStatus() {}, onConflicts() {} }, outbox);
+  await service.flushOutbox(operation.scope);
+  assert.deepEqual(appended, [operation.scope]);
+});
