@@ -36,6 +36,15 @@ export class StorageManager {
       throw new Error(`Failed to activate adapter ${adapterId}`);
     }
   }
+
+  async restoreAdapter(adapterId: string): Promise<boolean> {
+    const target = this.adapters.find((adapter) => adapter.id === adapterId);
+    if (!target?.restoreConnection) return false;
+    const restored = await target.restoreConnection();
+    if (!restored || !target.isReady()) return false;
+    this.activeAdapter = target;
+    return true;
+  }
   
   // Removed setFileAdapterNew
 

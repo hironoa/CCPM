@@ -261,6 +261,8 @@ export interface State {
   recalculateSchedule: (projectStartDate: Date) => void;
   storageProviderId: string;
   storageConnectedPath: string | null;
+  storageNeedsReconnect: boolean;
+  restoreStorageProvider: () => Promise<void>;
   switchStorageProvider: (id: string, isNew?: boolean) => Promise<void>;
 }
 
@@ -593,6 +595,28 @@ export const useStore = create<State>((set, get) => ({
   },
   storageProviderId: "local",
   storageConnectedPath: null,
+  storageNeedsReconnect: false,
+
+  restoreStorageProvider: async () => {
+    const preferredProvider =
+      typeof window !== "undefined"
+        ? localStorage.getItem("ccpm_storage_provider") || "local"
+        : "local";
+    if (preferredProvider === "file") {
+      set({ isLoading: true, storageProviderId: "file" });
+      const restored = await storageManager.restoreAdapter("file");
+      if (!restored) {
+        set({
+          isLoading: false,
+          storageConnectedPath: null,
+          storageNeedsReconnect: true,
+        });
+        return;
+      }
+    }
+    set({ storageNeedsReconnect: false });
+    await get().loadWorkspace();
+  },
 
   switchStorageProvider: async (id: string, isNew?: boolean) => {
     try {
@@ -600,8 +624,12 @@ export const useStore = create<State>((set, get) => ({
       set({ isLoading: true });
       set({
         storageProviderId: storageManager.getActiveAdapterId(),
-        storageConnectedPath: storageManager.getAdapter().getConnectedPath?.() || null
+        storageConnectedPath: storageManager.getAdapter().getConnectedPath?.() || null,
+        storageNeedsReconnect: false,
       });
+      if (typeof window !== "undefined") {
+        localStorage.setItem("ccpm_storage_provider", id);
+      }
       await get().loadWorkspace();
     } catch (e: any) {
       console.error("ストレージ変更に失敗しました", e);

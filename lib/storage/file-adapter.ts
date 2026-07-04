@@ -1,4 +1,12 @@
 import { PersistenceAdapter, ProjectInfo } from "./types";
+import {
+  directoryHandleStore,
+  type DirectoryHandleStore,
+} from "./handle-store";
+
+type PermissionAwareDirectoryHandle = FileSystemDirectoryHandle & {
+  queryPermission(options?: { mode?: "read" | "readwrite" }): Promise<PermissionState>;
+};
 
 export class FileStorageAdapter implements PersistenceAdapter {
   id = "file";
@@ -7,6 +15,10 @@ export class FileStorageAdapter implements PersistenceAdapter {
 
   private dirHandle: FileSystemDirectoryHandle | null = null;
   private isConnecting = false;
+
+  constructor(
+    private readonly handleStore: DirectoryHandleStore = directoryHandleStore,
+  ) {}
 
   isReady(): boolean {
     return this.dirHandle !== null;
@@ -31,6 +43,7 @@ export class FileStorageAdapter implements PersistenceAdapter {
       this.dirHandle = await (window as any).showDirectoryPicker({
         mode: "readwrite",
       });
+      await this.handleStore.save(this.dirHandle!);
     } catch (e: any) {
       if (e.name === 'AbortError') {
         throw new Error("フォルダ選択がキャンセルされました。");
@@ -41,6 +54,7 @@ export class FileStorageAdapter implements PersistenceAdapter {
         try {
           console.log("Falling back to Origin Private File System (OPFS) due to browser restrictions.");
           this.dirHandle = await navigator.storage.getDirectory();
+          await this.handleStore.save(this.dirHandle);
           alert("プレビュー環境（iFrame）の制限により、PCの直接フォルダの代わりにブラウザ内部のプライベートフォルダ（OPFS）を使用します。\n※ このデータはブラウザのキャッシュをクリアすると消去される場合があります。");
           return;
         } catch (opfsError) {
@@ -52,6 +66,17 @@ export class FileStorageAdapter implements PersistenceAdapter {
     } finally {
       this.isConnecting = false;
     }
+  }
+
+  async restoreConnection(): Promise<boolean> {
+    const handle = await this.handleStore.load();
+    if (!handle) return false;
+    const permission = await (handle as PermissionAwareDirectoryHandle).queryPermission({
+      mode: "readwrite",
+    });
+    if (permission !== "granted") return false;
+    this.dirHandle = handle;
+    return true;
   }
 
   async listProjects(): Promise<ProjectInfo[]> {

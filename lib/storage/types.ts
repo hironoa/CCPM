@@ -13,6 +13,9 @@ export interface PersistenceAdapter {
   
   /** 設定または接続処理（ファイル選択やOAuthなどユーザーアクションが必要な場合） */
   connect?(): Promise<void>;
+
+  /** 保存済み接続情報から、ユーザー操作なしで復元を試みる */
+  restoreConnection?(): Promise<boolean>;
   
   /** 利用可能かどうか判定（設定済み、接続済みなど） */
   isReady(): boolean;

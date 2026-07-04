@@ -21,7 +21,7 @@ const PertView = dynamic(() => import('@/components/PertView'), { ssr: false });
 const EvmView = dynamic(() => import('@/components/EvmView'), { ssr: false });
 
 export default function Home() {
-  const { isLoading, loadWorkspace, activeView, setActiveView, storageProviderId, storageConnectedPath, switchStorageProvider, projects, currentProjectId, currentProjectName, switchProject, createProject, updateProjectName, deleteProject } = useStore();
+  const { isLoading, restoreStorageProvider, activeView, setActiveView, storageProviderId, storageConnectedPath, storageNeedsReconnect, switchStorageProvider, projects, currentProjectId, currentProjectName, switchProject, createProject, updateProjectName, deleteProject } = useStore();
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [isScheduleModalOpen, setIsScheduleModalOpen] = useState(false);
@@ -45,8 +45,8 @@ export default function Home() {
   }, [isScheduleModalOpen, workingHoursPerDay]);
 
   useEffect(() => {
-    loadWorkspace();
-  }, [loadWorkspace]);
+    restoreStorageProvider();
+  }, [restoreStorageProvider]);
 
   if (isLoading) {
     return <div className="flex h-screen items-center justify-center bg-slate-50 text-slate-500">読み込み中...</div>;
@@ -211,6 +211,14 @@ export default function Home() {
                    <FolderSync className="w-3.5 h-3.5 text-blue-500" />
                    <span className="truncate max-w-[150px]">{storageConnectedPath}</span>
                  </div>
+               )}
+               {storageNeedsReconnect && (
+                 <button
+                   onClick={() => switchStorageProvider('file')}
+                   className="text-xs font-medium text-amber-700 bg-amber-50 border border-amber-200 px-2 py-1 rounded"
+                 >
+                   共有フォルダへ再接続
+                 </button>
                )}
              </div>
              <button
