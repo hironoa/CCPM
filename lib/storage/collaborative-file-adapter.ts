@@ -24,6 +24,7 @@ export interface CollaborationFileStore {
   read(path: string): Promise<string | null>;
   write(path: string, content: string): Promise<void>;
   list(prefix: string): Promise<string[]>;
+  remove(path: string): Promise<void>;
 }
 
 type IterableDirectoryHandle = FileSystemDirectoryHandle & {
@@ -75,6 +76,13 @@ export class DirectoryCollaborationFileStore implements CollaborationFileStore {
       }
       return paths;
     } catch { return []; }
+  }
+
+  async remove(path: string) {
+    const parts = path.split("/");
+    const fileName = parts.pop()!;
+    const directory = await this.directory(parts, false);
+    await directory.removeEntry(fileName);
   }
 }
 
@@ -202,5 +210,21 @@ export class CollaborativeFileStorageAdapter implements CollaborativePersistence
       snapshotPath(snapshot.projectId, snapshot.snapshotId),
       JSON.stringify(snapshot),
     );
+  }
+
+  async pruneSnapshots(projectId: string, keep: number) {
+    const snapshots = await this.listSnapshots(projectId);
+    const obsolete = [...snapshots]
+      .sort(
+        (left, right) =>
+          right.syncGeneration - left.syncGeneration ||
+          right.createdAt.localeCompare(left.createdAt) ||
+          left.snapshotId.localeCompare(right.snapshotId),
+      )
+      .slice(Math.max(0, keep));
+    for (const snapshot of obsolete.slice(0, 10)) {
+      await this.files.remove(snapshotPath(projectId, snapshot.snapshotId));
+    }
+    return Math.min(obsolete.length, 10);
   }
 }

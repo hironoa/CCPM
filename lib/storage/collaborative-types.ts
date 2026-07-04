@@ -20,6 +20,7 @@ export interface CollaborativePersistenceAdapter extends PersistenceAdapter {
   ): Promise<DeviceHead>;
   listSnapshots(projectId: string): Promise<ProjectSnapshot[]>;
   writeSnapshot(snapshot: ProjectSnapshot): Promise<void>;
+  pruneSnapshots?(projectId: string, keep: number): Promise<number>;
 }
 
 export const isCollaborativeAdapter = (

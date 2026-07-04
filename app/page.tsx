@@ -18,6 +18,7 @@ import { SyncStatus } from '@/components/SyncStatus';
 import { storageManager } from '@/lib/storage';
 import { WorkspaceSyncService } from '@/lib/collaboration/sync-service';
 import { startWorkspaceSync } from '@/lib/collaboration/sync-lifecycle';
+import { buildProjectPayload } from '@/lib/projectPayload';
 
 const TimesheetView = dynamic(() => import('@/components/TimesheetView'), { ssr: false });
 
@@ -61,6 +62,7 @@ export default function Home() {
         onOperations: (operations) => useStore.getState().applyRemoteOperations(operations),
         onStatus: (status) => useStore.getState().setSyncStatus(status),
         onConflicts: (conflicts) => useStore.getState().setConflicts(conflicts),
+        getProjectSnapshotData: () => buildProjectPayload(useStore.getState()),
       }),
     );
     return () => service?.stop();

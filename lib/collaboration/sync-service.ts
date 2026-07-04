@@ -14,6 +14,7 @@ export interface SyncServiceCallbacks {
   onOperations(operations: CollaborationOperation[]): void;
   onStatus(status: SyncStatus): void;
   onConflicts(conflicts: FieldConflict[]): void;
+  getProjectSnapshotData?(): unknown;
 }
 
 export interface TimerPort {
@@ -55,11 +56,11 @@ export class WorkspaceSyncService {
     const projectScope: CollaborationScope = { kind: "project", projectId };
     const workspaceScope: CollaborationScope = { kind: "workspace" };
     this.timers = [
-      this.timerPort.setInterval(() => { void this.syncNow(projectScope); }, 1000),
-      this.timerPort.setInterval(() => { void this.syncNow(workspaceScope); }, 3000),
+      this.timerPort.setInterval(() => { void this.syncNow(projectScope).catch(() => undefined); }, 1000),
+      this.timerPort.setInterval(() => { void this.syncNow(workspaceScope).catch(() => undefined); }, 3000),
     ];
-    void this.syncNow(projectScope);
-    void this.syncNow(workspaceScope);
+    void this.syncNow(projectScope).catch(() => undefined);
+    void this.syncNow(workspaceScope).catch(() => undefined);
   }
 
   stop() {
@@ -93,6 +94,27 @@ export class WorkspaceSyncService {
         key,
         mergeRevisions(from, ...operationRevisions, ...heads.map((head) => head.revision)),
       );
+      if (scope.kind === "project" && this.callbacks.getProjectSnapshotData) {
+        const serializedBytes = new TextEncoder().encode(
+          JSON.stringify(operations),
+        ).byteLength;
+        if (operations.length >= 100 || serializedBytes >= 256 * 1024) {
+          const snapshots = await this.adapter.listSnapshots(scope.projectId);
+          const syncGeneration =
+            Math.max(0, ...snapshots.map((snapshot) => snapshot.syncGeneration)) + 1;
+          await this.adapter.writeSnapshot({
+            snapshotId: `${Date.now()}-${crypto.randomUUID()}`,
+            projectId: scope.projectId,
+            schemaVersion: 2,
+            syncGeneration,
+            revision: this.revisions.get(key) ?? {},
+            appliedOperationIds: operations.map((operation) => operation.operationId),
+            data: this.callbacks.getProjectSnapshotData(),
+            createdAt: new Date().toISOString(),
+          });
+          await this.adapter.pruneSnapshots?.(scope.projectId, 3);
+        }
+      }
       this.callbacks.onStatus("synced");
     } catch (error) {
       const offline = typeof navigator !== "undefined" && navigator.onLine === false;

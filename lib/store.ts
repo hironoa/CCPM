@@ -21,6 +21,7 @@ import {
   commitWorkspaceChange,
   createConflictResolutionOperation,
 } from "./collaboration/shared-change";
+import { appendCollaborativeVersion } from "./collaboration/history";
 
 export type TaskStatus = "todo" | "in_progress" | "on_hold" | "done";
 export type TaskType = "regular" | "project_buffer" | "feeding_buffer";
@@ -114,6 +115,8 @@ export interface ProjectVersion {
   author: string;
   message: string;
   data: any;
+  operationIds?: string[];
+  revision?: RevisionVector;
 }
 
 export interface ProjectInfo {
@@ -670,6 +673,26 @@ export const useStore = create<State>((set, get) => ({
     const projectStartDate = data.projectStartDate
       ? new Date(String(data.projectStartDate))
       : get().projectStartDate;
+    const remoteVersion = {
+      id: `sync-${projectOperations.map((operation) => operation.operationId).sort().join("-")}`,
+      timestamp: projectOperations
+        .map((operation) => operation.createdAt)
+        .sort()
+        .at(-1) ?? new Date().toISOString(),
+      author: "共同編集",
+      message: `共同編集の変更(${projectOperations.length})`,
+      data,
+      operationIds: projectOperations.map((operation) => operation.operationId),
+      revision: result.revision,
+    };
+    const versions = appendCollaborativeVersion(
+      get().versions.map((version) => ({
+        ...version,
+        operationIds: version.operationIds ?? [],
+        revision: version.revision ?? {},
+      })),
+      remoteVersion,
+    );
     set({
       tasks,
       resources: (data.resources as Resource[]) ?? get().resources,
@@ -685,6 +708,7 @@ export const useStore = create<State>((set, get) => ({
         (data.workingHoursPerDay as number) ?? get().workingHoursPerDay,
       projectStartDate,
       conflicts: result.conflicts,
+      versions,
     });
     get().recalculateSchedule(projectStartDate);
   },

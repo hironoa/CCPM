@@ -65,3 +65,27 @@ test("outboxをscope別にflushする", async () => {
   await service.flushOutbox(operation.scope);
   assert.deepEqual(appended, [operation.scope]);
 });
+
+test("100操作を取り込んだprojectは不変snapshotを作成する", async () => {
+  const operations = Array.from({ length: 100 }, (_, index) => ({
+    ...operation,
+    operationId: `op-${index + 1}`,
+    deviceSequence: index + 1,
+  }));
+  const adapter = fakeAdapter(async () => operations);
+  const snapshots: unknown[] = [];
+  let prunes = 0;
+  adapter.writeSnapshot = async (snapshot) => { snapshots.push(snapshot); };
+  adapter.pruneSnapshots = async () => { prunes += 1; return 0; };
+  const service = new WorkspaceSyncService(
+    adapter,
+    {
+      onOperations() {}, onStatus() {}, onConflicts() {},
+      getProjectSnapshotData: () => ({ tasks: [{ id: "t1" }] }),
+    },
+    emptyOutbox,
+  );
+  await service.syncNow({ kind: "project", projectId: "p1" });
+  assert.equal(snapshots.length, 1);
+  assert.equal(prunes, 1);
+});

@@ -27,7 +27,13 @@ export interface FieldConflict {
   entityId: string;
   field: string;
   operationIds: string[];
-  candidates: Array<{ operationId: string; value: unknown }>;
+  candidates: Array<{
+    operationId: string;
+    value: unknown;
+    actorId?: string;
+    deviceId?: string;
+    createdAt?: string;
+  }>;
   provisionalValue: unknown;
   resolutionGeneration: number;
 }

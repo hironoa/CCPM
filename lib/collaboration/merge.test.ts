@@ -32,6 +32,7 @@ test("同じ項目の同時更新は両候補を保持する", () => {
   );
   assert.equal(result.conflicts.length, 1);
   assert.deepEqual(result.conflicts[0].operationIds, ["op-a", "op-b"]);
+  assert.equal(result.conflicts[0].candidates[0].actorId, "a");
   assert.equal(result.data.task.t1.name, "A");
 });
 

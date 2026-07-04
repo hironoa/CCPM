@@ -116,8 +116,20 @@ export function applyOperations<T extends CollaborationData>(
       const previous = fieldWrites.get(fieldKey);
       if (previous && compareRevision(nextRevision, previous.revision) === "concurrent") {
         const candidates = [
-          { operationId: previous.operation.operationId, value: previous.value },
-          { operationId: operation.operationId, value },
+          {
+            operationId: previous.operation.operationId,
+            value: previous.value,
+            actorId: previous.operation.actorId,
+            deviceId: previous.operation.deviceId,
+            createdAt: previous.operation.createdAt,
+          },
+          {
+            operationId: operation.operationId,
+            value,
+            actorId: operation.actorId,
+            deviceId: operation.deviceId,
+            createdAt: operation.createdAt,
+          },
         ].sort((left, right) => left.operationId.localeCompare(right.operationId));
         const conflictId = `${fieldKey}:${candidates.map((item) => item.operationId).join(":")}`;
         const provisionalValue = candidates[0].value;

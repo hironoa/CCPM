@@ -15,6 +15,7 @@ class MemoryFileStore implements CollaborationFileStore {
   async read(path: string) { return this.files.get(path) ?? null; }
   async write(path: string, content: string) { this.files.set(path, content); }
   async list(prefix: string) { return [...this.files.keys()].filter((path) => path.startsWith(prefix)); }
+  async remove(path: string) { this.files.delete(path); }
 }
 
 const baseAdapter: PersistenceAdapter = {
@@ -94,4 +95,23 @@ test("共有変更をoutboxからflushするとchangesフォルダへログを�
   });
   assert.equal(files.files.has("changes/project_p1/d1_000001.json"), true);
   assert.equal(files.files.has("changes/project_p1/d1_head.json"), true);
+});
+
+test("snapshot整理はプロジェクト全体で新しい3世代を保持する", async () => {
+  const files = new MemoryFileStore();
+  const adapter = new CollaborativeFileStorageAdapter(baseAdapter, files, "d1");
+  const base: ProjectSnapshot = {
+    snapshotId: "s1", projectId: "p1", schemaVersion: 2, syncGeneration: 1,
+    revision: {}, appliedOperationIds: [], data: {}, createdAt: "2026-07-01T00:00:00.000Z",
+  };
+  for (let generation = 1; generation <= 4; generation += 1) {
+    await adapter.writeSnapshot({
+      ...base,
+      snapshotId: `s${generation}`,
+      syncGeneration: generation,
+      createdAt: `2026-07-0${generation}T00:00:00.000Z`,
+    });
+  }
+  assert.equal(await adapter.pruneSnapshots("p1", 3), 1);
+  assert.deepEqual((await adapter.listSnapshots("p1")).map((item) => item.snapshotId).sort(), ["s2", "s3", "s4"]);
 });
