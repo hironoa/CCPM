@@ -4,6 +4,12 @@ import * as JapaneseHolidays from "japanese-holidays";
 import { storageManager } from "./storage";
 import { syncDailyScrumRecord as reconcileDailyScrumRecord } from "./dailyScrumSync";
 import { buildProjectPayload } from "./projectPayload";
+import {
+  getOrCreateDeviceId,
+  loadPreferences,
+  savePreferences,
+  type UserPreferences,
+} from "./preferences";
 
 export type TaskStatus = "todo" | "in_progress" | "on_hold" | "done";
 export type TaskType = "regular" | "project_buffer" | "feeding_buffer";
@@ -137,6 +143,7 @@ export interface State {
   };
   versions: ProjectVersion[];
   currentUser: string;
+  deviceId: string;
   isLoading: boolean;
   activeView:
     | "dashboard"
@@ -183,6 +190,8 @@ export interface State {
   saveData: () => Promise<void>;
   loadSampleData: () => void;
   setCurrentUser: (name: string) => void;
+  loadUserPreferences: () => void;
+  saveUserPreferences: (updates?: Partial<UserPreferences>) => void;
   restoreVersion: (id: string) => void;
   setGanttSettings: (settings: Partial<State["ganttSettings"]>) => void;
   reorderTasks: (activeId: string, overId: string) => void;
@@ -558,6 +567,8 @@ export const useStore = create<State>((set, get) => ({
   },
   versions: [],
   currentUser: typeof window !== "undefined" ? localStorage.getItem("ccpm_current_user") || "Local User" : "Local User",
+  deviceId:
+    typeof window !== "undefined" ? getOrCreateDeviceId(localStorage) : "",
   isLoading: true,
   activeView: "dashboard",
   ganttSettings: {
@@ -738,6 +749,7 @@ export const useStore = create<State>((set, get) => ({
         isLoading: false,
       });
       get().recalculateSchedule(projectStartDate);
+      get().loadUserPreferences();
     } else {
       set({ isLoading: false });
     }
@@ -1379,6 +1391,7 @@ export const useStore = create<State>((set, get) => ({
       projectStartDate: new Date(new Date().setHours(0, 0, 0, 0)),
     });
     get().recalculateSchedule(get().projectStartDate);
+    get().saveUserPreferences();
     get().saveData();
   },
 
@@ -1401,6 +1414,62 @@ export const useStore = create<State>((set, get) => ({
       localStorage.setItem("ccpm_current_user", name);
     }
     set({ currentUser: name });
+    get().loadUserPreferences();
+  },
+
+  loadUserPreferences: () => {
+    if (typeof window === "undefined") return;
+    const state = get();
+    if (!state.currentProjectId || !state.currentUser) return;
+
+    const preferences = loadPreferences(
+      localStorage,
+      state.currentUser,
+      state.currentProjectId,
+      {
+        activeView: state.activeView,
+        ganttSettings: state.ganttSettings,
+        expandedTaskIds: state.tasks
+          .filter((task) => task.isExpanded)
+          .map((task) => task.id),
+      },
+    );
+    const expandedTaskIds = new Set(preferences.expandedTaskIds);
+    set({
+      activeView: preferences.activeView,
+      ganttSettings: preferences.ganttSettings,
+      tasks: state.tasks.map((task) => ({
+        ...task,
+        isExpanded: expandedTaskIds.has(task.id),
+      })),
+    });
+  },
+
+  saveUserPreferences: (updates = {}) => {
+    if (typeof window === "undefined") return;
+    const state = get();
+    if (!state.currentProjectId || !state.currentUser) return;
+
+    const current: UserPreferences = {
+      activeView: state.activeView,
+      ganttSettings: state.ganttSettings,
+      expandedTaskIds: state.tasks
+        .filter((task) => task.isExpanded)
+        .map((task) => task.id),
+    };
+    savePreferences(
+      localStorage,
+      state.currentUser,
+      state.currentProjectId,
+      {
+        ...current,
+        ...updates,
+        ganttSettings: {
+          ...current.ganttSettings,
+          ...updates.ganttSettings,
+        },
+      },
+    );
   },
 
   restoreVersion: (id) => {
@@ -1893,6 +1962,9 @@ export const useStore = create<State>((set, get) => ({
     });
 
     get().recalculateSchedule(get().projectStartDate);
+    if (updates.isExpanded !== undefined) {
+      get().saveUserPreferences();
+    }
     get().saveData();
     if (statusLogUpdated && targetDateStr) {
       get().recordFeverSnapshot(false, targetDateStr);
@@ -1956,6 +2028,7 @@ export const useStore = create<State>((set, get) => ({
       return { tasks: newTasks };
     });
     get().recalculateSchedule(get().projectStartDate);
+    get().saveUserPreferences();
     get().saveData();
   },
 
@@ -2057,6 +2130,7 @@ export const useStore = create<State>((set, get) => ({
       return { tasks: newTasks };
     });
     get().recalculateSchedule(get().projectStartDate);
+    get().saveUserPreferences();
     get().saveData();
   },
 
@@ -2079,6 +2153,7 @@ export const useStore = create<State>((set, get) => ({
       };
     });
     get().recalculateSchedule(get().projectStartDate);
+    get().saveUserPreferences();
     get().saveData();
   },
 
@@ -2441,11 +2516,15 @@ export const useStore = create<State>((set, get) => ({
     get().recordFeverSnapshot(false, date);
   },
 
-  setActiveView: (view) => set({ activeView: view }),
+  setActiveView: (view) => {
+    set({ activeView: view });
+    get().saveUserPreferences({ activeView: view });
+  },
   setGanttSettings: (settings) => {
     set((state) => ({
       ganttSettings: { ...state.ganttSettings, ...settings },
     }));
+    get().saveUserPreferences();
     get().saveData();
   },
 
