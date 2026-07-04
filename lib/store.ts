@@ -12,6 +12,15 @@ import {
 } from "./preferences";
 import type { FieldConflict } from "./collaboration/types";
 import type { SyncStatus as CollaborationSyncStatus } from "./collaboration/sync-service";
+import type { CollaborationOperation, RevisionVector } from "./collaboration/types";
+import { operationOutbox } from "./collaboration/outbox";
+import {
+  applyProjectOperations,
+  applyWorkspaceOperations,
+  commitProjectChange,
+  commitWorkspaceChange,
+  createConflictResolutionOperation,
+} from "./collaboration/shared-change";
 
 export type TaskStatus = "todo" | "in_progress" | "on_hold" | "done";
 export type TaskType = "regular" | "project_buffer" | "feeding_buffer";
@@ -167,6 +176,7 @@ export interface State {
   setSyncStatus: (status: CollaborationSyncStatus) => void;
   setConflicts: (conflicts: FieldConflict[]) => void;
   resolveConflict: (conflictId: string, operationId: string) => Promise<void>;
+  applyRemoteOperations: (operations: CollaborationOperation[]) => void;
   projectStartDate: Date;
   workingHoursPerDay: number;
   bufferConfig: {
@@ -557,6 +567,16 @@ export const defaultGanttSettings = {
 };
 
 let saveTimeout: NodeJS.Timeout | null = null;
+const collaborativePayloads = new Map<string, Record<string, unknown>>();
+const collaborativeRevisions = new Map<string, RevisionVector>();
+
+const nextDeviceSequence = (deviceId: string): number => {
+  if (typeof window === "undefined") return Date.now();
+  const key = `ccpm_device_sequence_${deviceId}`;
+  const next = Number(localStorage.getItem(key) || "0") + 1;
+  localStorage.setItem(key, String(next));
+  return next;
+};
 
 export const useStore = create<State>((set, get) => ({
   globalUsers: [],
@@ -592,7 +612,81 @@ export const useStore = create<State>((set, get) => ({
   resolveConflict: async (conflictId, operationId) => {
     const conflict = get().conflicts.find((item) => item.conflictId === conflictId);
     if (!conflict || !conflict.operationIds.includes(operationId)) return;
+    const projectId = get().currentProjectId;
+    if (!projectId) return;
+    const resolution = createConflictResolutionOperation({
+      conflict,
+      selectedOperationId: operationId,
+      context: {
+        actorId: get().currentUserId || "local-user",
+        deviceId: get().deviceId,
+        nextSequence: () => nextDeviceSequence(get().deviceId),
+        revision: collaborativeRevisions.get(projectId) ?? {},
+        projectId,
+      },
+    });
+    await operationOutbox.enqueue(resolution);
     set({ conflicts: get().conflicts.filter((item) => item.conflictId !== conflictId) });
+  },
+  applyRemoteOperations: (operations) => {
+    const projectId = get().currentProjectId;
+    if (operations.length === 0) return;
+    const workspaceOperations = operations.filter(
+      (operation) => operation.scope.kind === "workspace",
+    );
+    if (workspaceOperations.length > 0) {
+      const workspaceResult = applyWorkspaceOperations(
+        { projects: get().projects, globalUsers: get().globalUsers },
+        workspaceOperations,
+      );
+      set({
+        projects: workspaceResult.data.projects as ProjectInfo[],
+        globalUsers: workspaceResult.data.globalUsers as GlobalUser[],
+        conflicts: [...get().conflicts, ...workspaceResult.conflicts],
+      });
+      collaborativeRevisions.set("workspace", workspaceResult.revision);
+    }
+    if (!projectId) return;
+    const projectOperations = operations.filter(
+      (operation) =>
+        operation.scope.kind === "project" &&
+        operation.scope.projectId === projectId,
+    );
+    if (projectOperations.length === 0) return;
+    const currentPayload = collaborativePayloads.get(projectId) ?? buildProjectPayload(get());
+    const result = applyProjectOperations(currentPayload, projectOperations);
+    collaborativePayloads.set(projectId, result.data);
+    collaborativeRevisions.set(projectId, result.revision);
+    const data = result.data;
+    const tasks = Array.isArray(data.tasks)
+      ? (data.tasks as Task[]).map((task) => ({
+          ...task,
+          startDate: task.startDate ? new Date(task.startDate) : undefined,
+          endDate: task.endDate ? new Date(task.endDate) : undefined,
+          manualStartDate: task.manualStartDate ? new Date(task.manualStartDate) : undefined,
+          manualEndDate: task.manualEndDate ? new Date(task.manualEndDate) : undefined,
+        }))
+      : get().tasks;
+    const projectStartDate = data.projectStartDate
+      ? new Date(String(data.projectStartDate))
+      : get().projectStartDate;
+    set({
+      tasks,
+      resources: (data.resources as Resource[]) ?? get().resources,
+      dailyLogs: (data.dailyLogs as DailyLog[]) ?? get().dailyLogs,
+      taskStatusLogs: (data.taskStatusLogs as TaskStatusLog[]) ?? get().taskStatusLogs,
+      dailyScrumRecords:
+        (data.dailyScrumRecords as Record<string, DailyScrumRecord>) ??
+        get().dailyScrumRecords,
+      feverHistory: (data.feverHistory as State["feverHistory"]) ?? get().feverHistory,
+      feverZones: (data.feverZones as State["feverZones"]) ?? get().feverZones,
+      bufferConfig: (data.bufferConfig as State["bufferConfig"]) ?? get().bufferConfig,
+      workingHoursPerDay:
+        (data.workingHoursPerDay as number) ?? get().workingHoursPerDay,
+      projectStartDate,
+      conflicts: result.conflicts,
+    });
+    get().recalculateSchedule(projectStartDate);
   },
   ganttSettings: {
     viewMode: "wbs",
@@ -726,6 +820,18 @@ export const useStore = create<State>((set, get) => ({
     };
 
     await adapter.saveProject(id, name, data);
+    await commitWorkspaceChange({
+      adapter,
+      outbox: operationOutbox,
+      actorId: get().currentUserId || "local-user",
+      deviceId: get().deviceId,
+      deviceSequence: nextDeviceSequence(get().deviceId),
+      revision: collaborativeRevisions.get("workspace") ?? {},
+      entityType: "project",
+      entityId: id,
+      action: "create",
+      changes: { name },
+    });
 
     const projects = await adapter.listProjects();
     set({ projects });
@@ -740,6 +846,7 @@ export const useStore = create<State>((set, get) => ({
     const proj = projects.find(p => p.id === id);
 
     if (data && proj) {
+      collaborativePayloads.set(id, structuredClone(data));
       // Re-hydrate dates like in fetchData
       const parsedTasks = (data.tasks || []).map((t: any) => ({
         ...t,
@@ -829,6 +936,18 @@ export const useStore = create<State>((set, get) => ({
     const data = await adapter.loadProject(id);
     if (data) {
       await adapter.saveProject(id, name, data);
+      await commitWorkspaceChange({
+        adapter,
+        outbox: operationOutbox,
+        actorId: get().currentUserId || "local-user",
+        deviceId: get().deviceId,
+        deviceSequence: nextDeviceSequence(get().deviceId),
+        revision: collaborativeRevisions.get("workspace") ?? {},
+        entityType: "project",
+        entityId: id,
+        action: "update",
+        changes: { name },
+      });
       const projects = await adapter.listProjects();
       set({ projects });
       if (id === get().currentProjectId) {
@@ -840,6 +959,18 @@ export const useStore = create<State>((set, get) => ({
   deleteProject: async (id: string) => {
     const adapter = storageManager.getAdapter();
     await adapter.deleteProject(id);
+    await commitWorkspaceChange({
+      adapter,
+      outbox: operationOutbox,
+      actorId: get().currentUserId || "local-user",
+      deviceId: get().deviceId,
+      deviceSequence: nextDeviceSequence(get().deviceId),
+      revision: collaborativeRevisions.get("workspace") ?? {},
+      entityType: "project",
+      entityId: id,
+      action: "delete",
+      changes: {},
+    });
     const projects = await adapter.listProjects();
     set({ projects });
     if (get().currentProjectId === id) {
@@ -857,6 +988,18 @@ export const useStore = create<State>((set, get) => ({
     set({ globalUsers });
     const adapter = storageManager.getAdapter();
     await adapter.saveGlobalUsers(globalUsers);
+    await commitWorkspaceChange({
+      adapter,
+      outbox: operationOutbox,
+      actorId: get().currentUserId || newUser.id,
+      deviceId: get().deviceId,
+      deviceSequence: nextDeviceSequence(get().deviceId),
+      revision: collaborativeRevisions.get("workspace") ?? {},
+      entityType: "globalUser",
+      entityId: newUser.id,
+      action: "create",
+      changes: { ...newUser },
+    });
     return newUser;
   },
 
@@ -865,6 +1008,18 @@ export const useStore = create<State>((set, get) => ({
     set({ globalUsers });
     const adapter = storageManager.getAdapter();
     await adapter.saveGlobalUsers(globalUsers);
+    await commitWorkspaceChange({
+      adapter,
+      outbox: operationOutbox,
+      actorId: get().currentUserId || "local-user",
+      deviceId: get().deviceId,
+      deviceSequence: nextDeviceSequence(get().deviceId),
+      revision: collaborativeRevisions.get("workspace") ?? {},
+      entityType: "globalUser",
+      entityId: id,
+      action: "update",
+      changes: { ...updates },
+    });
   },
 
   deleteGlobalUser: async (id) => {
@@ -872,6 +1027,18 @@ export const useStore = create<State>((set, get) => ({
     set({ globalUsers });
     const adapter = storageManager.getAdapter();
     await adapter.saveGlobalUsers(globalUsers);
+    await commitWorkspaceChange({
+      adapter,
+      outbox: operationOutbox,
+      actorId: get().currentUserId || "local-user",
+      deviceId: get().deviceId,
+      deviceSequence: nextDeviceSequence(get().deviceId),
+      revision: collaborativeRevisions.get("workspace") ?? {},
+      entityType: "globalUser",
+      entityId: id,
+      action: "delete",
+      changes: {},
+    });
   },
 
 
@@ -1725,11 +1892,23 @@ export const useStore = create<State>((set, get) => ({
           set({ versions: newVersions });
         }
 
-        await storageManager.getAdapter().saveProject(
-          get().currentProjectId!,
-          get().currentProjectName || "Default Project",
-          { ...payload, versions: newVersions }
-        );
+        const projectId = get().currentProjectId!;
+        const nextPayload = { ...payload, versions: newVersions };
+        await commitProjectChange({
+          adapter: storageManager.getAdapter(),
+          outbox: operationOutbox,
+          context: {
+            actorId: currentUserId || "local-user",
+            deviceId: get().deviceId,
+            nextSequence: () => nextDeviceSequence(get().deviceId),
+            revision: collaborativeRevisions.get(projectId) ?? {},
+            projectId,
+          },
+          projectName: get().currentProjectName || "Default Project",
+          before: collaborativePayloads.get(projectId) ?? {},
+          after: nextPayload,
+        });
+        collaborativePayloads.set(projectId, structuredClone(nextPayload));
       } catch (e) {
         console.error("Failed to save", e);
       }

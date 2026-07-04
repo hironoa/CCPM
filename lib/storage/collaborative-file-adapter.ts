@@ -80,7 +80,7 @@ export class DirectoryCollaborationFileStore implements CollaborationFileStore {
 
 export class CollaborativeFileStorageAdapter implements CollaborativePersistenceAdapter {
   readonly supportsCollaboration = true as const;
-  readonly id = "collaborative-file";
+  readonly id = "file";
   readonly name = "共同編集フォルダ";
   readonly description = "端末別の変更ログで共有フォルダを安全に同期します。";
 

@@ -7,6 +7,8 @@ import {
   type CollaborationFileStore,
 } from "./collaborative-file-adapter.ts";
 import type { PersistenceAdapter } from "./types.ts";
+import { createOperationOutbox, flushPendingOperations, type OutboxDatabase, type OutboxRecord } from "../collaboration/outbox.ts";
+import { commitProjectChange } from "../collaboration/shared-change.ts";
 
 class MemoryFileStore implements CollaborationFileStore {
   files = new Map<string, string>();
@@ -69,4 +71,27 @@ test("破損ログと空segmentを無視し、snapshotを別名保存する", as
   await adapter.writeSnapshot(base);
   await adapter.writeSnapshot({ ...base, snapshotId: "s2" });
   assert.equal((await adapter.listSnapshots("p1")).length, 2);
+});
+
+test("共有変更をoutboxからflushするとchangesフォルダへログを作る", async () => {
+  const files = new MemoryFileStore();
+  const adapter = new CollaborativeFileStorageAdapter(baseAdapter, files, "d1");
+  const records = new Map<string, OutboxRecord>();
+  const database: OutboxDatabase = {
+    put: async (record) => { records.set(record.operation.operationId, record); },
+    list: async (scopeKey) => Array.from(records.values()).filter((record) => record.scopeKey === scopeKey),
+    markSent: async (operationId) => { const record = records.get(operationId); if (record) record.status = "sent"; },
+    deleteGeneration: async () => 0,
+  };
+  const outbox = createOperationOutbox(database);
+  await commitProjectChange({
+    adapter, outbox,
+    context: { actorId: "u1", deviceId: "d1", nextSequence: () => 1, revision: {}, projectId: "p1" },
+    projectName: "P1", before: { tasks: [] }, after: { tasks: [{ id: "t1", name: "Task" }] },
+  });
+  await flushPendingOperations(outbox, { kind: "project", projectId: "p1" }, async (operations) => {
+    await adapter.appendOperations({ kind: "project", projectId: "p1" }, operations);
+  });
+  assert.equal(files.files.has("changes/project_p1/d1_000001.json"), true);
+  assert.equal(files.files.has("changes/project_p1/d1_head.json"), true);
 });

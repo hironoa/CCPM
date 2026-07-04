@@ -137,6 +137,7 @@ export function applyOperations<T extends CollaborationData>(
         entity[field] = provisionalValue;
       } else {
         entity[field] = value;
+        if (operation.action === "resolve") conflicts.delete(fieldKey);
       }
       fieldWrites.set(fieldKey, { operation, value, revision: nextRevision });
     }

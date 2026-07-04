@@ -15,6 +15,9 @@ import LogsView from '@/components/LogsView';
 import VersionsView from '@/components/VersionsView';
 import ConflictCenterView from '@/components/ConflictCenterView';
 import { SyncStatus } from '@/components/SyncStatus';
+import { storageManager } from '@/lib/storage';
+import { WorkspaceSyncService } from '@/lib/collaboration/sync-service';
+import { startWorkspaceSync } from '@/lib/collaboration/sync-lifecycle';
 
 const TimesheetView = dynamic(() => import('@/components/TimesheetView'), { ssr: false });
 
@@ -49,6 +52,19 @@ export default function Home() {
   useEffect(() => {
     restoreStorageProvider();
   }, [restoreStorageProvider]);
+
+  useEffect(() => {
+    const service = startWorkspaceSync(
+      storageManager.getAdapter(),
+      currentProjectId,
+      (adapter) => new WorkspaceSyncService(adapter, {
+        onOperations: (operations) => useStore.getState().applyRemoteOperations(operations),
+        onStatus: (status) => useStore.getState().setSyncStatus(status),
+        onConflicts: (conflicts) => useStore.getState().setConflicts(conflicts),
+      }),
+    );
+    return () => service?.stop();
+  }, [currentProjectId, storageProviderId]);
 
   if (isLoading) {
     return <div className="flex h-screen items-center justify-center bg-slate-50 text-slate-500">読み込み中...</div>;

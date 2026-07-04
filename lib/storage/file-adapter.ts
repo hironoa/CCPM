@@ -1,8 +1,8 @@
-import { PersistenceAdapter, ProjectInfo } from "./types";
+import type { PersistenceAdapter, ProjectInfo } from "./types.ts";
 import {
   directoryHandleStore,
   type DirectoryHandleStore,
-} from "./handle-store";
+} from "./handle-store.ts";
 
 type PermissionAwareDirectoryHandle = FileSystemDirectoryHandle & {
   queryPermission(options?: { mode?: "read" | "readwrite" }): Promise<PermissionState>;
@@ -15,10 +15,11 @@ export class FileStorageAdapter implements PersistenceAdapter {
 
   private dirHandle: FileSystemDirectoryHandle | null = null;
   private isConnecting = false;
+  private readonly handleStore: DirectoryHandleStore;
 
-  constructor(
-    private readonly handleStore: DirectoryHandleStore = directoryHandleStore,
-  ) {}
+  constructor(handleStore: DirectoryHandleStore = directoryHandleStore) {
+    this.handleStore = handleStore;
+  }
 
   isReady(): boolean {
     return this.dirHandle !== null;
@@ -66,6 +67,10 @@ export class FileStorageAdapter implements PersistenceAdapter {
     } finally {
       this.isConnecting = false;
     }
+  }
+
+  getDirectoryHandle(): FileSystemDirectoryHandle | null {
+    return this.dirHandle;
   }
 
   async restoreConnection(): Promise<boolean> {

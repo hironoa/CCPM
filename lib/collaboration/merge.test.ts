@@ -83,3 +83,20 @@ test("集合差分とコメント追記を決定的に適用する", () => {
   assert.deepEqual(result.data.task.t1.predecessors, ["y"]);
   assert.deepEqual(result.data.task.t1.comments, [{ id: "c1", body: "hello" }]);
 });
+
+test("競合候補の解決操作は競合を閉じて選択値を採用する", () => {
+  const result = applyOperations(
+    { task: { t1: { name: "before" } } },
+    [
+      operation("op-a", "a", 1, { name: "A" }),
+      operation("op-b", "b", 1, { name: "B" }),
+      operation("op-resolve", "c", 1, { name: "B" }, {
+        action: "resolve",
+        baseRevision: { a: 1, b: 1 },
+        generation: 1,
+      }),
+    ],
+  );
+  assert.equal(result.data.task.t1.name, "B");
+  assert.deepEqual(result.conflicts, []);
+});

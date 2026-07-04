@@ -10,7 +10,7 @@
 
 ## 実環境ゲート
 
-以下は社内NASまたはLinux共有フォルダと、独立した2ブラウザが必要なため未実施。未実施中は `NEXT_PUBLIC_SHARED_FOLDER_COLLABORATION` を有効化しない。
+以下は社内NASまたはLinux共有フォルダと、独立した2ブラウザが必要なため未実施。問題の切り分けが必要な場合は `NEXT_PUBLIC_SHARED_FOLDER_COLLABORATION=false` で従来保存へ戻せる。
 
 - 2ブラウザの別タスク・別項目・同一項目同時更新
 - 編集中保護とblur後の競合表示・解決
