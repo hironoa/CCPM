@@ -1,7 +1,7 @@
 'use client';
 import { useState, useEffect } from 'react';
 import { useStore } from '@/lib/store';
-import { LayoutDashboard, GanttChartSquare, Network, KanbanSquare, TrendingUp, Users, ListTree, LineChart, MessageCircle, Clock, Upload, Wand2, History, CheckCircle2, ChevronLeft, ChevronRight, Database, FolderSync, ChevronDown, Settings } from 'lucide-react';
+import { LayoutDashboard, GanttChartSquare, Network, KanbanSquare, TrendingUp, Users, ListTree, LineChart, MessageCircle, Clock, Upload, Wand2, History, CheckCircle2, ChevronLeft, ChevronRight, Database, FolderSync, ChevronDown, Settings, AlertTriangle } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import KanbanView from '@/components/KanbanView';
 import FeverView from '@/components/FeverView';
@@ -13,6 +13,8 @@ import ImportModal from '@/components/ImportModal';
 import ProjectSettingsModal from '@/components/ProjectSettingsModal';
 import LogsView from '@/components/LogsView';
 import VersionsView from '@/components/VersionsView';
+import ConflictCenterView from '@/components/ConflictCenterView';
+import { SyncStatus } from '@/components/SyncStatus';
 
 const TimesheetView = dynamic(() => import('@/components/TimesheetView'), { ssr: false });
 
@@ -65,6 +67,7 @@ export default function Home() {
     { id: 'fever', label: 'フィーバーチャート', icon: TrendingUp },
     { id: 'logs', label: 'すべてのログ', icon: History },
     { id: 'versions', label: '履歴管理', icon: Clock },
+    { id: 'conflicts', label: '競合センター', icon: AlertTriangle },
   ] as const;
 
   return (
@@ -172,6 +175,7 @@ export default function Home() {
                {navItems.find(i => i.id === activeView)?.label || 'ダッシュボード'}
             </h1>
             {activeView === 'gantt' && <span className="ml-2 text-xs font-medium bg-blue-100/50 text-blue-700 px-2 py-0.5 rounded-full border border-blue-200/50">Interactive</span>}
+            <SyncStatus />
           </div>
           <div className="flex items-center gap-3 ml-auto overflow-x-auto whitespace-nowrap scrollbar-hide shrink-0 pb-1 -mb-1">
              <div className="flex items-center gap-2 mr-4 border-r border-slate-200 pr-4 shrink-0">
@@ -257,6 +261,7 @@ export default function Home() {
            {activeView === 'timesheet' && <TimesheetView />}
            {activeView === 'logs' && <LogsView />}
            {activeView === 'versions' && <VersionsView />}
+           {activeView === 'conflicts' && <ConflictCenterView />}
         </div>
         <ImportModal isOpen={isImportModalOpen} onClose={() => setIsImportModalOpen(false)} />
         <ProjectSettingsModal isOpen={isSettingsModalOpen} onClose={() => setIsSettingsModalOpen(false)} />

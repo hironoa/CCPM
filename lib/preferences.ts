@@ -12,7 +12,8 @@ export type PreferenceView =
   | "scrum"
   | "timesheet"
   | "logs"
-  | "versions";
+  | "versions"
+  | "conflicts";
 
 export interface PreferenceColumn {
   id: string;

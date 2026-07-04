@@ -10,6 +10,8 @@ import {
   savePreferences,
   type UserPreferences,
 } from "./preferences";
+import type { FieldConflict } from "./collaboration/types";
+import type { SyncStatus as CollaborationSyncStatus } from "./collaboration/sync-service";
 
 export type TaskStatus = "todo" | "in_progress" | "on_hold" | "done";
 export type TaskType = "regular" | "project_buffer" | "feeding_buffer";
@@ -158,7 +160,13 @@ export interface State {
     | "scrum"
     | "timesheet"
     | "logs"
-    | "versions";
+    | "versions"
+    | "conflicts";
+  conflicts: FieldConflict[];
+  syncStatus: CollaborationSyncStatus;
+  setSyncStatus: (status: CollaborationSyncStatus) => void;
+  setConflicts: (conflicts: FieldConflict[]) => void;
+  resolveConflict: (conflictId: string, operationId: string) => Promise<void>;
   projectStartDate: Date;
   workingHoursPerDay: number;
   bufferConfig: {
@@ -577,6 +585,15 @@ export const useStore = create<State>((set, get) => ({
     typeof window !== "undefined" ? getOrCreateDeviceId(localStorage) : "",
   isLoading: true,
   activeView: "dashboard",
+  conflicts: [],
+  syncStatus: "idle",
+  setSyncStatus: (syncStatus) => set({ syncStatus }),
+  setConflicts: (conflicts) => set({ conflicts }),
+  resolveConflict: async (conflictId, operationId) => {
+    const conflict = get().conflicts.find((item) => item.conflictId === conflictId);
+    if (!conflict || !conflict.operationIds.includes(operationId)) return;
+    set({ conflicts: get().conflicts.filter((item) => item.conflictId !== conflictId) });
+  },
   ganttSettings: {
     viewMode: "wbs",
     columns: defaultGanttColumns,

@@ -21,6 +21,7 @@ import {
   CheckCircle2
 } from "lucide-react";
 import React, { useState, useMemo, useCallback, useEffect, useRef } from "react";
+import { ConflictIndicator } from "@/components/ConflictIndicator";
 
 const formatDate = (date?: Date) => {
   if (!date) return "";
@@ -1495,6 +1496,7 @@ export default function WbsView() {
                                     className={`bg-transparent outline-none focus:ring-1 focus:ring-inset focus:ring-blue-400 px-1.5 py-1 min-h-[30px] flex items-center w-full flex-1 truncate select-none ${isParent ? "font-bold text-slate-800 text-sm" : "font-medium text-slate-600 text-sm"}`}
                                   >
                                     {task.name}
+                                    <ConflictIndicator entityId={task.id} field="name" />
                                   </div>
                                 )}
                               </div>
