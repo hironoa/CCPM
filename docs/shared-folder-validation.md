@@ -1,0 +1,19 @@
+# 共有フォルダ共同編集の検証記録
+
+## 自動検証
+
+- 条件: 最大10端末、通常更新5端末、各端末100操作、seed `20260702`
+- fixture: 端末別head/segment、部分包含snapshot、tombstone、空segment、破損segment
+- 合格条件: 読込・重複排除のp95が5秒以内
+- 実行: `node scripts/generate-sync-fixture.mjs --devices=10 --active=5 --operations=100 --seed=20260702`
+- 2026-07-05最終結果: 1,000操作、p50 2.00ms、p95 4.54ms、最大7.68ms（合格）
+
+## 実環境ゲート
+
+以下は社内NASまたはLinux共有フォルダと、独立した2ブラウザが必要なため未実施。未実施中は `NEXT_PUBLIC_SHARED_FOLDER_COLLABORATION` を有効化しない。
+
+- 2ブラウザの別タスク・別項目・同一項目同時更新
+- 編集中保護とblur後の競合表示・解決
+- NAS切断、権限失効、再接続
+- 共有ログ書込前後のクラッシュ復旧
+- 保存後の双方ブラウザ再読込
