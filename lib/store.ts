@@ -3,6 +3,7 @@ import { v4 as uuidv4 } from "uuid";
 import * as JapaneseHolidays from "japanese-holidays";
 import { storageManager } from "./storage";
 import { syncDailyScrumRecord as reconcileDailyScrumRecord } from "./dailyScrumSync";
+import { buildProjectPayload } from "./projectPayload";
 
 export type TaskStatus = "todo" | "in_progress" | "on_hold" | "done";
 export type TaskType = "regular" | "project_buffer" | "feeding_buffer";
@@ -1536,13 +1537,14 @@ export const useStore = create<State>((set, get) => ({
         feverZones,
         bufferConfig,
         projectStartDate,
+        workingHoursPerDay,
         ganttSettings,
         versions,
         currentUser,
       } = get();
 
       try {
-        const payload = {
+        const payload = buildProjectPayload({
           tasks,
           resources,
           dailyLogs,
@@ -1551,9 +1553,10 @@ export const useStore = create<State>((set, get) => ({
           feverHistory,
           feverZones,
           bufferConfig,
-          projectStartDate: projectStartDate.toISOString(),
+          projectStartDate,
+          workingHoursPerDay,
           ganttSettings,
-        };
+        });
 
         let newVersions = [...versions];
         const lastVersion = newVersions[newVersions.length - 1];
