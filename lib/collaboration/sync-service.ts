@@ -157,6 +157,11 @@ export class WorkspaceSyncService {
             createdAt: new Date().toISOString(),
           });
           await this.adapter.pruneSnapshots?.(scope.projectId, 3);
+          const pending = await this.outbox.listPending(scope);
+          await this.adapter.collectProjectLogs?.(scope.projectId, {
+            hasLocalPendingOutbox: pending.length > 0,
+            now: new Date(),
+          });
         }
       }
       this.callbacks.onStatus("synced");

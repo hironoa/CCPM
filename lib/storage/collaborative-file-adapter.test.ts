@@ -132,3 +132,26 @@ test("旧project JSONをバックアップして共同編集snapshotへ移行す
   assert.equal(files.files.has("snapshots/project_p1/migration-p1.json"), true);
   assert.equal(files.files.has("collaboration_format.json"), true);
 });
+
+test("90日経過して2世代のsnapshotに包含されたログだけを整理する", async () => {
+  const files = new MemoryFileStore();
+  const adapter = new CollaborativeFileStorageAdapter(baseAdapter, files, "d1");
+  const oldOperation = { ...operation(1), createdAt: "2026-01-01T00:00:00.000Z" };
+  files.files.set("changes/project_p1/d1_000001.json", JSON.stringify([oldOperation]));
+  const snapshotBase: ProjectSnapshot = {
+    snapshotId: "s1", projectId: "p1", schemaVersion: 2, syncGeneration: 1,
+    revision: { d1: 1 }, appliedOperationIds: [oldOperation.operationId], data: {}, createdAt: "2026-04-02T00:00:00.000Z",
+  };
+  await adapter.writeSnapshot(snapshotBase);
+  await adapter.writeSnapshot({ ...snapshotBase, snapshotId: "s2", syncGeneration: 2, createdAt: "2026-04-03T00:00:00.000Z" });
+  assert.equal(await adapter.collectProjectLogs("p1", { hasLocalPendingOutbox: false, now: new Date("2026-07-05T00:00:00.000Z") }), 1);
+  assert.equal(files.files.has("changes/project_p1/d1_000001.json"), false);
+});
+
+test("outbox残件がある場合は古いログを整理しない", async () => {
+  const files = new MemoryFileStore();
+  const adapter = new CollaborativeFileStorageAdapter(baseAdapter, files, "d1");
+  files.files.set("changes/project_p1/d1_000001.json", JSON.stringify([{ ...operation(1), createdAt: "2026-01-01T00:00:00.000Z" }]));
+  assert.equal(await adapter.collectProjectLogs("p1", { hasLocalPendingOutbox: true, now: new Date("2026-07-05T00:00:00.000Z") }), 0);
+  assert.equal(files.files.has("changes/project_p1/d1_000001.json"), true);
+});

@@ -1,4 +1,5 @@
 import {
+  projectChangesDirectory,
   scopeChangesDirectory,
   scopeHeadPath,
   scopeSegmentPath,
@@ -6,7 +7,8 @@ import {
   snapshotPath,
 } from "../collaboration/file-layout.ts";
 import { withDeviceLock } from "../collaboration/locks.ts";
-import { mergeRevisions } from "../collaboration/revision.ts";
+import { mergeRevisions, revisionIncludes } from "../collaboration/revision.ts";
+import { canCollectProjectLog, selectSnapshot } from "../collaboration/snapshots.ts";
 import {
   executeMigration,
   planMigration,
@@ -112,7 +114,10 @@ export class CollaborativeFileStorageAdapter implements CollaborativePersistence
   isReady = () => this.base.isReady();
   getConnectedPath = () => this.base.getConnectedPath?.() ?? null;
   listProjects = (): Promise<ProjectInfo[]> => this.base.listProjects();
-  loadProject = (id: string) => this.base.loadProject(id);
+  loadProject = async (id: string) => {
+    const snapshot = selectSnapshot(await this.listSnapshots(id), id, 2);
+    return snapshot?.data ?? this.base.loadProject(id);
+  };
   saveProject = (id: string, name: string, data: unknown) => this.base.saveProject(id, name, data);
   deleteProject = (id: string) => this.base.deleteProject(id);
   loadGlobalUsers = () => this.base.loadGlobalUsers();
@@ -231,6 +236,45 @@ export class CollaborativeFileStorageAdapter implements CollaborativePersistence
       await this.files.remove(snapshotPath(projectId, snapshot.snapshotId));
     }
     return Math.min(obsolete.length, 10);
+  }
+
+  async collectProjectLogs(
+    projectId: string,
+    input: { hasLocalPendingOutbox: boolean; now: Date },
+  ) {
+    if (input.hasLocalPendingOutbox) return 0;
+    const snapshots = (await this.listSnapshots(projectId)).filter(
+      (snapshot) => snapshot.schemaVersion === 2,
+    );
+    const paths = (await this.files.list(projectChangesDirectory(projectId)))
+      .filter((path) => /_\d{6}\.json$/.test(path))
+      .sort();
+    const collectible: string[] = [];
+    for (const path of paths) {
+      const operations = parseJson<CollaborationOperation[]>(await this.files.read(path));
+      if (!Array.isArray(operations) || operations.length === 0) continue;
+      const includedSnapshots = snapshots.filter((snapshot) =>
+        operations.every((operation) =>
+          revisionIncludes(snapshot.revision, {
+            [operation.deviceId]: operation.deviceSequence,
+          }),
+        ),
+      );
+      const latestTimestamp = Math.max(
+        ...operations.map((operation) => new Date(operation.createdAt).getTime()),
+      );
+      const ageDays = (input.now.getTime() - latestTimestamp) / 86400000;
+      if (canCollectProjectLog({
+        includedByVerifiedSnapshot: includedSnapshots.length >= 1,
+        reproducedByNewerSnapshot: includedSnapshots.length >= 2,
+        ageDays,
+        hasLocalPendingOutbox: input.hasLocalPendingOutbox,
+      })) {
+        collectible.push(path);
+      }
+    }
+    for (const path of collectible.slice(0, 10)) await this.files.remove(path);
+    return Math.min(collectible.length, 10);
   }
 
   async planLegacyMigration(projectId: string): Promise<MigrationPlan | null> {

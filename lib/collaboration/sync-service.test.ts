@@ -75,8 +75,14 @@ test("100操作を取り込んだprojectは不変snapshotを作成する", async
   const adapter = fakeAdapter(async () => operations);
   const snapshots: unknown[] = [];
   let prunes = 0;
+  let collections = 0;
   adapter.writeSnapshot = async (snapshot) => { snapshots.push(snapshot); };
   adapter.pruneSnapshots = async () => { prunes += 1; return 0; };
+  adapter.collectProjectLogs = async (_projectId, input) => {
+    assert.equal(input.hasLocalPendingOutbox, false);
+    collections += 1;
+    return 0;
+  };
   const service = new WorkspaceSyncService(
     adapter,
     {
@@ -88,6 +94,7 @@ test("100操作を取り込んだprojectは不変snapshotを作成する", async
   await service.syncNow({ kind: "project", projectId: "p1" });
   assert.equal(snapshots.length, 1);
   assert.equal(prunes, 1);
+  assert.equal(collections, 1);
 });
 
 test("focus時はprojectとworkspaceを即時同期する", async () => {

@@ -24,6 +24,10 @@ export interface CollaborativePersistenceAdapter extends PersistenceAdapter {
   pruneSnapshots?(projectId: string, keep: number): Promise<number>;
   planLegacyMigration?(projectId: string): Promise<MigrationPlan | null>;
   executeLegacyMigration?(plan: MigrationPlan): Promise<MigrationResult>;
+  collectProjectLogs?(
+    projectId: string,
+    input: { hasLocalPendingOutbox: boolean; now: Date },
+  ): Promise<number>;
 }
 
 export const isCollaborativeAdapter = (
