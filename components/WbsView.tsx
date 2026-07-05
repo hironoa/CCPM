@@ -23,6 +23,7 @@ import {
 import React, { useState, useMemo, useCallback, useEffect, useRef } from "react";
 import { ConflictIndicator } from "@/components/ConflictIndicator";
 import { taskFieldsForEditor } from "@/lib/collaboration/editing-guard";
+import { resolveAssigneePaste } from "@/lib/wbsClipboard";
 
 const formatDate = (date?: Date) => {
   if (!date) return "";
@@ -878,6 +879,11 @@ export default function WbsView() {
         if (valStr)
           updates.progress = s === "done" ? 100 : s === "todo" ? 0 : 50;
         break;
+      case "assignee": {
+        const resourceId = resolveAssigneePaste(valStr, resources);
+        if (resourceId !== null) updates.resourceId = resourceId;
+        break;
+      }
     }
   };
 
