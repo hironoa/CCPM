@@ -1,6 +1,8 @@
 import { mkdir, rm, writeFile, readFile, readdir } from 'node:fs/promises';
 import { performance } from 'node:perf_hooks';
 import path from 'node:path';
+import { applyOperations } from '../lib/collaboration/merge.ts';
+import { selectSnapshot } from '../lib/collaboration/snapshots.ts';
 
 const options = Object.fromEntries(process.argv.slice(2).map((arg) => {
   const [key, value] = arg.replace(/^--/, '').split('=');
@@ -46,16 +48,26 @@ for (let run = 0; run < 100; run += 1) {
   const started = performance.now();
   const files = (await readdir(changes)).filter((name) => /_\d{6}\.json$/.test(name));
   const seen = new Set();
+  const loadedOperations = [];
   for (const file of files) {
     try {
       const batch = JSON.parse(await readFile(path.join(changes, file), 'utf8'));
-      for (const item of batch) seen.add(item.operationId);
+      for (const item of batch) {
+        if (!seen.has(item.operationId)) loadedOperations.push(item);
+        seen.add(item.operationId);
+      }
     } catch { /* corrupt segments are quarantined */ }
   }
+  applyOperations({ task: {} }, loadedOperations);
+  const snapshotCandidates = await Promise.all(
+    (await readdir(snapshots)).map(async (file) => JSON.parse(await readFile(path.join(snapshots, file), 'utf8'))),
+  );
+  selectSnapshot(snapshotCandidates, 'p1', 2);
   samples.push(performance.now() - started);
 }
 samples.sort((a, b) => a - b);
 const percentile = (ratio) => samples[Math.min(samples.length - 1, Math.floor(samples.length * ratio))];
 const result = { output, devices, active, operationsPerDevice: operations, totalOperations: devices * operations, seed,
+  benchmark: 'read+deduplicate+merge+snapshot-selection',
   milliseconds: { p50: percentile(0.5), p95: percentile(0.95), max: samples.at(-1) } };
 console.log(JSON.stringify(result, null, 2));

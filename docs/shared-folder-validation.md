@@ -4,9 +4,9 @@
 
 - 条件: 最大10端末、通常更新5端末、各端末100操作、seed `20260702`
 - fixture: 端末別head/segment、部分包含snapshot、tombstone、空segment、破損segment
-- 合格条件: 読込・重複排除のp95が5秒以内
-- 実行: `node scripts/generate-sync-fixture.mjs --devices=10 --active=5 --operations=100 --seed=20260702`
-- 2026-07-05最終結果: 1,000操作、p50 2.00ms、p95 4.54ms、最大7.68ms（合格）
+- 合格条件: 読込・重複排除・merge・snapshot選択のp95が5秒以内
+- 実行: `node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/generate-sync-fixture.mjs --devices=10 --active=5 --operations=100 --seed=20260702`
+- 2026-07-05最終結果: 1,000操作、p50 3.66ms、p95 11.31ms、最大35.25ms（合格）
 
 ## 実環境ゲート
 
