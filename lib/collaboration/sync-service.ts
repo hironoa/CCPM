@@ -7,6 +7,7 @@ import type {
   FieldConflict,
   RevisionVector,
 } from "./types.ts";
+import { nextPollDelay } from "./sync-policy.ts";
 
 export type SyncStatus = "idle" | "syncing" | "synced" | "delayed" | "offline";
 
@@ -27,6 +28,16 @@ const browserTimers: TimerPort = {
   clearInterval: (id) => globalThis.clearInterval(id as ReturnType<typeof setInterval>),
 };
 
+export interface SyncEnvironment {
+  now(): number;
+  isHidden(): boolean;
+}
+
+const browserEnvironment: SyncEnvironment = {
+  now: () => Date.now(),
+  isHidden: () => typeof document !== "undefined" && document.hidden,
+};
+
 const keyOf = (scope: CollaborationScope) =>
   scope.kind === "workspace" ? "workspace" : `project:${scope.projectId}`;
 
@@ -34,21 +45,26 @@ export class WorkspaceSyncService {
   private readonly revisions = new Map<string, RevisionVector>();
   private readonly inFlight = new Map<string, Promise<void>>();
   private timers: unknown[] = [];
+  private readonly lastPollAt = new Map<string, number>();
+  private readonly failures = new Map<string, number>();
   private readonly adapter: CollaborativePersistenceAdapter;
   private readonly callbacks: SyncServiceCallbacks;
   private readonly outbox: OperationOutbox;
   private readonly timerPort: TimerPort;
+  private readonly environment: SyncEnvironment;
 
   constructor(
     adapter: CollaborativePersistenceAdapter,
     callbacks: SyncServiceCallbacks,
     outbox: OperationOutbox = operationOutbox,
     timerPort: TimerPort = browserTimers,
+    environment: SyncEnvironment = browserEnvironment,
   ) {
     this.adapter = adapter;
     this.callbacks = callbacks;
     this.outbox = outbox;
     this.timerPort = timerPort;
+    this.environment = environment;
   }
 
   start(projectId: string) {
@@ -56,16 +72,44 @@ export class WorkspaceSyncService {
     const projectScope: CollaborationScope = { kind: "project", projectId };
     const workspaceScope: CollaborationScope = { kind: "workspace" };
     this.timers = [
-      this.timerPort.setInterval(() => { void this.syncNow(projectScope).catch(() => undefined); }, 1000),
-      this.timerPort.setInterval(() => { void this.syncNow(workspaceScope).catch(() => undefined); }, 3000),
+      this.timerPort.setInterval(() => { void this.poll(projectScope, 1000); }, 1000),
+      this.timerPort.setInterval(() => { void this.poll(workspaceScope, 3000); }, 3000),
     ];
-    void this.syncNow(projectScope).catch(() => undefined);
-    void this.syncNow(workspaceScope).catch(() => undefined);
+    void this.poll(projectScope, 1000, true);
+    void this.poll(workspaceScope, 3000, true);
   }
 
   stop() {
     this.timers.forEach((timer) => this.timerPort.clearInterval(timer));
     this.timers = [];
+  }
+
+  async syncOnFocus(projectId: string) {
+    await Promise.all([
+      this.syncNow({ kind: "project", projectId }),
+      this.syncNow({ kind: "workspace" }),
+    ]);
+  }
+
+  private async poll(
+    scope: CollaborationScope,
+    baseDelayMs: number,
+    force = false,
+  ) {
+    const key = keyOf(scope);
+    const now = this.environment.now();
+    const delay = nextPollDelay(baseDelayMs, {
+      hidden: this.environment.isHidden(),
+      failures: this.failures.get(key) ?? 0,
+    });
+    if (!force && now - (this.lastPollAt.get(key) ?? 0) < delay) return;
+    this.lastPollAt.set(key, now);
+    try {
+      await this.syncNow(scope);
+      this.failures.set(key, 0);
+    } catch {
+      this.failures.set(key, (this.failures.get(key) ?? 0) + 1);
+    }
   }
 
   syncNow(scope: CollaborationScope): Promise<void> {

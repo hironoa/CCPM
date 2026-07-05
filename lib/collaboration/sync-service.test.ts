@@ -89,3 +89,39 @@ test("100操作を取り込んだprojectは不変snapshotを作成する", async
   assert.equal(snapshots.length, 1);
   assert.equal(prunes, 1);
 });
+
+test("focus時はprojectとworkspaceを即時同期する", async () => {
+  let reads = 0;
+  const service = new WorkspaceSyncService(
+    fakeAdapter(async () => { reads += 1; return []; }),
+    { onOperations() {}, onStatus() {}, onConflicts() {} },
+    emptyOutbox,
+  );
+  await service.syncOnFocus("p1");
+  assert.equal(reads, 2);
+});
+
+test("非表示時は10秒未満の定期pollをスキップする", async () => {
+  let now = 0;
+  let reads = 0;
+  const timers = new FakeTimers();
+  const service = new WorkspaceSyncService(
+    fakeAdapter(async () => { reads += 1; return []; }),
+    { onOperations() {}, onStatus() {}, onConflicts() {} },
+    emptyOutbox,
+    timers,
+    { now: () => now, isHidden: () => true },
+  );
+  service.start("p1");
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(reads, 2);
+  now = 1000;
+  timers.intervals[0].callback();
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(reads, 2);
+  now = 10000;
+  timers.intervals[0].callback();
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(reads, 3);
+  service.stop();
+});

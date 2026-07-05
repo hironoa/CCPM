@@ -1,5 +1,5 @@
 'use client';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useStore } from '@/lib/store';
 import { LayoutDashboard, GanttChartSquare, Network, KanbanSquare, TrendingUp, Users, ListTree, LineChart, MessageCircle, Clock, Upload, Wand2, History, CheckCircle2, ChevronLeft, ChevronRight, Database, FolderSync, ChevronDown, Settings, AlertTriangle } from 'lucide-react';
 import dynamic from 'next/dynamic';
@@ -43,6 +43,7 @@ export default function Home() {
   const globalUsers = useStore((state) => state.globalUsers);
   const [localWorkingHours, setLocalWorkingHours] = useState<string>("6");
   const [isProjectSelectorOpen, setIsProjectSelectorOpen] = useState(false);
+  const syncServiceRef = useRef<WorkspaceSyncService | null>(null);
 
   useEffect(() => {
     if (isScheduleModalOpen) {
@@ -65,7 +66,16 @@ export default function Home() {
         getProjectSnapshotData: () => buildProjectPayload(useStore.getState()),
       }),
     );
-    return () => service?.stop();
+    syncServiceRef.current = service;
+    const handleFocus = () => {
+      if (currentProjectId) void service?.syncOnFocus(currentProjectId).catch(() => undefined);
+    };
+    window.addEventListener('focus', handleFocus);
+    return () => {
+      window.removeEventListener('focus', handleFocus);
+      if (syncServiceRef.current === service) syncServiceRef.current = null;
+      service?.stop();
+    };
   }, [currentProjectId, storageProviderId]);
 
   if (isLoading) {
@@ -108,7 +118,10 @@ export default function Home() {
         {isSidebarOpen && (
           <div className="w-full px-4 mb-6 relative">
             <button
-              onClick={() => setIsProjectSelectorOpen(!isProjectSelectorOpen)}
+              onClick={() => {
+                void syncServiceRef.current?.syncNow({ kind: 'workspace' }).catch(() => undefined);
+                setIsProjectSelectorOpen(!isProjectSelectorOpen);
+              }}
               className="w-full flex items-center justify-between gap-2 px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm text-slate-700 hover:bg-slate-100 transition-colors"
             >
               <span className="truncate font-medium">{currentProjectName || "プロジェクト選択"}</span>

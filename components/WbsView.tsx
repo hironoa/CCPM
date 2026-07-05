@@ -1479,7 +1479,14 @@ export default function WbsView() {
                                     data-row={index}
                                     data-col={cIndex}
                                     autoFocus
-                                    onFocus={(e) => e.target.select()}
+                                    onFocus={(e) => {
+                                      e.target.select();
+                                      useStore.getState().beginSharedEditing("task", task.id, "name");
+                                    }}
+                                    onBlur={() => {
+                                      useStore.getState().endSharedEditing("task", task.id, "name");
+                                      setEditingCell(null);
+                                    }}
                                     className={`bg-white ring-1 ring-blue-500 outline-none px-1.5 py-1 min-h-[30px] h-full w-full flex-1 transition-all ${isParent ? "font-bold text-slate-800 text-sm" : "font-medium text-slate-600 text-sm"}`}
                                     value={task.name}
                                     onChange={(e) =>

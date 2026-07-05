@@ -22,6 +22,10 @@ import {
   createConflictResolutionOperation,
 } from "./collaboration/shared-change";
 import { appendCollaborativeVersion } from "./collaboration/history";
+import {
+  editingFieldKey,
+  partitionRemoteOperations,
+} from "./collaboration/editing-guard";
 
 export type TaskStatus = "todo" | "in_progress" | "on_hold" | "done";
 export type TaskType = "regular" | "project_buffer" | "feeding_buffer";
@@ -180,6 +184,10 @@ export interface State {
   setConflicts: (conflicts: FieldConflict[]) => void;
   resolveConflict: (conflictId: string, operationId: string) => Promise<void>;
   applyRemoteOperations: (operations: CollaborationOperation[]) => void;
+  editingFieldKeys: string[];
+  deferredRemoteOperations: CollaborationOperation[];
+  beginSharedEditing: (entityType: string, entityId: string, field: string) => void;
+  endSharedEditing: (entityType: string, entityId: string, field: string) => void;
   projectStartDate: Date;
   workingHoursPerDay: number;
   bufferConfig: {
@@ -610,6 +618,8 @@ export const useStore = create<State>((set, get) => ({
   activeView: "dashboard",
   conflicts: [],
   syncStatus: "idle",
+  editingFieldKeys: [],
+  deferredRemoteOperations: [],
   setSyncStatus: (syncStatus) => set({ syncStatus }),
   setConflicts: (conflicts) => set({ conflicts }),
   resolveConflict: async (conflictId, operationId) => {
@@ -631,7 +641,26 @@ export const useStore = create<State>((set, get) => ({
     await operationOutbox.enqueue(resolution);
     set({ conflicts: get().conflicts.filter((item) => item.conflictId !== conflictId) });
   },
+  beginSharedEditing: (entityType, entityId, field) => {
+    const key = editingFieldKey(entityType, entityId, field);
+    if (!get().editingFieldKeys.includes(key)) {
+      set({ editingFieldKeys: [...get().editingFieldKeys, key] });
+    }
+  },
+  endSharedEditing: (entityType, entityId, field) => {
+    const key = editingFieldKey(entityType, entityId, field);
+    const editingFieldKeys = get().editingFieldKeys.filter((item) => item !== key);
+    const pending = get().deferredRemoteOperations;
+    set({ editingFieldKeys, deferredRemoteOperations: [] });
+    if (pending.length > 0) get().applyRemoteOperations(pending);
+  },
   applyRemoteOperations: (operations) => {
+    const guarded = partitionRemoteOperations(
+      [...get().deferredRemoteOperations, ...operations],
+      new Set(get().editingFieldKeys),
+    );
+    set({ deferredRemoteOperations: guarded.deferred });
+    operations = guarded.immediate;
     const projectId = get().currentProjectId;
     if (operations.length === 0) return;
     const workspaceOperations = operations.filter(

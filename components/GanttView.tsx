@@ -2234,14 +2234,20 @@ export default function GanttView() {
                                     data-row={index}
                                     data-col="name"
                                     autoFocus
-                                    onFocus={(e) => e.target.select()}
+                                    onFocus={(e) => {
+                                      e.target.select();
+                                      useStore.getState().beginSharedEditing("task", task.id, "name");
+                                    }}
                                     value={task.name}
                                     onChange={(e) =>
                                       useStore
                                         .getState()
                                         .updateTask(task.id, { name: e.target.value })
                                     }
-                                    onBlur={() => setEditingCell(null)}
+                                    onBlur={() => {
+                                      useStore.getState().endSharedEditing("task", task.id, "name");
+                                      setEditingCell(null);
+                                    }}
                                     className={`w-0 flex-1 bg-white outline-none ring-1 ring-blue-500 rounded px-1 -ml-1 truncate text-sm transition-all min-w-0 ${isParent ? "font-bold text-slate-800" : "font-medium text-slate-700"}`}
                                   />
                                 ) : (
