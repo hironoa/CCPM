@@ -15,10 +15,12 @@ import LogsView from '@/components/LogsView';
 import VersionsView from '@/components/VersionsView';
 import ConflictCenterView from '@/components/ConflictCenterView';
 import { SyncStatus } from '@/components/SyncStatus';
-import { storageManager } from '@/lib/storage';
+import { isCollaborativeAdapter, storageManager } from '@/lib/storage';
 import { WorkspaceSyncService } from '@/lib/collaboration/sync-service';
 import { startWorkspaceSync } from '@/lib/collaboration/sync-lifecycle';
 import { buildProjectPayload } from '@/lib/projectPayload';
+import { SharedFolderMigrationModal } from '@/components/SharedFolderMigrationModal';
+import type { MigrationPlan } from '@/lib/collaboration/migration';
 
 const TimesheetView = dynamic(() => import('@/components/TimesheetView'), { ssr: false });
 
@@ -44,6 +46,9 @@ export default function Home() {
   const [localWorkingHours, setLocalWorkingHours] = useState<string>("6");
   const [isProjectSelectorOpen, setIsProjectSelectorOpen] = useState(false);
   const syncServiceRef = useRef<WorkspaceSyncService | null>(null);
+  const [migrationPlan, setMigrationPlan] = useState<MigrationPlan | null>(null);
+  const [isMigrating, setIsMigrating] = useState(false);
+  const [migrationError, setMigrationError] = useState<string | null>(null);
 
   useEffect(() => {
     if (isScheduleModalOpen) {
@@ -77,6 +82,37 @@ export default function Home() {
       service?.stop();
     };
   }, [currentProjectId, storageProviderId]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const adapter = storageManager.getAdapter();
+    if (!currentProjectId || !isCollaborativeAdapter(adapter) || !adapter.planLegacyMigration) {
+      setMigrationPlan(null);
+      return;
+    }
+    void adapter.planLegacyMigration(currentProjectId).then((plan) => {
+      if (!cancelled) setMigrationPlan(plan);
+    }).catch((error) => {
+      if (!cancelled) setMigrationError(error instanceof Error ? error.message : String(error));
+    });
+    return () => { cancelled = true; };
+  }, [currentProjectId, storageProviderId]);
+
+  const executeSharedFolderMigration = async () => {
+    if (!migrationPlan) return;
+    const adapter = storageManager.getAdapter();
+    if (!isCollaborativeAdapter(adapter) || !adapter.executeLegacyMigration) return;
+    setIsMigrating(true);
+    setMigrationError(null);
+    try {
+      await adapter.executeLegacyMigration(migrationPlan);
+      setMigrationPlan(null);
+    } catch (error) {
+      setMigrationError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setIsMigrating(false);
+    }
+  };
 
   if (isLoading) {
     return <div className="flex h-screen items-center justify-center bg-slate-50 text-slate-500">読み込み中...</div>;
@@ -296,6 +332,15 @@ export default function Home() {
         </div>
         <ImportModal isOpen={isImportModalOpen} onClose={() => setIsImportModalOpen(false)} />
         <ProjectSettingsModal isOpen={isSettingsModalOpen} onClose={() => setIsSettingsModalOpen(false)} />
+        {migrationPlan && (
+          <SharedFolderMigrationModal
+            plan={migrationPlan}
+            migrating={isMigrating}
+            error={migrationError}
+            onMigrate={() => { void executeSharedFolderMigration(); }}
+            onLater={() => setMigrationPlan(null)}
+          />
+        )}
 
         {isScheduleModalOpen && (
           <div className="fixed inset-0 bg-slate-900/50 flex items-center justify-center z-[200] p-4">

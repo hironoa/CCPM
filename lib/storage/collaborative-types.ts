@@ -6,6 +6,7 @@ import type {
   RevisionVector,
 } from "../collaboration/types.ts";
 import type { PersistenceAdapter } from "./types";
+import type { MigrationPlan, MigrationResult } from "../collaboration/migration.ts";
 
 export interface CollaborativePersistenceAdapter extends PersistenceAdapter {
   readonly supportsCollaboration: true;
@@ -21,6 +22,8 @@ export interface CollaborativePersistenceAdapter extends PersistenceAdapter {
   listSnapshots(projectId: string): Promise<ProjectSnapshot[]>;
   writeSnapshot(snapshot: ProjectSnapshot): Promise<void>;
   pruneSnapshots?(projectId: string, keep: number): Promise<number>;
+  planLegacyMigration?(projectId: string): Promise<MigrationPlan | null>;
+  executeLegacyMigration?(plan: MigrationPlan): Promise<MigrationResult>;
 }
 
 export const isCollaborativeAdapter = (

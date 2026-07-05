@@ -7,6 +7,11 @@ import {
 } from "../collaboration/file-layout.ts";
 import { withDeviceLock } from "../collaboration/locks.ts";
 import { mergeRevisions } from "../collaboration/revision.ts";
+import {
+  executeMigration,
+  planMigration,
+  type MigrationPlan,
+} from "../collaboration/migration.ts";
 import type {
   CollaborationOperation,
   CollaborationScope,
@@ -226,5 +231,30 @@ export class CollaborativeFileStorageAdapter implements CollaborativePersistence
       await this.files.remove(snapshotPath(projectId, snapshot.snapshotId));
     }
     return Math.min(obsolete.length, 10);
+  }
+
+  async planLegacyMigration(projectId: string): Promise<MigrationPlan | null> {
+    if ((await this.listSnapshots(projectId)).length > 0) return null;
+    const [data, projects, globalUsers] = await Promise.all([
+      this.base.loadProject(projectId),
+      this.base.listProjects(),
+      this.base.loadGlobalUsers(),
+    ]);
+    if (!data) return null;
+    const project = projects.find((item) => item.id === projectId);
+    return planMigration({
+      projectId,
+      projectName: project?.name ?? projectId,
+      globalUsers,
+      data: {
+        ...data,
+        tasks: Array.isArray(data.tasks) ? data.tasks : [],
+        resources: Array.isArray(data.resources) ? data.resources : [],
+      },
+    });
+  }
+
+  executeLegacyMigration(plan: MigrationPlan) {
+    return executeMigration(plan, this.files);
   }
 }

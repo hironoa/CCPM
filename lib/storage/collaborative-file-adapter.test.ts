@@ -115,3 +115,20 @@ test("snapshot整理はプロジェクト全体で新しい3世代を保持す�
   assert.equal(await adapter.pruneSnapshots("p1", 3), 1);
   assert.deepEqual((await adapter.listSnapshots("p1")).map((item) => item.snapshotId).sort(), ["s2", "s3", "s4"]);
 });
+
+test("旧project JSONをバックアップして共同編集snapshotへ移行する", async () => {
+  const files = new MemoryFileStore();
+  const legacyAdapter: PersistenceAdapter = {
+    ...baseAdapter,
+    listProjects: async () => [{ id: "p1", name: "Legacy" }],
+    loadProject: async () => ({ tasks: [{ id: "t1", name: "Task", isExpanded: true }], resources: [] }),
+    loadGlobalUsers: async () => [],
+  };
+  const adapter = new CollaborativeFileStorageAdapter(legacyAdapter, files, "d1");
+  const plan = await adapter.planLegacyMigration("p1");
+  assert.ok(plan);
+  await adapter.executeLegacyMigration(plan!);
+  assert.equal(files.files.has("backups/project_p1.json"), true);
+  assert.equal(files.files.has("snapshots/project_p1/migration-p1.json"), true);
+  assert.equal(files.files.has("collaboration_format.json"), true);
+});

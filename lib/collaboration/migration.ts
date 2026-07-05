@@ -28,6 +28,14 @@ export interface MigrationWriter {
   read(path: string): Promise<string | null>;
 }
 
+export const migrationSummary = (plan: MigrationPlan) => ({
+  projectName: plan.legacy.projectName,
+  taskCount: plan.legacy.data.tasks.length,
+  resourceCount: plan.legacy.data.resources.length,
+  backupPath: plan.result.backupFiles[0],
+  unmatchedResourceCount: plan.result.unmatchedResourceIds.length,
+});
+
 export function planMigration(legacy: LegacyWorkspace): MigrationPlan {
   const usersByName = new Map<string, LegacyUser[]>();
   legacy.globalUsers.forEach((user) => usersByName.set(user.name, [...(usersByName.get(user.name) ?? []), user]));

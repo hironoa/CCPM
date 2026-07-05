@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { executeMigration, planMigration, type MigrationWriter } from "./migration.ts";
+import { executeMigration, migrationSummary, planMigration, type MigrationWriter } from "./migration.ts";
 
 const legacy = {
   projectId: "p1", projectName: "Project", globalUsers: [{ id: "u1", name: "Alice" }],
@@ -35,4 +35,15 @@ test("バックアップを再読込できた後だけ新形式と完了印を�
   await executeMigration(planMigration(legacy), writer);
   assert.equal(writes.has("collaboration_format.json"), true);
   assert.equal(writes.has("snapshots/project_p1/migration-p1.json"), true);
+});
+
+test("移行確認画面用に対象件数とバックアップ先を要約する", () => {
+  const summary = migrationSummary(planMigration(legacy));
+  assert.deepEqual(summary, {
+    projectName: "Project",
+    taskCount: 1,
+    resourceCount: 1,
+    backupPath: "backups/project_p1.json",
+    unmatchedResourceCount: 0,
+  });
 });
