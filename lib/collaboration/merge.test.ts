@@ -59,6 +59,19 @@ test("因果的に後の更新は競合せず上書きする", () => {
   assert.equal(result.data.task.t1.name, "B");
 });
 
+test("端末連番が小さい後続更新を古い別端末操作で上書きしない", () => {
+  const result = applyOperations({}, [
+    operation("op-old", "b", 49, { name: "old" }, {
+      baseRevision: { a: 3, b: 46 },
+    }),
+    operation("op-new", "a", 13, { name: "new" }, {
+      baseRevision: { a: 10, b: 49 },
+    }),
+  ]);
+  assert.equal(result.conflicts.length, 0);
+  assert.equal(result.data.task.t1.name, "new");
+});
+
 test("削除後の遅延更新を拒否し、重複操作を一度だけ適用する", () => {
   const deletion = operation("op-delete", "a", 2, {}, {
     action: "delete",

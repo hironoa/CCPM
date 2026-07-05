@@ -114,7 +114,11 @@ export function applyOperations<T extends CollaborationData>(
 
       const fieldKey = `${entityKey}:${field}`;
       const previous = fieldWrites.get(fieldKey);
-      if (previous && compareRevision(nextRevision, previous.revision) === "concurrent") {
+      const revisionOrder = previous
+        ? compareRevision(nextRevision, previous.revision)
+        : null;
+      if (revisionOrder === "before") continue;
+      if (previous && revisionOrder === "concurrent") {
         const candidates = [
           {
             operationId: previous.operation.operationId,
