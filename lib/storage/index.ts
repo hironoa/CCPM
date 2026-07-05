@@ -10,7 +10,7 @@ import { getOrCreateDeviceId } from "../preferences.ts";
 export { isCollaborativeAdapter } from "./collaborative-types.ts";
 
 export const collaborationFeatureEnabled =
-  process.env.NEXT_PUBLIC_SHARED_FOLDER_COLLABORATION !== "false";
+  process.env.NEXT_PUBLIC_SHARED_FOLDER_COLLABORATION === "true";
 
 interface StorageManagerOptions {
   adapters?: PersistenceAdapter[];

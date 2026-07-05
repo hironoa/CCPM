@@ -34,7 +34,7 @@
 
 ## 実環境ゲート
 
-以下は社内NASまたはLinux共有フォルダと、独立したブラウザ製品が必要なため未実施。問題の切り分けが必要な場合は `NEXT_PUBLIC_SHARED_FOLDER_COLLABORATION=false` で従来保存へ戻せる。
+以下は社内NASまたはLinux共有フォルダと、独立したブラウザ製品が必要なため未実施。実環境ゲートが完了するまでは共同編集を既定無効とし、検証時だけ `NEXT_PUBLIC_SHARED_FOLDER_COLLABORATION=true` で有効化する。
 
 - 独立したブラウザ製品間での再検証
 - NAS切断、権限失効、再接続

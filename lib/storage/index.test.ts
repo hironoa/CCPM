@@ -62,7 +62,7 @@ test("保存済み共有フォルダの復元時も共同編集アダプター�
   assert.equal(manager.getAdapter(), collaborative);
 });
 
-test("共同編集は明示的に無効化しない限り共有フォルダで有効になる", async () => {
+test("共同編集は明示的に有効化しない限り従来アダプターを維持する", async () => {
   const local = adapter("local");
   const file = adapter("file");
   const collaborative = { ...adapter("file"), supportsCollaboration: true as const };
@@ -71,5 +71,5 @@ test("共同編集は明示的に無効化しない限り共有フォルダで�
     createCollaborativeAdapter: () => collaborative,
   });
   await manager.setAdapter("file");
-  assert.equal(manager.getAdapter(), collaborative);
+  assert.equal(manager.getAdapter(), file);
 });
