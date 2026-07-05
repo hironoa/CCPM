@@ -6,7 +6,9 @@
 - fixture: 端末別head/segment、部分包含snapshot、tombstone、空segment、破損segment
 - 合格条件: 読込・重複排除・merge・snapshot選択のp95が5秒以内
 - 実行: `node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/generate-sync-fixture.mjs --devices=10 --active=5 --operations=100 --seed=20260702`
-- 2026-07-05最終結果: 1,000操作、p50 3.66ms、p95 11.31ms、最大35.25ms（合格）
+- 2026-07-05現行HEAD再検証: 1,000操作、p50 3.79ms、p95 9.03ms、最大36.21ms（合格）
+
+自動テストでは、outbox保存後と共有ログ書込後の2つのクラッシュ境界、複数タブのロックタイムアウト、空・破損segmentからの復旧も個別に確認している。
 
 ## 実環境ゲート
 
@@ -15,5 +17,4 @@
 - 2ブラウザの別タスク・別項目・同一項目同時更新
 - 編集中保護とblur後の競合表示・解決
 - NAS切断、権限失効、再接続
-- 共有ログ書込前後のクラッシュ復旧
 - 保存後の双方ブラウザ再読込
