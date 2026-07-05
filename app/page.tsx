@@ -1,7 +1,7 @@
 'use client';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useStore } from '@/lib/store';
-import { LayoutDashboard, GanttChartSquare, Network, KanbanSquare, TrendingUp, Users, ListTree, LineChart, MessageCircle, Clock, Upload, Wand2, History, CheckCircle2, ChevronLeft, ChevronRight, Database, FolderSync, ChevronDown, Settings } from 'lucide-react';
+import { LayoutDashboard, GanttChartSquare, Network, KanbanSquare, TrendingUp, Users, ListTree, LineChart, MessageCircle, Clock, Upload, Wand2, History, CheckCircle2, ChevronLeft, ChevronRight, Database, FolderSync, ChevronDown, Settings, AlertTriangle } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import KanbanView from '@/components/KanbanView';
 import FeverView from '@/components/FeverView';
@@ -13,6 +13,15 @@ import ImportModal from '@/components/ImportModal';
 import ProjectSettingsModal from '@/components/ProjectSettingsModal';
 import LogsView from '@/components/LogsView';
 import VersionsView from '@/components/VersionsView';
+import ConflictCenterView from '@/components/ConflictCenterView';
+import { SyncStatus } from '@/components/SyncStatus';
+import { StaleOutboxNotice } from '@/components/StaleOutboxNotice';
+import { isCollaborativeAdapter, storageManager } from '@/lib/storage';
+import { WorkspaceSyncService } from '@/lib/collaboration/sync-service';
+import { startWorkspaceSync } from '@/lib/collaboration/sync-lifecycle';
+import { buildProjectPayload } from '@/lib/projectPayload';
+import { SharedFolderMigrationModal } from '@/components/SharedFolderMigrationModal';
+import type { MigrationPlan } from '@/lib/collaboration/migration';
 
 const TimesheetView = dynamic(() => import('@/components/TimesheetView'), { ssr: false });
 
@@ -21,7 +30,7 @@ const PertView = dynamic(() => import('@/components/PertView'), { ssr: false });
 const EvmView = dynamic(() => import('@/components/EvmView'), { ssr: false });
 
 export default function Home() {
-  const { isLoading, loadWorkspace, activeView, setActiveView, storageProviderId, storageConnectedPath, switchStorageProvider, projects, currentProjectId, currentProjectName, switchProject, createProject, updateProjectName, deleteProject } = useStore();
+  const { isLoading, restoreStorageProvider, activeView, setActiveView, storageProviderId, storageConnectedPath, storageNeedsReconnect, switchStorageProvider, projects, currentProjectId, currentProjectName, switchProject, createProject, updateProjectName, deleteProject } = useStore();
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [isScheduleModalOpen, setIsScheduleModalOpen] = useState(false);
@@ -32,11 +41,15 @@ export default function Home() {
   const [reduceEstimateRatio, setReduceEstimateRatio] = useState<string>("50");
   const [enableCcpmMode, setEnableCcpmMode] = useState(false);
   const workingHoursPerDay = useStore((state) => state.workingHoursPerDay);
-  const currentUser = useStore((state) => state.currentUser);
-  const setCurrentUser = useStore((state) => state.setCurrentUser);
-  const resources = useStore((state) => state.resources);
+  const currentUserId = useStore((state) => state.currentUserId);
+  const setCurrentUserId = useStore((state) => state.setCurrentUserId);
+  const globalUsers = useStore((state) => state.globalUsers);
   const [localWorkingHours, setLocalWorkingHours] = useState<string>("6");
   const [isProjectSelectorOpen, setIsProjectSelectorOpen] = useState(false);
+  const syncServiceRef = useRef<WorkspaceSyncService | null>(null);
+  const [migrationPlan, setMigrationPlan] = useState<MigrationPlan | null>(null);
+  const [isMigrating, setIsMigrating] = useState(false);
+  const [migrationError, setMigrationError] = useState<string | null>(null);
 
   useEffect(() => {
     if (isScheduleModalOpen) {
@@ -45,8 +58,68 @@ export default function Home() {
   }, [isScheduleModalOpen, workingHoursPerDay]);
 
   useEffect(() => {
-    loadWorkspace();
-  }, [loadWorkspace]);
+    restoreStorageProvider();
+  }, [restoreStorageProvider]);
+
+  useEffect(() => {
+    const service = startWorkspaceSync(
+      storageManager.getAdapter(),
+      currentProjectId,
+      (adapter) => new WorkspaceSyncService(adapter, {
+        onOperations: (operations) => useStore.getState().applyRemoteOperations(operations),
+        onStatus: (status) => useStore.getState().setSyncStatus(status),
+        onConflicts: (conflicts) => useStore.getState().setConflicts(conflicts),
+        getProjectSnapshotData: () => buildProjectPayload(useStore.getState()),
+        onStaleOutbox: (operations) => useStore.getState().setStaleOutboxOperations(operations),
+        onSnapshotGeneration: (projectId, generation) => useStore.getState().setCollaborationGeneration(projectId, generation),
+      }),
+    );
+    syncServiceRef.current = service;
+    const handleFocus = () => {
+      if (currentProjectId) void service?.syncOnFocus(currentProjectId).catch(() => undefined);
+    };
+    window.addEventListener('focus', handleFocus);
+    return () => {
+      window.removeEventListener('focus', handleFocus);
+      if (syncServiceRef.current === service) syncServiceRef.current = null;
+      service?.stop();
+    };
+  }, [currentProjectId, storageProviderId]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const adapter = storageManager.getAdapter();
+    if (!currentProjectId || !isCollaborativeAdapter(adapter) || !adapter.planLegacyMigration) {
+      setMigrationPlan(null);
+      return;
+    }
+    void adapter.planLegacyMigration(currentProjectId).then((plan) => {
+      if (!cancelled) setMigrationPlan(plan);
+    }).catch((error) => {
+      if (!cancelled) setMigrationError(error instanceof Error ? error.message : String(error));
+    });
+    return () => { cancelled = true; };
+  }, [currentProjectId, storageProviderId]);
+
+  const executeSharedFolderMigration = async () => {
+    if (!migrationPlan) return;
+    const adapter = storageManager.getAdapter();
+    if (!isCollaborativeAdapter(adapter) || !adapter.executeLegacyMigration) return;
+    setIsMigrating(true);
+    setMigrationError(null);
+    try {
+      await adapter.executeLegacyMigration(migrationPlan);
+      useStore.getState().setCollaborationGeneration(
+        migrationPlan.legacy.projectId,
+        migrationPlan.snapshot.syncGeneration,
+      );
+      setMigrationPlan(null);
+    } catch (error) {
+      setMigrationError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setIsMigrating(false);
+    }
+  };
 
   if (isLoading) {
     return <div className="flex h-screen items-center justify-center bg-slate-50 text-slate-500">読み込み中...</div>;
@@ -65,6 +138,7 @@ export default function Home() {
     { id: 'fever', label: 'フィーバーチャート', icon: TrendingUp },
     { id: 'logs', label: 'すべてのログ', icon: History },
     { id: 'versions', label: '履歴管理', icon: Clock },
+    { id: 'conflicts', label: '競合センター', icon: AlertTriangle },
   ] as const;
 
   return (
@@ -87,7 +161,10 @@ export default function Home() {
         {isSidebarOpen && (
           <div className="w-full px-4 mb-6 relative">
             <button
-              onClick={() => setIsProjectSelectorOpen(!isProjectSelectorOpen)}
+              onClick={() => {
+                void syncServiceRef.current?.syncNow({ kind: 'workspace' }).catch(() => undefined);
+                setIsProjectSelectorOpen(!isProjectSelectorOpen);
+              }}
               className="w-full flex items-center justify-between gap-2 px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm text-slate-700 hover:bg-slate-100 transition-colors"
             >
               <span className="truncate font-medium">{currentProjectName || "プロジェクト選択"}</span>
@@ -172,18 +249,20 @@ export default function Home() {
                {navItems.find(i => i.id === activeView)?.label || 'ダッシュボード'}
             </h1>
             {activeView === 'gantt' && <span className="ml-2 text-xs font-medium bg-blue-100/50 text-blue-700 px-2 py-0.5 rounded-full border border-blue-200/50">Interactive</span>}
+            <SyncStatus />
+            <StaleOutboxNotice />
           </div>
           <div className="flex items-center gap-3 ml-auto overflow-x-auto whitespace-nowrap scrollbar-hide shrink-0 pb-1 -mb-1">
              <div className="flex items-center gap-2 mr-4 border-r border-slate-200 pr-4 shrink-0">
                <span className="text-sm font-medium text-slate-500 whitespace-nowrap">ユーザー:</span>
                <select
-                 value={currentUser || ''}
-                 onChange={(e) => setCurrentUser(e.target.value)}
+                 value={currentUserId || ''}
+                 onChange={(e) => setCurrentUserId(e.target.value)}
                  className="w-32 h-8 text-sm font-medium border border-slate-200 rounded-md px-2 focus:outline-none focus:ring-2 focus:ring-blue-500/50"
                >
                  <option value="">未選択</option>
-                 {resources.map((r) => (
-                   <option key={r.id} value={r.id}>{r.name}</option>
+                 {globalUsers.map((user) => (
+                   <option key={user.id} value={user.id}>{user.name}</option>
                  ))}
                </select>
              </div>
@@ -211,6 +290,14 @@ export default function Home() {
                    <FolderSync className="w-3.5 h-3.5 text-blue-500" />
                    <span className="truncate max-w-[150px]">{storageConnectedPath}</span>
                  </div>
+               )}
+               {storageNeedsReconnect && (
+                 <button
+                   onClick={() => switchStorageProvider('file')}
+                   className="text-xs font-medium text-amber-700 bg-amber-50 border border-amber-200 px-2 py-1 rounded"
+                 >
+                   共有フォルダへ再接続
+                 </button>
                )}
              </div>
              <button
@@ -249,9 +336,19 @@ export default function Home() {
            {activeView === 'timesheet' && <TimesheetView />}
            {activeView === 'logs' && <LogsView />}
            {activeView === 'versions' && <VersionsView />}
+           {activeView === 'conflicts' && <ConflictCenterView />}
         </div>
         <ImportModal isOpen={isImportModalOpen} onClose={() => setIsImportModalOpen(false)} />
         <ProjectSettingsModal isOpen={isSettingsModalOpen} onClose={() => setIsSettingsModalOpen(false)} />
+        {migrationPlan && (
+          <SharedFolderMigrationModal
+            plan={migrationPlan}
+            migrating={isMigrating}
+            error={migrationError}
+            onMigrate={() => { void executeSharedFolderMigration(); }}
+            onLater={() => setMigrationPlan(null)}
+          />
+        )}
 
         {isScheduleModalOpen && (
           <div className="fixed inset-0 bg-slate-900/50 flex items-center justify-center z-[200] p-4">

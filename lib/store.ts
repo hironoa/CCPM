@@ -1,8 +1,31 @@
 import { create } from "zustand";
 import { v4 as uuidv4 } from "uuid";
 import * as JapaneseHolidays from "japanese-holidays";
-import { storageManager } from "./storage";
+import { isCollaborativeAdapter, storageManager } from "./storage";
 import { syncDailyScrumRecord as reconcileDailyScrumRecord } from "./dailyScrumSync";
+import { buildProjectPayload } from "./projectPayload";
+import {
+  getOrCreateDeviceId,
+  loadPreferences,
+  savePreferences,
+  type UserPreferences,
+} from "./preferences";
+import type { FieldConflict } from "./collaboration/types";
+import type { SyncStatus as CollaborationSyncStatus } from "./collaboration/sync-service";
+import type { CollaborationOperation, RevisionVector } from "./collaboration/types";
+import { operationOutbox } from "./collaboration/outbox";
+import {
+  applyProjectOperations,
+  applyWorkspaceOperations,
+  commitProjectChange,
+  commitWorkspaceChange,
+  createConflictResolutionOperation,
+} from "./collaboration/shared-change";
+import { appendCollaborativeVersion } from "./collaboration/history";
+import {
+  editingFieldKey,
+  partitionRemoteOperations,
+} from "./collaboration/editing-guard";
 
 export type TaskStatus = "todo" | "in_progress" | "on_hold" | "done";
 export type TaskType = "regular" | "project_buffer" | "feeding_buffer";
@@ -50,6 +73,7 @@ export interface Task {
 
 export interface Resource {
   id: string;
+  globalUserId?: string;
   name: string;
   capacity: number; // e.g., max tasks per day
   productivity?: number; // >1 means higher productivity, completing 1h standard work in <1h
@@ -95,6 +119,8 @@ export interface ProjectVersion {
   author: string;
   message: string;
   data: any;
+  operationIds?: string[];
+  revision?: RevisionVector;
 }
 
 export interface ProjectInfo {
@@ -135,7 +161,8 @@ export interface State {
     endYellow: number;
   };
   versions: ProjectVersion[];
-  currentUser: string;
+  currentUserId: string;
+  deviceId: string;
   isLoading: boolean;
   activeView:
     | "dashboard"
@@ -149,7 +176,23 @@ export interface State {
     | "scrum"
     | "timesheet"
     | "logs"
-    | "versions";
+    | "versions"
+    | "conflicts";
+  conflicts: FieldConflict[];
+  syncStatus: CollaborationSyncStatus;
+  setSyncStatus: (status: CollaborationSyncStatus) => void;
+  setConflicts: (conflicts: FieldConflict[]) => void;
+  resolveConflict: (conflictId: string, operationId: string) => Promise<void>;
+  applyRemoteOperations: (operations: CollaborationOperation[]) => void;
+  editingFieldKeys: string[];
+  deferredRemoteOperations: CollaborationOperation[];
+  beginSharedEditing: (entityType: string, entityId: string, field: string) => void;
+  endSharedEditing: (entityType: string, entityId: string, field: string) => void;
+  collaborationGeneration: number;
+  setCollaborationGeneration: (projectId: string, generation: number) => void;
+  staleOutboxOperations: CollaborationOperation[];
+  setStaleOutboxOperations: (operations: CollaborationOperation[]) => void;
+  discardStaleOutbox: () => Promise<number>;
   projectStartDate: Date;
   workingHoursPerDay: number;
   bufferConfig: {
@@ -174,14 +217,16 @@ export interface State {
   deleteProject: (id: string) => Promise<void>;
 
   // Global Users Actions
-  addGlobalUser: (user: Partial<GlobalUser>) => Promise<void>;
+  addGlobalUser: (user: Partial<GlobalUser>) => Promise<GlobalUser>;
   updateGlobalUser: (id: string, updates: Partial<GlobalUser>) => Promise<void>;
   deleteGlobalUser: (id: string) => Promise<void>;
 
   // Actions
   saveData: () => Promise<void>;
   loadSampleData: () => void;
-  setCurrentUser: (name: string) => void;
+  setCurrentUserId: (id: string) => void;
+  loadUserPreferences: () => void;
+  saveUserPreferences: (updates?: Partial<UserPreferences>) => void;
   restoreVersion: (id: string) => void;
   setGanttSettings: (settings: Partial<State["ganttSettings"]>) => void;
   reorderTasks: (activeId: string, overId: string) => void;
@@ -250,6 +295,8 @@ export interface State {
   recalculateSchedule: (projectStartDate: Date) => void;
   storageProviderId: string;
   storageConnectedPath: string | null;
+  storageNeedsReconnect: boolean;
+  restoreStorageProvider: () => Promise<void>;
   switchStorageProvider: (id: string, isNew?: boolean) => Promise<void>;
 }
 
@@ -536,6 +583,17 @@ export const defaultGanttSettings = {
 };
 
 let saveTimeout: NodeJS.Timeout | null = null;
+const collaborativePayloads = new Map<string, Record<string, unknown>>();
+const collaborativeRevisions = new Map<string, RevisionVector>();
+const collaborativeGenerations = new Map<string, number>();
+
+const nextDeviceSequence = (deviceId: string): number => {
+  if (typeof window === "undefined") return Date.now();
+  const key = `ccpm_device_sequence_${deviceId}`;
+  const next = Number(localStorage.getItem(key) || "0") + 1;
+  localStorage.setItem(key, String(next));
+  return next;
+};
 
 export const useStore = create<State>((set, get) => ({
   globalUsers: [],
@@ -556,9 +614,162 @@ export const useStore = create<State>((set, get) => ({
     endYellow: 60,
   },
   versions: [],
-  currentUser: typeof window !== "undefined" ? localStorage.getItem("ccpm_current_user") || "Local User" : "Local User",
+  currentUserId:
+    typeof window !== "undefined"
+      ? localStorage.getItem("ccpm_current_user_id") || ""
+      : "",
+  deviceId:
+    typeof window !== "undefined" ? getOrCreateDeviceId(localStorage) : "",
   isLoading: true,
   activeView: "dashboard",
+  conflicts: [],
+  syncStatus: "idle",
+  editingFieldKeys: [],
+  deferredRemoteOperations: [],
+  collaborationGeneration: 0,
+  staleOutboxOperations: [],
+  setStaleOutboxOperations: (staleOutboxOperations) => set({ staleOutboxOperations }),
+  setCollaborationGeneration: (projectId, generation) => {
+    collaborativeGenerations.set(projectId, generation);
+    if (projectId === get().currentProjectId) set({ collaborationGeneration: generation });
+  },
+  discardStaleOutbox: async () => {
+    const projectId = get().currentProjectId;
+    if (!projectId) return 0;
+    const generations = Array.from(
+      new Set(get().staleOutboxOperations.map((operation) => operation.generation ?? 0)),
+    );
+    let discarded = 0;
+    for (const generation of generations) {
+      discarded += await operationOutbox.discardGeneration(
+        { kind: "project", projectId },
+        generation,
+      );
+    }
+    set({ staleOutboxOperations: [] });
+    return discarded;
+  },
+  setSyncStatus: (syncStatus) => set({ syncStatus }),
+  setConflicts: (conflicts) => set({ conflicts }),
+  resolveConflict: async (conflictId, operationId) => {
+    const conflict = get().conflicts.find((item) => item.conflictId === conflictId);
+    if (!conflict || !conflict.operationIds.includes(operationId)) return;
+    const projectId = get().currentProjectId;
+    if (!projectId) return;
+    const resolution = createConflictResolutionOperation({
+      conflict,
+      selectedOperationId: operationId,
+      context: {
+        actorId: get().currentUserId || "local-user",
+        deviceId: get().deviceId,
+        nextSequence: () => nextDeviceSequence(get().deviceId),
+        revision: collaborativeRevisions.get(projectId) ?? {},
+        projectId,
+      },
+    });
+    await operationOutbox.enqueue(resolution);
+    set({ conflicts: get().conflicts.filter((item) => item.conflictId !== conflictId) });
+  },
+  beginSharedEditing: (entityType, entityId, field) => {
+    const key = editingFieldKey(entityType, entityId, field);
+    if (!get().editingFieldKeys.includes(key)) {
+      set({ editingFieldKeys: [...get().editingFieldKeys, key] });
+    }
+  },
+  endSharedEditing: (entityType, entityId, field) => {
+    const key = editingFieldKey(entityType, entityId, field);
+    const editingFieldKeys = get().editingFieldKeys.filter((item) => item !== key);
+    const pending = get().deferredRemoteOperations;
+    set({ editingFieldKeys, deferredRemoteOperations: [] });
+    if (pending.length > 0) get().applyRemoteOperations(pending);
+  },
+  applyRemoteOperations: (operations) => {
+    const guarded = partitionRemoteOperations(
+      [...get().deferredRemoteOperations, ...operations],
+      new Set(get().editingFieldKeys),
+    );
+    set({ deferredRemoteOperations: guarded.deferred });
+    operations = guarded.immediate;
+    const projectId = get().currentProjectId;
+    if (operations.length === 0) return;
+    const workspaceOperations = operations.filter(
+      (operation) => operation.scope.kind === "workspace",
+    );
+    if (workspaceOperations.length > 0) {
+      const workspaceResult = applyWorkspaceOperations(
+        { projects: get().projects, globalUsers: get().globalUsers },
+        workspaceOperations,
+      );
+      set({
+        projects: workspaceResult.data.projects as ProjectInfo[],
+        globalUsers: workspaceResult.data.globalUsers as GlobalUser[],
+        conflicts: [...get().conflicts, ...workspaceResult.conflicts],
+      });
+      collaborativeRevisions.set("workspace", workspaceResult.revision);
+    }
+    if (!projectId) return;
+    const projectOperations = operations.filter(
+      (operation) =>
+        operation.scope.kind === "project" &&
+        operation.scope.projectId === projectId,
+    );
+    if (projectOperations.length === 0) return;
+    const currentPayload = collaborativePayloads.get(projectId) ?? buildProjectPayload(get());
+    const result = applyProjectOperations(currentPayload, projectOperations);
+    collaborativePayloads.set(projectId, result.data);
+    collaborativeRevisions.set(projectId, result.revision);
+    const data = result.data;
+    const tasks = Array.isArray(data.tasks)
+      ? (data.tasks as Task[]).map((task) => ({
+          ...task,
+          startDate: task.startDate ? new Date(task.startDate) : undefined,
+          endDate: task.endDate ? new Date(task.endDate) : undefined,
+          manualStartDate: task.manualStartDate ? new Date(task.manualStartDate) : undefined,
+          manualEndDate: task.manualEndDate ? new Date(task.manualEndDate) : undefined,
+        }))
+      : get().tasks;
+    const projectStartDate = data.projectStartDate
+      ? new Date(String(data.projectStartDate))
+      : get().projectStartDate;
+    const remoteVersion = {
+      id: `sync-${projectOperations.map((operation) => operation.operationId).sort().join("-")}`,
+      timestamp: projectOperations
+        .map((operation) => operation.createdAt)
+        .sort()
+        .at(-1) ?? new Date().toISOString(),
+      author: "共同編集",
+      message: `共同編集の変更(${projectOperations.length})`,
+      data,
+      operationIds: projectOperations.map((operation) => operation.operationId),
+      revision: result.revision,
+    };
+    const versions = appendCollaborativeVersion(
+      get().versions.map((version) => ({
+        ...version,
+        operationIds: version.operationIds ?? [],
+        revision: version.revision ?? {},
+      })),
+      remoteVersion,
+    );
+    set({
+      tasks,
+      resources: (data.resources as Resource[]) ?? get().resources,
+      dailyLogs: (data.dailyLogs as DailyLog[]) ?? get().dailyLogs,
+      taskStatusLogs: (data.taskStatusLogs as TaskStatusLog[]) ?? get().taskStatusLogs,
+      dailyScrumRecords:
+        (data.dailyScrumRecords as Record<string, DailyScrumRecord>) ??
+        get().dailyScrumRecords,
+      feverHistory: (data.feverHistory as State["feverHistory"]) ?? get().feverHistory,
+      feverZones: (data.feverZones as State["feverZones"]) ?? get().feverZones,
+      bufferConfig: (data.bufferConfig as State["bufferConfig"]) ?? get().bufferConfig,
+      workingHoursPerDay:
+        (data.workingHoursPerDay as number) ?? get().workingHoursPerDay,
+      projectStartDate,
+      conflicts: result.conflicts,
+      versions,
+    });
+    get().recalculateSchedule(projectStartDate);
+  },
   ganttSettings: {
     viewMode: "wbs",
     columns: defaultGanttColumns,
@@ -577,6 +788,28 @@ export const useStore = create<State>((set, get) => ({
   },
   storageProviderId: "local",
   storageConnectedPath: null,
+  storageNeedsReconnect: false,
+
+  restoreStorageProvider: async () => {
+    const preferredProvider =
+      typeof window !== "undefined"
+        ? localStorage.getItem("ccpm_storage_provider") || "local"
+        : "local";
+    if (preferredProvider === "file") {
+      set({ isLoading: true, storageProviderId: "file" });
+      const restored = await storageManager.restoreAdapter("file");
+      if (!restored) {
+        set({
+          isLoading: false,
+          storageConnectedPath: null,
+          storageNeedsReconnect: true,
+        });
+        return;
+      }
+    }
+    set({ storageNeedsReconnect: false });
+    await get().loadWorkspace();
+  },
 
   switchStorageProvider: async (id: string, isNew?: boolean) => {
     try {
@@ -584,8 +817,12 @@ export const useStore = create<State>((set, get) => ({
       set({ isLoading: true });
       set({
         storageProviderId: storageManager.getActiveAdapterId(),
-        storageConnectedPath: storageManager.getAdapter().getConnectedPath?.() || null
+        storageConnectedPath: storageManager.getAdapter().getConnectedPath?.() || null,
+        storageNeedsReconnect: false,
       });
+      if (typeof window !== "undefined") {
+        localStorage.setItem("ccpm_storage_provider", id);
+      }
       await get().loadWorkspace();
     } catch (e: any) {
       console.error("ストレージ変更に失敗しました", e);
@@ -665,6 +902,18 @@ export const useStore = create<State>((set, get) => ({
     };
 
     await adapter.saveProject(id, name, data);
+    await commitWorkspaceChange({
+      adapter,
+      outbox: operationOutbox,
+      actorId: get().currentUserId || "local-user",
+      deviceId: get().deviceId,
+      deviceSequence: nextDeviceSequence(get().deviceId),
+      revision: collaborativeRevisions.get("workspace") ?? {},
+      entityType: "project",
+      entityId: id,
+      action: "create",
+      changes: { name },
+    });
 
     const projects = await adapter.listProjects();
     set({ projects });
@@ -675,10 +924,17 @@ export const useStore = create<State>((set, get) => ({
     set({ isLoading: true });
     const adapter = storageManager.getAdapter();
     const data = await adapter.loadProject(id);
+    const syncGeneration =
+      isCollaborativeAdapter(adapter) && adapter.getSyncGeneration
+        ? await adapter.getSyncGeneration(id)
+        : 0;
+    collaborativeGenerations.set(id, syncGeneration);
+    set({ staleOutboxOperations: [] });
     const projects = await adapter.listProjects();
     const proj = projects.find(p => p.id === id);
 
     if (data && proj) {
+      collaborativePayloads.set(id, structuredClone(data));
       // Re-hydrate dates like in fetchData
       const parsedTasks = (data.tasks || []).map((t: any) => ({
         ...t,
@@ -694,6 +950,16 @@ export const useStore = create<State>((set, get) => ({
         baselineEarlyFinish: t.baselineEarlyFinish ? new Date(t.baselineEarlyFinish) : undefined,
         baselineEndOfFeedingBuffer: t.baselineEndOfFeedingBuffer ? new Date(t.baselineEndOfFeedingBuffer) : undefined,
       }));
+
+      const parsedResources = (data.resources || []).map((resource: Resource) => {
+        if (resource.globalUserId) return resource;
+        const matchingUsers = get().globalUsers.filter(
+          (user) => user.name === resource.name,
+        );
+        return matchingUsers.length === 1
+          ? { ...resource, globalUserId: matchingUsers[0].id }
+          : resource;
+      });
 
       let parsedBufferConfig = {
         type: "ratio" as const,
@@ -723,7 +989,7 @@ export const useStore = create<State>((set, get) => ({
         currentProjectId: id,
         currentProjectName: proj.name,
         tasks: parsedTasks,
-        resources: data.resources || [],
+        resources: parsedResources,
         dailyLogs: data.dailyLogs || [],
         taskStatusLogs: data.taskStatusLogs || [],
         dailyScrumRecords: data.dailyScrumRecords || {},
@@ -735,8 +1001,20 @@ export const useStore = create<State>((set, get) => ({
         projectStartDate,
         workingHoursPerDay: data.workingHoursPerDay || 6,
         isLoading: false,
+        collaborationGeneration: syncGeneration,
       });
+      if (typeof window !== "undefined" && !get().currentUserId) {
+        const legacyResourceId = localStorage.getItem("ccpm_current_user");
+        const migratedUserId = parsedResources.find(
+          (resource: Resource) => resource.id === legacyResourceId,
+        )?.globalUserId;
+        if (migratedUserId) {
+          localStorage.setItem("ccpm_current_user_id", migratedUserId);
+          set({ currentUserId: migratedUserId });
+        }
+      }
       get().recalculateSchedule(projectStartDate);
+      get().loadUserPreferences();
     } else {
       set({ isLoading: false });
     }
@@ -747,6 +1025,18 @@ export const useStore = create<State>((set, get) => ({
     const data = await adapter.loadProject(id);
     if (data) {
       await adapter.saveProject(id, name, data);
+      await commitWorkspaceChange({
+        adapter,
+        outbox: operationOutbox,
+        actorId: get().currentUserId || "local-user",
+        deviceId: get().deviceId,
+        deviceSequence: nextDeviceSequence(get().deviceId),
+        revision: collaborativeRevisions.get("workspace") ?? {},
+        entityType: "project",
+        entityId: id,
+        action: "update",
+        changes: { name },
+      });
       const projects = await adapter.listProjects();
       set({ projects });
       if (id === get().currentProjectId) {
@@ -758,6 +1048,18 @@ export const useStore = create<State>((set, get) => ({
   deleteProject: async (id: string) => {
     const adapter = storageManager.getAdapter();
     await adapter.deleteProject(id);
+    await commitWorkspaceChange({
+      adapter,
+      outbox: operationOutbox,
+      actorId: get().currentUserId || "local-user",
+      deviceId: get().deviceId,
+      deviceSequence: nextDeviceSequence(get().deviceId),
+      revision: collaborativeRevisions.get("workspace") ?? {},
+      entityType: "project",
+      entityId: id,
+      action: "delete",
+      changes: {},
+    });
     const projects = await adapter.listProjects();
     set({ projects });
     if (get().currentProjectId === id) {
@@ -775,6 +1077,19 @@ export const useStore = create<State>((set, get) => ({
     set({ globalUsers });
     const adapter = storageManager.getAdapter();
     await adapter.saveGlobalUsers(globalUsers);
+    await commitWorkspaceChange({
+      adapter,
+      outbox: operationOutbox,
+      actorId: get().currentUserId || newUser.id,
+      deviceId: get().deviceId,
+      deviceSequence: nextDeviceSequence(get().deviceId),
+      revision: collaborativeRevisions.get("workspace") ?? {},
+      entityType: "globalUser",
+      entityId: newUser.id,
+      action: "create",
+      changes: { ...newUser },
+    });
+    return newUser;
   },
 
   updateGlobalUser: async (id, updates) => {
@@ -782,6 +1097,18 @@ export const useStore = create<State>((set, get) => ({
     set({ globalUsers });
     const adapter = storageManager.getAdapter();
     await adapter.saveGlobalUsers(globalUsers);
+    await commitWorkspaceChange({
+      adapter,
+      outbox: operationOutbox,
+      actorId: get().currentUserId || "local-user",
+      deviceId: get().deviceId,
+      deviceSequence: nextDeviceSequence(get().deviceId),
+      revision: collaborativeRevisions.get("workspace") ?? {},
+      entityType: "globalUser",
+      entityId: id,
+      action: "update",
+      changes: { ...updates },
+    });
   },
 
   deleteGlobalUser: async (id) => {
@@ -789,6 +1116,18 @@ export const useStore = create<State>((set, get) => ({
     set({ globalUsers });
     const adapter = storageManager.getAdapter();
     await adapter.saveGlobalUsers(globalUsers);
+    await commitWorkspaceChange({
+      adapter,
+      outbox: operationOutbox,
+      actorId: get().currentUserId || "local-user",
+      deviceId: get().deviceId,
+      deviceSequence: nextDeviceSequence(get().deviceId),
+      revision: collaborativeRevisions.get("workspace") ?? {},
+      entityType: "globalUser",
+      entityId: id,
+      action: "delete",
+      changes: {},
+    });
   },
 
 
@@ -1378,6 +1717,7 @@ export const useStore = create<State>((set, get) => ({
       projectStartDate: new Date(new Date().setHours(0, 0, 0, 0)),
     });
     get().recalculateSchedule(get().projectStartDate);
+    get().saveUserPreferences();
     get().saveData();
   },
 
@@ -1395,11 +1735,67 @@ export const useStore = create<State>((set, get) => ({
     get().saveData();
   },
 
-  setCurrentUser: (name) => {
+  setCurrentUserId: (id) => {
     if (typeof window !== "undefined") {
-      localStorage.setItem("ccpm_current_user", name);
+      localStorage.setItem("ccpm_current_user_id", id);
     }
-    set({ currentUser: name });
+    set({ currentUserId: id });
+    get().loadUserPreferences();
+  },
+
+  loadUserPreferences: () => {
+    if (typeof window === "undefined") return;
+    const state = get();
+    if (!state.currentProjectId || !state.currentUserId) return;
+
+    const preferences = loadPreferences(
+      localStorage,
+      state.currentUserId,
+      state.currentProjectId,
+      {
+        activeView: state.activeView,
+        ganttSettings: state.ganttSettings,
+        expandedTaskIds: state.tasks
+          .filter((task) => task.isExpanded)
+          .map((task) => task.id),
+      },
+    );
+    const expandedTaskIds = new Set(preferences.expandedTaskIds);
+    set({
+      activeView: preferences.activeView,
+      ganttSettings: preferences.ganttSettings,
+      tasks: state.tasks.map((task) => ({
+        ...task,
+        isExpanded: expandedTaskIds.has(task.id),
+      })),
+    });
+  },
+
+  saveUserPreferences: (updates = {}) => {
+    if (typeof window === "undefined") return;
+    const state = get();
+    if (!state.currentProjectId || !state.currentUserId) return;
+
+    const current: UserPreferences = {
+      activeView: state.activeView,
+      ganttSettings: state.ganttSettings,
+      expandedTaskIds: state.tasks
+        .filter((task) => task.isExpanded)
+        .map((task) => task.id),
+    };
+    savePreferences(
+      localStorage,
+      state.currentUserId,
+      state.currentProjectId,
+      {
+        ...current,
+        ...updates,
+        ganttSettings: {
+          ...current.ganttSettings,
+          ...updates.ganttSettings,
+        },
+      },
+    );
   },
 
   restoreVersion: (id) => {
@@ -1465,7 +1861,9 @@ export const useStore = create<State>((set, get) => ({
     const newVersion = {
       id: uuidv4(),
       timestamp: new Date().toISOString(),
-      author: get().currentUser || "Local User",
+      author:
+        get().globalUsers.find((user) => user.id === get().currentUserId)
+          ?.name || "Local User",
       message: `${dateStr} のバージョンに復元しました`,
       data: {
         tasks,
@@ -1536,13 +1934,15 @@ export const useStore = create<State>((set, get) => ({
         feverZones,
         bufferConfig,
         projectStartDate,
+        workingHoursPerDay,
         ganttSettings,
         versions,
-        currentUser,
+        currentUserId,
+        globalUsers,
       } = get();
 
       try {
-        const payload = {
+        const payload = buildProjectPayload({
           tasks,
           resources,
           dailyLogs,
@@ -1551,9 +1951,10 @@ export const useStore = create<State>((set, get) => ({
           feverHistory,
           feverZones,
           bufferConfig,
-          projectStartDate: projectStartDate.toISOString(),
+          projectStartDate,
+          workingHoursPerDay,
           ganttSettings,
-        };
+        });
 
         let newVersions = [...versions];
         const lastVersion = newVersions[newVersions.length - 1];
@@ -1566,7 +1967,9 @@ export const useStore = create<State>((set, get) => ({
           newVersions.push({
             id: uuidv4(),
             timestamp: new Date().toISOString(),
-            author: currentUser || "Local User",
+            author:
+              globalUsers.find((user) => user.id === currentUserId)?.name ||
+              "Local User",
             message: diffMessage,
             data: payload,
           });
@@ -1578,11 +1981,24 @@ export const useStore = create<State>((set, get) => ({
           set({ versions: newVersions });
         }
 
-        await storageManager.getAdapter().saveProject(
-          get().currentProjectId!,
-          get().currentProjectName || "Default Project",
-          { ...payload, versions: newVersions }
-        );
+        const projectId = get().currentProjectId!;
+        const nextPayload = { ...payload, versions: newVersions };
+        await commitProjectChange({
+          adapter: storageManager.getAdapter(),
+          outbox: operationOutbox,
+          context: {
+            actorId: currentUserId || "local-user",
+            deviceId: get().deviceId,
+            nextSequence: () => nextDeviceSequence(get().deviceId),
+            revision: collaborativeRevisions.get(projectId) ?? {},
+            projectId,
+            generation: collaborativeGenerations.get(projectId) ?? 0,
+          },
+          projectName: get().currentProjectName || "Default Project",
+          before: collaborativePayloads.get(projectId) ?? {},
+          after: nextPayload,
+        });
+        collaborativePayloads.set(projectId, structuredClone(nextPayload));
       } catch (e) {
         console.error("Failed to save", e);
       }
@@ -1890,6 +2306,9 @@ export const useStore = create<State>((set, get) => ({
     });
 
     get().recalculateSchedule(get().projectStartDate);
+    if (updates.isExpanded !== undefined) {
+      get().saveUserPreferences();
+    }
     get().saveData();
     if (statusLogUpdated && targetDateStr) {
       get().recordFeverSnapshot(false, targetDateStr);
@@ -1953,6 +2372,7 @@ export const useStore = create<State>((set, get) => ({
       return { tasks: newTasks };
     });
     get().recalculateSchedule(get().projectStartDate);
+    get().saveUserPreferences();
     get().saveData();
   },
 
@@ -2054,6 +2474,7 @@ export const useStore = create<State>((set, get) => ({
       return { tasks: newTasks };
     });
     get().recalculateSchedule(get().projectStartDate);
+    get().saveUserPreferences();
     get().saveData();
   },
 
@@ -2076,12 +2497,14 @@ export const useStore = create<State>((set, get) => ({
       };
     });
     get().recalculateSchedule(get().projectStartDate);
+    get().saveUserPreferences();
     get().saveData();
   },
 
   addResource: (res) => {
     const newRes: Resource = {
       id: uuidv4(),
+      globalUserId: res.globalUserId,
       name: res.name || "New Resource",
       capacity: res.capacity || 8,
       productivity: res.productivity || 1.0,
@@ -2438,11 +2861,15 @@ export const useStore = create<State>((set, get) => ({
     get().recordFeverSnapshot(false, date);
   },
 
-  setActiveView: (view) => set({ activeView: view }),
+  setActiveView: (view) => {
+    set({ activeView: view });
+    get().saveUserPreferences({ activeView: view });
+  },
   setGanttSettings: (settings) => {
     set((state) => ({
       ganttSettings: { ...state.ganttSettings, ...settings },
     }));
+    get().saveUserPreferences();
     get().saveData();
   },
 

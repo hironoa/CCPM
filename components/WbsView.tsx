@@ -21,6 +21,8 @@ import {
   CheckCircle2
 } from "lucide-react";
 import React, { useState, useMemo, useCallback, useEffect, useRef } from "react";
+import { ConflictIndicator } from "@/components/ConflictIndicator";
+import { taskFieldsForEditor } from "@/lib/collaboration/editing-guard";
 
 const formatDate = (date?: Date) => {
   if (!date) return "";
@@ -644,6 +646,31 @@ export default function WbsView() {
     r: number;
     c: number;
   } | null>(null);
+
+  const wbsEditingTask = editingCell
+    ? visibleTasks.find((item) => item.index === editingCell.r)?.task
+    : undefined;
+  const wbsEditingColumn = editingCell
+    ? columns.filter((column) => column.visible)[editingCell.c]?.id
+    : undefined;
+  const wbsEditingFields = wbsEditingColumn
+    ? taskFieldsForEditor("wbs", wbsEditingColumn)
+    : [];
+  const wbsEditingFieldsKey = wbsEditingFields.join(",");
+  const wbsEditingTaskId = wbsEditingTask?.id;
+
+  useEffect(() => {
+    if (!wbsEditingTaskId || !wbsEditingFieldsKey) return;
+    const fields = wbsEditingFieldsKey.split(",");
+    fields.forEach((field) =>
+      useStore.getState().beginSharedEditing("task", wbsEditingTaskId, field),
+    );
+    return () => {
+      fields.forEach((field) =>
+        useStore.getState().endSharedEditing("task", wbsEditingTaskId, field),
+      );
+    };
+  }, [wbsEditingTaskId, wbsEditingFieldsKey]);
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTableSectionElement>) => {
     const target = e.target as HTMLElement;
@@ -1479,6 +1506,7 @@ export default function WbsView() {
                                     data-col={cIndex}
                                     autoFocus
                                     onFocus={(e) => e.target.select()}
+                                    onBlur={() => setEditingCell(null)}
                                     className={`bg-white ring-1 ring-blue-500 outline-none px-1.5 py-1 min-h-[30px] h-full w-full flex-1 transition-all ${isParent ? "font-bold text-slate-800 text-sm" : "font-medium text-slate-600 text-sm"}`}
                                     value={task.name}
                                     onChange={(e) =>
@@ -1495,6 +1523,7 @@ export default function WbsView() {
                                     className={`bg-transparent outline-none focus:ring-1 focus:ring-inset focus:ring-blue-400 px-1.5 py-1 min-h-[30px] flex items-center w-full flex-1 truncate select-none ${isParent ? "font-bold text-slate-800 text-sm" : "font-medium text-slate-600 text-sm"}`}
                                   >
                                     {task.name}
+                                    <ConflictIndicator entityId={task.id} field="name" />
                                   </div>
                                 )}
                               </div>

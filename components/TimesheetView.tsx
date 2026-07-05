@@ -2,6 +2,7 @@
 import { useState, useMemo, useEffect } from "react";
 import * as JapaneseHolidays from "japanese-holidays";
 import { useStore } from "@/lib/store";
+import { resolveResourceId } from "@/lib/preferences";
 import TimelineTaskRow from "./TimelineTaskRow";
 import WeeklyCalendarView from "./WeeklyCalendarView";
 import {
@@ -24,9 +25,10 @@ export default function TimesheetView() {
     updateDailyLogById,
     removeDailyLogById,
     updateTask,
-    currentUser,
-    setCurrentUser,
+    currentUserId,
+    setCurrentUserId,
   } = useStore();
+  const currentResourceId = resolveResourceId(resources, currentUserId);
   const [selectedDate, setSelectedDate] = useState(
     new Date().toISOString().split("T")[0],
   );
@@ -35,17 +37,17 @@ export default function TimesheetView() {
     "list",
   );
   const [selectedResourceId, setSelectedResourceId] = useState<string>(
-    currentUser || "all",
+    currentResourceId || "all",
   );
   const [selectedStatus, setSelectedStatus] = useState<string | "all">("all");
   const [isOtherCollapsed, setIsOtherCollapsed] = useState(true);
 
-  // Sync from currentUser
+  // Sync from current user
   useEffect(() => {
-    if (currentUser && currentUser !== selectedResourceId && currentUser !== "Local User") {
-      setSelectedResourceId(currentUser);
+    if (currentResourceId && currentResourceId !== selectedResourceId) {
+      setSelectedResourceId(currentResourceId);
     }
-  }, [currentUser, selectedResourceId]);
+  }, [currentResourceId, selectedResourceId]);
 
   // selectedResourceIdが空だったり存在しないidになった場合、最初の担当者にする
   useMemo(() => {
@@ -191,7 +193,10 @@ export default function TimesheetView() {
                 const val = e.target.value;
                 setSelectedResourceId(val);
                 if (val !== "all" && val !== "unassigned") {
-                  setCurrentUser(val);
+                  const globalUserId = resources.find(
+                    (resource) => resource.id === val,
+                  )?.globalUserId;
+                  if (globalUserId) setCurrentUserId(globalUserId);
                 }
               }}
               className="border border-slate-200 rounded-md text-sm bg-white px-3 h-10 shadow-sm text-slate-800 outline-none focus:ring-1 focus:ring-blue-500"
@@ -383,7 +388,7 @@ export default function TimesheetView() {
                               {currentWeekDays.map((wd) => {
                                 const targetResourceId = selectedResourceId !== "all" && selectedResourceId !== "unassigned" 
                                   ? selectedResourceId 
-                                  : (currentUser || task.resourceId);
+                                  : (currentResourceId || task.resourceId);
                                 const dayLogs = getLogsForDate(task.id, wd.dateStr);
                                 const myLogs = dayLogs.filter((l) => l.resourceId === targetResourceId);
                                 const otherLogs = dayLogs.filter((l) => l.resourceId !== targetResourceId);

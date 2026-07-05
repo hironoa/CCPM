@@ -3,6 +3,8 @@ import { useStore, Task, addWorkingHoursMs, isWorkingDay, ColumnDef, defaultGant
 import { Plus, GripVertical, ArrowRight, Columns, Check, ArrowUp, ArrowDown } from "lucide-react";
 import { useState, useEffect, useMemo, useRef, useLayoutEffect } from "react";
 import * as JapaneseHolidays from "japanese-holidays";
+import { ConflictIndicator } from "@/components/ConflictIndicator";
+import { taskFieldsForEditor } from "@/lib/collaboration/editing-guard";
 
 const DayWidth = 32; // px
 const RowHeight = 32; // h-8 = 32px
@@ -1155,6 +1157,26 @@ export default function GanttView() {
     selectedResources,
   ]);
 
+  const ganttEditingTask = editingCell ? visibleTasks[editingCell.r] : undefined;
+  const ganttEditingFields = editingCell
+    ? taskFieldsForEditor("gantt", editingCell.c)
+    : [];
+  const ganttEditingFieldsKey = ganttEditingFields.join(",");
+  const ganttEditingTaskId = ganttEditingTask?.id;
+
+  useEffect(() => {
+    if (!ganttEditingTaskId || !ganttEditingFieldsKey) return;
+    const fields = ganttEditingFieldsKey.split(",");
+    fields.forEach((field) =>
+      useStore.getState().beginSharedEditing("task", ganttEditingTaskId, field),
+    );
+    return () => {
+      fields.forEach((field) =>
+        useStore.getState().endSharedEditing("task", ganttEditingTaskId, field),
+      );
+    };
+  }, [ganttEditingTaskId, ganttEditingFieldsKey]);
+
   const taskTotals = useMemo(() => {
     const totals: Record<
       string,
@@ -2257,6 +2279,7 @@ export default function GanttView() {
                                     className={`w-0 flex-1 bg-transparent outline-none rounded px-1 -ml-1 truncate text-sm transition-all min-w-0 h-full flex items-center relative ${isParent ? "font-bold text-slate-800" : "font-medium text-slate-700"} ${selectedCell?.r === index && selectedCell?.c === "name" ? "ring-2 ring-inset ring-blue-500 z-10 bg-blue-50/10" : ""}`}
                                   >
                                     {task.name}
+                                    <ConflictIndicator entityId={task.id} field="name" />
                                   </div>
                                 )}
                               </div>

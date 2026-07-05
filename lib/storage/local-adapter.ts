@@ -1,4 +1,4 @@
-import { PersistenceAdapter, ProjectInfo } from "./types";
+import type { PersistenceAdapter, ProjectInfo } from "./types.ts";
 
 const LOCAL_STORAGE_KEY = "applet-ccpm-data";
 

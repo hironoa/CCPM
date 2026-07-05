@@ -21,6 +21,7 @@ import {
 import { CSS } from "@dnd-kit/utilities";
 import { useState } from "react";
 import { Flame } from "lucide-react";
+import { ConflictIndicator } from "@/components/ConflictIndicator";
 
 const statuses: { id: TaskStatus; title: string; color: string }[] = [
   { id: "todo", title: "未着手", color: "bg-slate-100 border-slate-200" },
@@ -60,6 +61,7 @@ function TaskCard({
         )}
         <div className="font-medium text-sm text-slate-800 leading-tight">
           {task.name}
+          <ConflictIndicator entityId={task.id} field="name" />
         </div>
       </div>
 
