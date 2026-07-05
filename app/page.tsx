@@ -15,6 +15,7 @@ import LogsView from '@/components/LogsView';
 import VersionsView from '@/components/VersionsView';
 import ConflictCenterView from '@/components/ConflictCenterView';
 import { SyncStatus } from '@/components/SyncStatus';
+import { StaleOutboxNotice } from '@/components/StaleOutboxNotice';
 import { isCollaborativeAdapter, storageManager } from '@/lib/storage';
 import { WorkspaceSyncService } from '@/lib/collaboration/sync-service';
 import { startWorkspaceSync } from '@/lib/collaboration/sync-lifecycle';
@@ -69,6 +70,8 @@ export default function Home() {
         onStatus: (status) => useStore.getState().setSyncStatus(status),
         onConflicts: (conflicts) => useStore.getState().setConflicts(conflicts),
         getProjectSnapshotData: () => buildProjectPayload(useStore.getState()),
+        onStaleOutbox: (operations) => useStore.getState().setStaleOutboxOperations(operations),
+        onSnapshotGeneration: (projectId, generation) => useStore.getState().setCollaborationGeneration(projectId, generation),
       }),
     );
     syncServiceRef.current = service;
@@ -106,6 +109,10 @@ export default function Home() {
     setMigrationError(null);
     try {
       await adapter.executeLegacyMigration(migrationPlan);
+      useStore.getState().setCollaborationGeneration(
+        migrationPlan.legacy.projectId,
+        migrationPlan.snapshot.syncGeneration,
+      );
       setMigrationPlan(null);
     } catch (error) {
       setMigrationError(error instanceof Error ? error.message : String(error));
@@ -243,6 +250,7 @@ export default function Home() {
             </h1>
             {activeView === 'gantt' && <span className="ml-2 text-xs font-medium bg-blue-100/50 text-blue-700 px-2 py-0.5 rounded-full border border-blue-200/50">Interactive</span>}
             <SyncStatus />
+            <StaleOutboxNotice />
           </div>
           <div className="flex items-center gap-3 ml-auto overflow-x-auto whitespace-nowrap scrollbar-hide shrink-0 pb-1 -mb-1">
              <div className="flex items-center gap-2 mr-4 border-r border-slate-200 pr-4 shrink-0">

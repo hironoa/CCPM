@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { v4 as uuidv4 } from "uuid";
 import * as JapaneseHolidays from "japanese-holidays";
-import { storageManager } from "./storage";
+import { isCollaborativeAdapter, storageManager } from "./storage";
 import { syncDailyScrumRecord as reconcileDailyScrumRecord } from "./dailyScrumSync";
 import { buildProjectPayload } from "./projectPayload";
 import {
@@ -188,6 +188,11 @@ export interface State {
   deferredRemoteOperations: CollaborationOperation[];
   beginSharedEditing: (entityType: string, entityId: string, field: string) => void;
   endSharedEditing: (entityType: string, entityId: string, field: string) => void;
+  collaborationGeneration: number;
+  setCollaborationGeneration: (projectId: string, generation: number) => void;
+  staleOutboxOperations: CollaborationOperation[];
+  setStaleOutboxOperations: (operations: CollaborationOperation[]) => void;
+  discardStaleOutbox: () => Promise<number>;
   projectStartDate: Date;
   workingHoursPerDay: number;
   bufferConfig: {
@@ -580,6 +585,7 @@ export const defaultGanttSettings = {
 let saveTimeout: NodeJS.Timeout | null = null;
 const collaborativePayloads = new Map<string, Record<string, unknown>>();
 const collaborativeRevisions = new Map<string, RevisionVector>();
+const collaborativeGenerations = new Map<string, number>();
 
 const nextDeviceSequence = (deviceId: string): number => {
   if (typeof window === "undefined") return Date.now();
@@ -620,6 +626,29 @@ export const useStore = create<State>((set, get) => ({
   syncStatus: "idle",
   editingFieldKeys: [],
   deferredRemoteOperations: [],
+  collaborationGeneration: 0,
+  staleOutboxOperations: [],
+  setStaleOutboxOperations: (staleOutboxOperations) => set({ staleOutboxOperations }),
+  setCollaborationGeneration: (projectId, generation) => {
+    collaborativeGenerations.set(projectId, generation);
+    if (projectId === get().currentProjectId) set({ collaborationGeneration: generation });
+  },
+  discardStaleOutbox: async () => {
+    const projectId = get().currentProjectId;
+    if (!projectId) return 0;
+    const generations = Array.from(
+      new Set(get().staleOutboxOperations.map((operation) => operation.generation ?? 0)),
+    );
+    let discarded = 0;
+    for (const generation of generations) {
+      discarded += await operationOutbox.discardGeneration(
+        { kind: "project", projectId },
+        generation,
+      );
+    }
+    set({ staleOutboxOperations: [] });
+    return discarded;
+  },
   setSyncStatus: (syncStatus) => set({ syncStatus }),
   setConflicts: (conflicts) => set({ conflicts }),
   resolveConflict: async (conflictId, operationId) => {
@@ -895,6 +924,12 @@ export const useStore = create<State>((set, get) => ({
     set({ isLoading: true });
     const adapter = storageManager.getAdapter();
     const data = await adapter.loadProject(id);
+    const syncGeneration =
+      isCollaborativeAdapter(adapter) && adapter.getSyncGeneration
+        ? await adapter.getSyncGeneration(id)
+        : 0;
+    collaborativeGenerations.set(id, syncGeneration);
+    set({ staleOutboxOperations: [] });
     const projects = await adapter.listProjects();
     const proj = projects.find(p => p.id === id);
 
@@ -966,6 +1001,7 @@ export const useStore = create<State>((set, get) => ({
         projectStartDate,
         workingHoursPerDay: data.workingHoursPerDay || 6,
         isLoading: false,
+        collaborationGeneration: syncGeneration,
       });
       if (typeof window !== "undefined" && !get().currentUserId) {
         const legacyResourceId = localStorage.getItem("ccpm_current_user");
@@ -1956,6 +1992,7 @@ export const useStore = create<State>((set, get) => ({
             nextSequence: () => nextDeviceSequence(get().deviceId),
             revision: collaborativeRevisions.get(projectId) ?? {},
             projectId,
+            generation: collaborativeGenerations.get(projectId) ?? 0,
           },
           projectName: get().currentProjectName || "Default Project",
           before: collaborativePayloads.get(projectId) ?? {},

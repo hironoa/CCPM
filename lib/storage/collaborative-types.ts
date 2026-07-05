@@ -28,6 +28,7 @@ export interface CollaborativePersistenceAdapter extends PersistenceAdapter {
     projectId: string,
     input: { hasLocalPendingOutbox: boolean; now: Date },
   ): Promise<number>;
+  getSyncGeneration?(projectId: string): Promise<number>;
 }
 
 export const isCollaborativeAdapter = (

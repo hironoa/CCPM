@@ -1,5 +1,9 @@
 import type { CollaborativePersistenceAdapter } from "../storage/collaborative-types.ts";
-import { flushPendingOperations, operationOutbox, type OperationOutbox } from "./outbox.ts";
+import {
+  operationOutbox,
+  partitionPendingByGeneration,
+  type OperationOutbox,
+} from "./outbox.ts";
 import { mergeRevisions } from "./revision.ts";
 import type {
   CollaborationOperation,
@@ -16,6 +20,8 @@ export interface SyncServiceCallbacks {
   onStatus(status: SyncStatus): void;
   onConflicts(conflicts: FieldConflict[]): void;
   getProjectSnapshotData?(): unknown;
+  onStaleOutbox?(operations: CollaborationOperation[]): void;
+  onSnapshotGeneration?(projectId: string, generation: number): void;
 }
 
 export interface TimerPort {
@@ -156,6 +162,7 @@ export class WorkspaceSyncService {
             data: this.callbacks.getProjectSnapshotData(),
             createdAt: new Date().toISOString(),
           });
+          this.callbacks.onSnapshotGeneration?.(scope.projectId, syncGeneration);
           await this.adapter.pruneSnapshots?.(scope.projectId, 3);
           const pending = await this.outbox.listPending(scope);
           await this.adapter.collectProjectLogs?.(scope.projectId, {
@@ -173,8 +180,22 @@ export class WorkspaceSyncService {
   }
 
   async flushOutbox(scope: CollaborationScope) {
-    return flushPendingOperations(this.outbox, scope, async (operations) => {
-      await this.adapter.appendOperations(scope, operations);
-    });
+    const pending = await this.outbox.listPending(scope);
+    if (pending.length === 0) return 0;
+    const currentGeneration =
+      scope.kind === "project"
+        ? await this.adapter.getSyncGeneration?.(scope.projectId) ?? 0
+        : 0;
+    const { stale, sendable } = partitionPendingByGeneration(
+      pending,
+      currentGeneration,
+    );
+    if (stale.length > 0) this.callbacks.onStaleOutbox?.(stale);
+    if (sendable.length === 0) return 0;
+    await this.adapter.appendOperations(scope, sendable);
+    await Promise.all(
+      sendable.map((operation) => this.outbox.markSent(operation.operationId)),
+    );
+    return sendable.length;
   }
 }

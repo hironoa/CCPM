@@ -19,6 +19,7 @@ export interface ProjectChangeContext {
   revision: RevisionVector;
   projectId: string;
   now?: string;
+  generation?: number;
 }
 
 const COLLECTIONS: Array<{ field: string; entityType: string; key: string }> = [
@@ -51,6 +52,7 @@ const operationContext = (
   revision: context.revision,
   scope: { kind: "project" as const, projectId: context.projectId },
   now: context.now,
+  generation: context.generation,
 });
 
 export function diffProjectData(

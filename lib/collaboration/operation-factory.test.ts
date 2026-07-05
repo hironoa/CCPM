@@ -38,3 +38,8 @@ test("workspace操作はprojectとglobalUserを識別する", () => {
     "globalUser",
   );
 });
+
+test("現在の同期世代を操作へ記録する", () => {
+  const op = createOperation({ ...context, generation: 3 }, "task", "t1", "update", { name: "new" });
+  assert.equal(op.generation, 3);
+});

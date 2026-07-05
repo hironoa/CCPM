@@ -13,6 +13,7 @@ export interface OperationContext {
   scope: CollaborationScope;
   now?: string;
   operationId?: string;
+  generation?: number;
 }
 
 const EXCLUDED_FIELDS = new Set([
@@ -52,6 +53,7 @@ export function createOperation(
     action,
     changes,
     createdAt: context.now ?? new Date().toISOString(),
+    generation: context.generation,
   };
 }
 

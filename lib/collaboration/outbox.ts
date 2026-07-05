@@ -26,6 +26,29 @@ export interface OperationOutbox {
 export const collaborationScopeKey = (scope: CollaborationScope) =>
   scope.kind === "workspace" ? "workspace" : `project:${scope.projectId}`;
 
+export const partitionPendingByGeneration = (
+  operations: CollaborationOperation[],
+  currentGeneration: number,
+) => ({
+  stale: operations.filter(
+    (operation) => (operation.generation ?? 0) < currentGeneration,
+  ),
+  sendable: operations.filter(
+    (operation) => (operation.generation ?? 0) >= currentGeneration,
+  ),
+});
+
+export const createOutboxAuditJson = (
+  scope: CollaborationScope,
+  operations: CollaborationOperation[],
+  exportedAt = new Date().toISOString(),
+) => JSON.stringify({
+  schemaVersion: 1,
+  exportedAt,
+  scope,
+  operations,
+}, null, 2);
+
 const requestResult = <T>(request: IDBRequest<T>): Promise<T> =>
   new Promise((resolve, reject) => {
     request.onsuccess = () => resolve(request.result);

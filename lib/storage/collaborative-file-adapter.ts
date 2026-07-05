@@ -238,6 +238,11 @@ export class CollaborativeFileStorageAdapter implements CollaborativePersistence
     return Math.min(obsolete.length, 10);
   }
 
+  async getSyncGeneration(projectId: string) {
+    const snapshots = await this.listSnapshots(projectId);
+    return Math.max(0, ...snapshots.map((snapshot) => snapshot.syncGeneration));
+  }
+
   async collectProjectLogs(
     projectId: string,
     input: { hasLocalPendingOutbox: boolean; now: Date },

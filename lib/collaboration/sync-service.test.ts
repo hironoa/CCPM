@@ -76,6 +76,7 @@ test("100操作を取り込んだprojectは不変snapshotを作成する", async
   const snapshots: unknown[] = [];
   let prunes = 0;
   let collections = 0;
+  const generations: number[] = [];
   adapter.writeSnapshot = async (snapshot) => { snapshots.push(snapshot); };
   adapter.pruneSnapshots = async () => { prunes += 1; return 0; };
   adapter.collectProjectLogs = async (_projectId, input) => {
@@ -88,6 +89,7 @@ test("100操作を取り込んだprojectは不変snapshotを作成する", async
     {
       onOperations() {}, onStatus() {}, onConflicts() {},
       getProjectSnapshotData: () => ({ tasks: [{ id: "t1" }] }),
+      onSnapshotGeneration: (_projectId, generation) => generations.push(generation),
     },
     emptyOutbox,
   );
@@ -95,6 +97,7 @@ test("100操作を取り込んだprojectは不変snapshotを作成する", async
   assert.equal(snapshots.length, 1);
   assert.equal(prunes, 1);
   assert.equal(collections, 1);
+  assert.deepEqual(generations, [1]);
 });
 
 test("focus時はprojectとworkspaceを即時同期する", async () => {
@@ -131,4 +134,29 @@ test("非表示時は10秒未満の定期pollをスキップする", async () =>
   await new Promise<void>((resolve) => setImmediate(resolve));
   assert.equal(reads, 3);
   service.stop();
+});
+
+test("古い世代のoutboxは送信せず通知する", async () => {
+  const adapter = fakeAdapter(async () => []);
+  adapter.getSyncGeneration = async () => 2;
+  const appended: string[] = [];
+  adapter.appendOperations = async (_scope, operations) => {
+    appended.push(...operations.map((item) => item.operationId));
+    return { deviceId: "d1", deviceSequence: 2, revision: { d1: 2 }, segment: 1, operationCount: 1, updatedAt: operation.createdAt };
+  };
+  const stale: string[] = [];
+  const pending = [{ ...operation, operationId: "old", generation: 1 }, { ...operation, operationId: "current", generation: 2 }];
+  const outbox = {
+    enqueue: async () => undefined,
+    listPending: async () => pending,
+    markSent: async () => undefined,
+    discardGeneration: async () => 0,
+  };
+  const service = new WorkspaceSyncService(adapter, {
+    onOperations() {}, onStatus() {}, onConflicts() {},
+    onStaleOutbox: (operations) => stale.push(...operations.map((item) => item.operationId)),
+  }, outbox);
+  await service.flushOutbox({ kind: "project", projectId: "p1" });
+  assert.deepEqual(appended, ["current"]);
+  assert.deepEqual(stale, ["old"]);
 });

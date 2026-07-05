@@ -3,8 +3,10 @@ import test from "node:test";
 
 import type { CollaborationOperation, CollaborationScope } from "./types.ts";
 import {
+  createOutboxAuditJson,
   createOperationOutbox,
   flushPendingOperations,
+  partitionPendingByGeneration,
   type OutboxDatabase,
   type OutboxRecord,
 } from "./outbox.ts";
@@ -83,4 +85,22 @@ test("workspaceとprojectの未送信操作を分離し、世代を破棄する"
   await outbox.enqueue({ ...operation, operationId: "op-w", scope: { kind: "workspace" } });
   assert.equal((await outbox.listPending(scope)).length, 1);
   assert.equal(await outbox.discardGeneration(scope, 2), 1);
+});
+
+test("現在snapshotより古い世代のoutboxを送信対象から分離する", () => {
+  const pending = [
+    { ...operation, operationId: "old", generation: 1 },
+    { ...operation, operationId: "current", generation: 2 },
+  ];
+  const result = partitionPendingByGeneration(pending, 2);
+  assert.deepEqual(result.stale.map((item) => item.operationId), ["old"]);
+  assert.deepEqual(result.sendable.map((item) => item.operationId), ["current"]);
+});
+
+test("未送信操作を監査JSONへ出力する", () => {
+  const json = createOutboxAuditJson(scope, [{ ...operation, generation: 1 }], "2026-07-05T00:00:00.000Z");
+  const audit = JSON.parse(json);
+  assert.equal(audit.schemaVersion, 1);
+  assert.deepEqual(audit.scope, scope);
+  assert.equal(audit.operations[0].operationId, "op-1");
 });

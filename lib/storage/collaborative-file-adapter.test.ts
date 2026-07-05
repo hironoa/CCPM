@@ -114,6 +114,7 @@ test("snapshot整理はプロジェクト全体で新しい3世代を保持す�
   }
   assert.equal(await adapter.pruneSnapshots("p1", 3), 1);
   assert.deepEqual((await adapter.listSnapshots("p1")).map((item) => item.snapshotId).sort(), ["s2", "s3", "s4"]);
+  assert.equal(await adapter.getSyncGeneration("p1"), 4);
 });
 
 test("旧project JSONをバックアップして共同編集snapshotへ移行する", async () => {
