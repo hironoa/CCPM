@@ -22,3 +22,30 @@ export function partitionRemoteOperations(
   }
   return { immediate, deferred };
 }
+
+const WBS_FIELDS: Record<string, string[]> = {
+  name: ["name"],
+  duration: ["duration"],
+  actualDuration: ["actualDuration"],
+  remainingDuration: ["remainingDuration"],
+  predecessors: ["predecessors"],
+  assignee: ["resourceId"],
+  startDate: ["manualStartDate"],
+  endDate: ["manualEndDate"],
+  progress: ["progress", "status"],
+  status: ["status"],
+};
+
+const GANTT_FIELDS: Record<string, string[]> = {
+  name: ["name"],
+  startDate: ["manualStartDate"],
+  endDate: ["manualEndDate"],
+  resource: ["resourceId"],
+  progress: ["progress", "status"],
+  remaining: ["remainingDuration"],
+};
+
+export const taskFieldsForEditor = (
+  surface: "wbs" | "gantt",
+  columnId: string,
+) => [...((surface === "wbs" ? WBS_FIELDS : GANTT_FIELDS)[columnId] ?? [])];

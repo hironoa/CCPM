@@ -5,6 +5,7 @@ import type { CollaborationOperation } from "./types.ts";
 import {
   editingFieldKey,
   partitionRemoteOperations,
+  taskFieldsForEditor,
 } from "./editing-guard.ts";
 
 const operation = (
@@ -45,4 +46,11 @@ test("編集終了後は保留操作を即時適用側へ戻す", () => {
   );
   assert.equal(result.deferred.length, 0);
   assert.equal(result.immediate.length, 1);
+});
+
+test("WBSとガントの表示列を共有taskフィールドへ対応付ける", () => {
+  assert.deepEqual(taskFieldsForEditor("wbs", "assignee"), ["resourceId"]);
+  assert.deepEqual(taskFieldsForEditor("wbs", "startDate"), ["manualStartDate"]);
+  assert.deepEqual(taskFieldsForEditor("gantt", "progress"), ["progress", "status"]);
+  assert.deepEqual(taskFieldsForEditor("gantt", "remaining"), ["remainingDuration"]);
 });

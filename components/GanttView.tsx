@@ -4,6 +4,7 @@ import { Plus, GripVertical, ArrowRight, Columns, Check, ArrowUp, ArrowDown } fr
 import { useState, useEffect, useMemo, useRef, useLayoutEffect } from "react";
 import * as JapaneseHolidays from "japanese-holidays";
 import { ConflictIndicator } from "@/components/ConflictIndicator";
+import { taskFieldsForEditor } from "@/lib/collaboration/editing-guard";
 
 const DayWidth = 32; // px
 const RowHeight = 32; // h-8 = 32px
@@ -1156,6 +1157,26 @@ export default function GanttView() {
     selectedResources,
   ]);
 
+  const ganttEditingTask = editingCell ? visibleTasks[editingCell.r] : undefined;
+  const ganttEditingFields = editingCell
+    ? taskFieldsForEditor("gantt", editingCell.c)
+    : [];
+  const ganttEditingFieldsKey = ganttEditingFields.join(",");
+  const ganttEditingTaskId = ganttEditingTask?.id;
+
+  useEffect(() => {
+    if (!ganttEditingTaskId || !ganttEditingFieldsKey) return;
+    const fields = ganttEditingFieldsKey.split(",");
+    fields.forEach((field) =>
+      useStore.getState().beginSharedEditing("task", ganttEditingTaskId, field),
+    );
+    return () => {
+      fields.forEach((field) =>
+        useStore.getState().endSharedEditing("task", ganttEditingTaskId, field),
+      );
+    };
+  }, [ganttEditingTaskId, ganttEditingFieldsKey]);
+
   const taskTotals = useMemo(() => {
     const totals: Record<
       string,
@@ -2234,20 +2255,14 @@ export default function GanttView() {
                                     data-row={index}
                                     data-col="name"
                                     autoFocus
-                                    onFocus={(e) => {
-                                      e.target.select();
-                                      useStore.getState().beginSharedEditing("task", task.id, "name");
-                                    }}
+                                    onFocus={(e) => e.target.select()}
                                     value={task.name}
                                     onChange={(e) =>
                                       useStore
                                         .getState()
                                         .updateTask(task.id, { name: e.target.value })
                                     }
-                                    onBlur={() => {
-                                      useStore.getState().endSharedEditing("task", task.id, "name");
-                                      setEditingCell(null);
-                                    }}
+                                    onBlur={() => setEditingCell(null)}
                                     className={`w-0 flex-1 bg-white outline-none ring-1 ring-blue-500 rounded px-1 -ml-1 truncate text-sm transition-all min-w-0 ${isParent ? "font-bold text-slate-800" : "font-medium text-slate-700"}`}
                                   />
                                 ) : (
