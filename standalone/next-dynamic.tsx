@@ -5,17 +5,19 @@ import {
   type LazyExoticComponent,
 } from "react";
 
-type Loader<P extends object> = () => Promise<{
-  default: ComponentType<P>;
+type DynamicComponent = ComponentType<Record<string, never>>;
+
+type Loader = () => Promise<{
+  default: DynamicComponent;
 }>;
 
-export default function dynamic<P extends object>(loader: Loader<P>) {
-  const Component: LazyExoticComponent<ComponentType<P>> = lazy(loader);
+export default function dynamic(loader: Loader) {
+  const Component: LazyExoticComponent<DynamicComponent> = lazy(loader);
 
-  return function DynamicComponent(props: P) {
+  return function LoadedComponent() {
     return (
       <Suspense fallback={null}>
-        <Component {...props} />
+        <Component />
       </Suspense>
     );
   };
