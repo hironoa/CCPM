@@ -2,19 +2,28 @@
 <img width="1200" height="475" alt="GHBanner" src="https://ai.google.dev/static/site-assets/images/share-ais-513315318.png" />
 </div>
 
-# Run and deploy your AI Studio app
+# CCPM Flow
 
-This contains everything you need to run your app locally.
+## 単一HTML版を作成する
 
-View your app in AI Studio: https://ai.studio/apps/0f2e79af-b906-492f-baf2-7444d3867dd8
+Node.jsをインストールした開発環境で、次のコマンドを実行します。
 
-## Run Locally
+```bash
+npm ci
+npm run build:html
+```
 
-**Prerequisites:**  Node.js
+生成された`dist/index.html`には、実行に必要なJavaScriptとCSSがすべて埋め込まれています。このファイルだけを配布でき、ChromeまたはEdgeでダブルクリックすると、Webサーバーやインターネット接続なしで起動します。
 
+プロジェクトデータはブラウザのLocalStorageに保存されます。同じブラウザで同じ場所の`index.html`を開いてください。`file://`からの共有フォルダ接続はブラウザのセキュリティ制約に左右されるため、単一HTML版ではローカル保存を既定としています。
 
-1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+## 開発サーバーで実行する
+
+前提条件: Node.js
+
+```bash
+npm ci
+npm run dev
+```
+
+ブラウザで`http://localhost:3000`を開きます。
