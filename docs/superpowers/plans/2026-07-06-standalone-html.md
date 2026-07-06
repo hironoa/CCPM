@@ -219,3 +219,82 @@ ChromeまたはEdgeで`dist/index.html`を直接開き、ダッシュボード�
 Run: `git status --short --ignored`
 
 Expected: `dist/`はignoredであり、未コミットのソース差分や一時ファイルがない。
+
+### Task 5: 検証済みHTMLのルート配置
+
+**Files:**
+- Create: `scripts/publish-standalone-html.mjs`
+- Create: `scripts/publish-standalone-html.test.mjs`
+- Create: `index.html`
+- Modify: `package.json`
+- Modify: `README.md`
+
+- [ ] **Step 1: コピー処理の失敗するテストを書く**
+
+一時ディレクトリの`dist/index.html`をルートの`index.html`へコピーし、内容が一致することを確認する。
+
+```js
+import assert from "node:assert/strict";
+import { mkdtemp, mkdir, readFile, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+import { publishStandaloneHtml } from "./publish-standalone-html.mjs";
+
+test("検証済みHTMLをプロジェクトルートへコピーする", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "ccpm-html-"));
+  await mkdir(path.join(root, "dist"));
+  await writeFile(path.join(root, "dist/index.html"), "<html>standalone</html>");
+  await publishStandaloneHtml(root);
+  assert.equal(await readFile(path.join(root, "index.html"), "utf8"), "<html>standalone</html>");
+});
+```
+
+- [ ] **Step 2: テストが失敗することを確認する**
+
+Run: `node --test scripts/publish-standalone-html.test.mjs`
+
+Expected: FAIL with `ERR_MODULE_NOT_FOUND`。
+
+- [ ] **Step 3: Node.jsコピー処理を書く**
+
+`publishStandaloneHtml(rootDirectory)`で`dist/index.html`をルートへコピーし、CLI実行時は現在のプロジェクトルートを対象にする。
+
+```js
+import { copyFile } from "node:fs/promises";
+import path from "node:path";
+
+export async function publishStandaloneHtml(rootDirectory) {
+  await copyFile(
+    path.join(rootDirectory, "dist/index.html"),
+    path.join(rootDirectory, "index.html"),
+  );
+}
+```
+
+- [ ] **Step 4: テストとビルドコマンドを更新する**
+
+`package.json`の`build:html`末尾へ`node scripts/publish-standalone-html.mjs`を追加し、`test:html`で検証テストとコピーテストの両方を実行する。
+
+```json
+"build:html": "vite build && node scripts/verify-standalone-html.mjs && node scripts/publish-standalone-html.mjs",
+"test:html": "node --test scripts/verify-standalone-html.test.mjs scripts/publish-standalone-html.test.mjs"
+```
+
+- [ ] **Step 5: READMEの配布先を更新する**
+
+配布・ダブルクリック対象をプロジェクトルートの`index.html`へ変更し、`dist/index.html`は中間生成物であることを明記する。
+
+- [ ] **Step 6: ビルドと同一性を検証する**
+
+Run: `npm run test:html && npm run build:html && cmp dist/index.html index.html && git ls-files --error-unmatch index.html`
+
+Expected: テストとビルドが成功し、両HTMLが同一。初回の`git ls-files`だけは追加前のため失敗し、`git add index.html`後に成功する。
+
+- [ ] **Step 7: コミットしてPRへPUSHする**
+
+```bash
+git add scripts/publish-standalone-html.mjs scripts/publish-standalone-html.test.mjs package.json README.md index.html
+git commit -m "feat(html): 生成HTMLをプロジェクトルートへ配置"
+git push
+```
