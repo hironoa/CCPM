@@ -5,11 +5,11 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "build:html": "vite build && node scripts/verify-standalone-html.mjs",
+    "build:html": "vite build && node scripts/verify-standalone-html.mjs && node scripts/publish-standalone-html.mjs",
     "start": "next start",
     "lint": "next lint",
     "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types --test $(find lib -name '*.test.ts' -type f)",
-    "test:html": "node --test scripts/verify-standalone-html.test.mjs"
+    "test:html": "node --test scripts/verify-standalone-html.test.mjs scripts/publish-standalone-html.test.mjs"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",
