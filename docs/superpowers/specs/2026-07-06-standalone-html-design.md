@@ -8,6 +8,8 @@ CCPM FlowをNode.js、ローカルWebサーバー、インターネット接続�
 
 - `npm run build:html`で`dist/index.html`を生成する。
 - JavaScriptとCSSを含む実行資産を`index.html`へ埋め込み、配布に必要なファイルを1つにする。
+- 検証済みの`dist/index.html`をプロジェクトルートの`index.html`へ自動コピーする。
+- プロジェクトルートの`index.html`をGit管理対象とし、リポジトリから直接取得できるようにする。
 - 既存の`npm run dev`、`npm run build`、`npm run start`は維持する。
 
 ## アーキテクチャ
@@ -15,6 +17,8 @@ CCPM FlowをNode.js、ローカルWebサーバー、インターネット接続�
 既存のNext.jsアプリとは別に、Vite用の最小エントリーポイントを設ける。画面コンポーネント、Zustandストア、保存アダプターは既存実装を共有し、機能を複製しない。
 
 ViteとReactプラグインでクライアントアプリをビルドし、単一ファイル化プラグインで生成されたJavaScriptとCSSをHTMLへインライン化する。Next.js固有の`next/dynamic`による遅延読込は、共有可能な画面ルートへ分離するか、単体版のエントリーで通常のReactコンポーネント読込へ置き換える。サーバー専用の`app/api/data/route.ts`は単体版から参照しない。
+
+単一ファイル検証が成功した後、Node.jsスクリプトで`dist/index.html`をプロジェクトルートの`index.html`へコピーする。Viteからプロジェクトルートへ直接出力せず、既存ファイルの削除や巻き込みを防ぐ。シェル固有の`cp`コマンドは使わず、macOSとWindowsの両方で同じビルドコマンドを利用可能にする。
 
 ## データ保存
 
@@ -36,7 +40,9 @@ ViteとReactプラグインでクライアントアプリをビルドし、単�
 - `npm run build:html`
 - `git diff --check`
 - `dist/index.html`以外の実行資産を必要としないことを確認する。
-- ChromeまたはEdgeで`dist/index.html`を`file://`として開き、主要画面の表示と画面切替を確認する。
+- `dist/index.html`とプロジェクトルートの`index.html`が同一内容であることを確認する。
+- プロジェクトルートの`index.html`がGit管理対象であることを確認する。
+- ChromeまたはEdgeでプロジェクトルートの`index.html`を`file://`として開き、主要画面の表示と画面切替を確認する。
 - プロジェクトまたはタスクを変更して保存し、ブラウザを閉じて同じHTMLを再度開いた後も状態が維持されることを確認する。
 
 ## 対象外
