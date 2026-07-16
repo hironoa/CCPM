@@ -1,5 +1,6 @@
 "use client";
 import { useStore, Resource, isWorkingDay } from "@/lib/store";
+import { parseResourceCapacityDraft } from "@/lib/resourceCapacity";
 import { useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import * as JapaneseHolidays from "japanese-holidays";
@@ -28,23 +29,26 @@ export default function ResourceView() {
   } = useStore();
   const [newResName, setNewResName] = useState("");
   const [selectedGlobalUserId, setSelectedGlobalUserId] = useState("");
-  const [newResCap, setNewResCap] = useState(8);
+  const [newResCap, setNewResCap] = useState("8");
+  const [resourceCapacityDrafts, setResourceCapacityDrafts] = useState<
+    Record<string, string>
+  >({});
   const [newResProd, setNewResProd] = useState("1.0");
   const [activeTab, setActiveTab] = useState<"daily" | "weekly">("daily");
   const [activeMainTab, setActiveMainTab] = useState<"manage" | "load">("load");
 
-  const handleAdd = (globalUserId?: string) => {
+  const handleAdd = (capacity: number, globalUserId?: string) => {
     const prodVal = Number(newResProd) || 1.0;
     if (newResName.trim()) {
       addResource({
         globalUserId,
         name: newResName,
-        capacity: newResCap,
+        capacity,
         productivity: prodVal,
       });
       setNewResName("");
       setSelectedGlobalUserId("");
-      setNewResCap(8);
+      setNewResCap("8");
       setNewResProd("1.0");
     }
   };
@@ -210,7 +214,9 @@ export default function ResourceView() {
                       (candidate) => candidate.id === userId,
                     );
                     setNewResName(user?.name || "");
-                    if (user && user.defaultCapacity) setNewResCap(user.defaultCapacity);
+                    if (user?.defaultCapacity) {
+                      setNewResCap(String(user.defaultCapacity));
+                    }
                   }}
                   className="w-full border rounded-md px-3 py-2 text-sm bg-white"
                 >
@@ -247,7 +253,7 @@ export default function ResourceView() {
                   type="number"
                   min={1}
                   value={newResCap}
-                  onChange={(e) => setNewResCap(Number(e.target.value))}
+                  onChange={(e) => setNewResCap(e.target.value)}
                   className="w-full border rounded-md px-3 py-2 text-sm"
                 />
               </div>
@@ -269,6 +275,9 @@ export default function ResourceView() {
             </div>
             <button
               onClick={async () => {
+                const capacity = parseResourceCapacityDraft(newResCap);
+                if (capacity === null) return;
+
                 const state = useStore.getState();
                 let globalUser = selectedGlobalUserId
                   ? state.globalUsers.find((user) => user.id === selectedGlobalUserId)
@@ -276,10 +285,10 @@ export default function ResourceView() {
                 if (!globalUser && newResName.trim()) {
                   globalUser = await state.addGlobalUser({
                     name: newResName.trim(),
-                    defaultCapacity: newResCap,
+                    defaultCapacity: capacity,
                   });
                 }
-                handleAdd(globalUser?.id);
+                handleAdd(capacity, globalUser?.id);
               }}
               className="mt-2 bg-blue-600 text-white flex items-center justify-center gap-2 py-2 rounded-md hover:bg-blue-700 transition"
             >
@@ -320,12 +329,30 @@ export default function ResourceView() {
                     <input
                       type="number"
                       min={1}
-                      value={res.capacity}
-                      onChange={(e) =>
-                        updateResource(res.id, {
-                          capacity: Number(e.target.value) || 1,
-                        })
+                      value={
+                        resourceCapacityDrafts[res.id] ?? String(res.capacity)
                       }
+                      onChange={(e) => {
+                        const value = e.target.value;
+                        setResourceCapacityDrafts((drafts) => ({
+                          ...drafts,
+                          [res.id]: value,
+                        }));
+                      }}
+                      onBlur={() => {
+                        const draft = resourceCapacityDrafts[res.id];
+                        if (draft === undefined) return;
+
+                        const capacity = parseResourceCapacityDraft(draft);
+                        if (capacity !== null && capacity !== res.capacity) {
+                          updateResource(res.id, { capacity });
+                        }
+                        setResourceCapacityDrafts((drafts) => {
+                          const nextDrafts = { ...drafts };
+                          delete nextDrafts[res.id];
+                          return nextDrafts;
+                        });
+                      }}
                       className="w-16 bg-white px-2 py-1 rounded shadow-sm border border-slate-200 text-sm outline-none focus:border-blue-400"
                     />
                   </div>
