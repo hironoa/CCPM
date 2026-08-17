@@ -3,6 +3,7 @@ import {
   directoryHandleStore,
   type DirectoryHandleStore,
 } from "./handle-store.ts";
+import { notify } from "../notifications.ts";
 
 type PermissionAwareDirectoryHandle = FileSystemDirectoryHandle & {
   queryPermission(options?: { mode?: "read" | "readwrite" }): Promise<PermissionState>;
@@ -56,7 +57,13 @@ export class FileStorageAdapter implements PersistenceAdapter {
           console.log("Falling back to Origin Private File System (OPFS) due to browser restrictions.");
           this.dirHandle = await navigator.storage.getDirectory();
           await this.handleStore.save(this.dirHandle);
-          alert("プレビュー環境（iFrame）の制限により、PCの直接フォルダの代わりにブラウザ内部のプライベートフォルダ（OPFS）を使用します。\n※ このデータはブラウザのキャッシュをクリアすると消去される場合があります。");
+          notify({
+            tone: "warning",
+            message:
+              "プレビュー環境の制限により、ブラウザ内部のプライベートフォルダ（OPFS）を使用します。",
+            detail:
+              "このデータはブラウザのキャッシュをクリアすると消去される場合があります。",
+          });
           return;
         } catch (opfsError) {
           console.error("OPFS fallback failed:", opfsError);
