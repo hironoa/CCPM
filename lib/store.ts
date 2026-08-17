@@ -22,6 +22,7 @@ import {
   createConflictResolutionOperation,
 } from "./collaboration/shared-change";
 import { appendCollaborativeVersion } from "./collaboration/history";
+import { describeError, notify } from "./notifications";
 import {
   editingFieldKey,
   partitionRemoteOperations,
@@ -29,6 +30,17 @@ import {
 
 export type TaskStatus = "todo" | "in_progress" | "on_hold" | "done";
 export type TaskType = "regular" | "project_buffer" | "feeding_buffer";
+
+/**
+ * 保存の進行状況。
+ * pending は変更を受け付けた直後（書き込み待ち）、failed は保存できていない状態を指す。
+ */
+export type SaveState = "idle" | "pending" | "saving" | "saved" | "failed";
+
+export interface SaveFailure {
+  message: string;
+  occurredAt: string;
+}
 
 export interface TaskIssue {
   id: string;
@@ -180,6 +192,11 @@ export interface State {
     | "conflicts";
   conflicts: FieldConflict[];
   syncStatus: CollaborationSyncStatus;
+  /** 保存処理の進行状況。利用者へ保存済みかどうかを常に示すために使う。 */
+  saveState: SaveState;
+  /** 保存が失敗したまま解決していない場合の情報。成功するまで保持する。 */
+  saveFailure: SaveFailure | null;
+  retrySave: () => void;
   setSyncStatus: (status: CollaborationSyncStatus) => void;
   setConflicts: (conflicts: FieldConflict[]) => void;
   resolveConflict: (conflictId: string, operationId: string) => Promise<void>;
@@ -624,6 +641,8 @@ export const useStore = create<State>((set, get) => ({
   activeView: "dashboard",
   conflicts: [],
   syncStatus: "idle",
+  saveState: "idle",
+  saveFailure: null,
   editingFieldKeys: [],
   deferredRemoteOperations: [],
   collaborationGeneration: 0,
@@ -826,7 +845,11 @@ export const useStore = create<State>((set, get) => ({
       await get().loadWorkspace();
     } catch (e: any) {
       console.error("ストレージ変更に失敗しました", e);
-      alert(`ストレージの変更に失敗しました。\n\n詳細: ${e.message || String(e)}`);
+      notify({
+        tone: "error",
+        message: "保存先を変更できませんでした。",
+        detail: describeError(e),
+      });
       // Revert select display
       set({
         storageProviderId: storageManager.getActiveAdapterId(),
@@ -1920,8 +1943,15 @@ export const useStore = create<State>((set, get) => ({
     get().saveData();
   },
 
+  retrySave: () => {
+    set({ saveFailure: null });
+    get().saveData();
+  },
+
   saveData: async () => {
     if (saveTimeout) clearTimeout(saveTimeout);
+    // 変更を受け付けた時点で未保存であることを示す
+    set({ saveState: "pending" });
     saveTimeout = setTimeout(async () => {
       get().recordFeverSnapshot(true); // 自動記録
       const {
@@ -1942,6 +1972,7 @@ export const useStore = create<State>((set, get) => ({
       } = get();
 
       try {
+        set({ saveState: "saving" });
         const payload = buildProjectPayload({
           tasks,
           resources,
@@ -1999,8 +2030,17 @@ export const useStore = create<State>((set, get) => ({
           after: nextPayload,
         });
         collaborativePayloads.set(projectId, structuredClone(nextPayload));
+        set({ saveState: "saved", saveFailure: null });
       } catch (e) {
         console.error("Failed to save", e);
+        // 保存できていないことは黙って捨てず、解決するまで画面に残す
+        set({
+          saveState: "failed",
+          saveFailure: {
+            message: describeError(e),
+            occurredAt: new Date().toISOString(),
+          },
+        });
       }
     }, 500);
   },

@@ -15,6 +15,9 @@ import LogsView from '@/components/LogsView';
 import VersionsView from '@/components/VersionsView';
 import ConflictCenterView from '@/components/ConflictCenterView';
 import { SyncStatus } from '@/components/SyncStatus';
+import { SaveStatus } from '@/components/SaveStatus';
+import { SaveFailureBanner } from '@/components/SaveFailureBanner';
+import { NotificationToasts } from '@/components/NotificationToasts';
 import { StaleOutboxNotice } from '@/components/StaleOutboxNotice';
 import { isCollaborativeAdapter, storageManager } from '@/lib/storage';
 import { WorkspaceSyncService } from '@/lib/collaboration/sync-service';
@@ -249,6 +252,7 @@ export default function Home() {
                {navItems.find(i => i.id === activeView)?.label || 'ダッシュボード'}
             </h1>
             {activeView === 'gantt' && <span className="ml-2 text-xs font-medium bg-blue-100/50 text-blue-700 px-2 py-0.5 rounded-full border border-blue-200/50">Interactive</span>}
+            <SaveStatus />
             <SyncStatus />
             <StaleOutboxNotice />
           </div>
@@ -323,6 +327,7 @@ export default function Home() {
              </button>
           </div>
         </header>
+        <SaveFailureBanner />
         <div className="flex-1 flex flex-col min-h-0 relative bg-white">
            {activeView === 'dashboard' && <DashboardView />}
            {activeView === 'wbs' && <WbsView />}
@@ -340,6 +345,7 @@ export default function Home() {
         </div>
         <ImportModal isOpen={isImportModalOpen} onClose={() => setIsImportModalOpen(false)} />
         <ProjectSettingsModal isOpen={isSettingsModalOpen} onClose={() => setIsSettingsModalOpen(false)} />
+        <NotificationToasts />
         {migrationPlan && (
           <SharedFolderMigrationModal
             plan={migrationPlan}
