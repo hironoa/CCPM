@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: 静的検査・テスト・ビルド
+    runs-on: ubuntu-latest
+    steps:
+      - name: リポジトリを取得
+        uses: actions/checkout@v4
+
+      # npm test が使う --experimental-strip-types は Node 22.6 以降でのみ利用できる
+      - name: Node.js を準備
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: 依存関係をインストール
+        run: npm ci
+
+      - name: 静的検査
+        run: npm run lint
+
+      - name: 単体テスト
+        run: npm test
+
+      - name: 単一HTML生成スクリプトのテスト
+        run: npm run test:html
+
+      - name: 本番ビルド
+        run: npm run build
+
+      - name: 単一HTMLを再生成
+        run: npm run build:html
+
+      # index.html はビルド生成物だがリポジトリにコミットされているため、
+      # ソースだけを変更して再生成を忘れると内容が古いまま残る
+      - name: コミット済みの index.html がソースと一致することを確認
+        run: |
+          if git diff --quiet -- index.html; then
+            echo "index.html はソースと一致しています。"
+          else
+            echo "::error file=index.html::index.html がソースと一致していません。ローカルで npm run build:html を実行し、生成結果をコミットしてください。"
+            git diff --stat -- index.html
+            exit 1
+          fi
