@@ -20,7 +20,11 @@ const EXCLUDED_FIELDS = new Set([
   "isExpanded", "isCritical", "criticalPath", "earlyStart", "earlyFinish",
   "lateStart", "lateFinish", "totalFloat", "ganttSettings",
 ]);
-const SET_FIELDS = new Set(["predecessors", "resourceIds"]);
+const SET_FIELDS = new Set([
+  "predecessors",
+  "resourcePredecessors",
+  "resourceIds",
+]);
 
 const equal = (left: unknown, right: unknown) =>
   JSON.stringify(left) === JSON.stringify(right);

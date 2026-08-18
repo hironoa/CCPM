@@ -1,5 +1,5 @@
 "use client";
-import { useStore, Task, addWorkingHoursMs, isWorkingDay, ColumnDef, defaultGanttColumns } from "@/lib/store";
+import { useStore, Task, addWorkingHoursMs, isWorkingDay, ColumnDef, defaultGanttColumns, getTaskPredecessorIds } from "@/lib/store";
 import { Plus, GripVertical, ArrowRight, Columns, Check, ArrowUp, ArrowDown } from "lucide-react";
 import { useState, useEffect, useMemo, useRef, useLayoutEffect } from "react";
 import * as JapaneseHolidays from "japanese-holidays";
@@ -1483,7 +1483,7 @@ export default function GanttView() {
       isCritical: boolean;
     }[] = [];
     visibleTasks.forEach((task, tIndex) => {
-      task.predecessors.forEach((predId) => {
+      getTaskPredecessorIds(task).forEach((predId) => {
         const predIndex = visibleTasks.findIndex((t) => t.id === predId);
         if (predIndex !== -1) {
           const pred = visibleTasks[predIndex];

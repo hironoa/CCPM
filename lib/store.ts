@@ -1,32 +1,32 @@
 import { create } from "zustand";
 import { v4 as uuidv4 } from "uuid";
-import * as JapaneseHolidays from "japanese-holidays";
-import { isCollaborativeAdapter, storageManager } from "./storage";
-import { syncDailyScrumRecord as reconcileDailyScrumRecord } from "./dailyScrumSync";
-import { buildProjectPayload } from "./projectPayload";
+import JapaneseHolidays from "japanese-holidays";
+import { isCollaborativeAdapter, storageManager } from "./storage/index.ts";
+import { syncDailyScrumRecord as reconcileDailyScrumRecord } from "./dailyScrumSync.ts";
+import { buildProjectPayload } from "./projectPayload.ts";
 import {
   getOrCreateDeviceId,
   loadPreferences,
   savePreferences,
   type UserPreferences,
-} from "./preferences";
+} from "./preferences.ts";
 import type { FieldConflict } from "./collaboration/types";
 import type { SyncStatus as CollaborationSyncStatus } from "./collaboration/sync-service";
 import type { CollaborationOperation, RevisionVector } from "./collaboration/types";
-import { operationOutbox } from "./collaboration/outbox";
+import { operationOutbox } from "./collaboration/outbox.ts";
 import {
   applyProjectOperations,
   applyWorkspaceOperations,
   commitProjectChange,
   commitWorkspaceChange,
   createConflictResolutionOperation,
-} from "./collaboration/shared-change";
-import { appendCollaborativeVersion } from "./collaboration/history";
-import { describeError, notify } from "./notifications";
+} from "./collaboration/shared-change.ts";
+import { appendCollaborativeVersion } from "./collaboration/history.ts";
+import { describeError, notify } from "./notifications.ts";
 import {
   editingFieldKey,
   partitionRemoteOperations,
-} from "./collaboration/editing-guard";
+} from "./collaboration/editing-guard.ts";
 
 export type TaskStatus = "todo" | "in_progress" | "on_hold" | "done";
 export type TaskType = "regular" | "project_buffer" | "feeding_buffer";
@@ -56,6 +56,8 @@ export interface Task {
   status: TaskStatus;
   type: TaskType;
   predecessors: string[]; // task ids
+  /** autoSchedule が生成する資源都合の依存。論理依存と混ぜない。 */
+  resourcePredecessors?: string[];
   resourceId?: string;
   progress: number; // 0 to 100
   onHoldReason?: string;
@@ -82,6 +84,10 @@ export interface Task {
   isCritical?: boolean;
   calculatedFeedingBuffer?: number;
 }
+
+export const getTaskPredecessorIds = (
+  task: Pick<Task, "predecessors" | "resourcePredecessors">,
+) => [...task.predecessors, ...(task.resourcePredecessors ?? [])];
 
 export interface Resource {
   id: string;
@@ -741,6 +747,7 @@ export const useStore = create<State>((set, get) => ({
     const tasks = Array.isArray(data.tasks)
       ? (data.tasks as Task[]).map((task) => ({
           ...task,
+          resourcePredecessors: task.resourcePredecessors ?? [],
           startDate: task.startDate ? new Date(task.startDate) : undefined,
           endDate: task.endDate ? new Date(task.endDate) : undefined,
           manualStartDate: task.manualStartDate ? new Date(task.manualStartDate) : undefined,
@@ -961,6 +968,7 @@ export const useStore = create<State>((set, get) => ({
       // Re-hydrate dates like in fetchData
       const parsedTasks = (data.tasks || []).map((t: any) => ({
         ...t,
+        resourcePredecessors: t.resourcePredecessors ?? [],
         startDate: t.startDate ? new Date(t.startDate) : undefined,
         endDate: t.endDate ? new Date(t.endDate) : undefined,
         earlyStart: t.earlyStart ? new Date(t.earlyStart) : undefined,
@@ -1839,6 +1847,7 @@ export const useStore = create<State>((set, get) => ({
         ...t,
         id: tid,
         duration: typeof t.duration === "number" && !isNaN(t.duration) ? t.duration : 0,
+        resourcePredecessors: t.resourcePredecessors ?? [],
         startDate: t.startDate ? new Date(t.startDate) : undefined,
         endDate: t.endDate ? new Date(t.endDate) : undefined,
         earlyStart: t.earlyStart ? new Date(t.earlyStart) : undefined,
@@ -2061,6 +2070,12 @@ export const useStore = create<State>((set, get) => ({
             (ot) => ot.id === pid && ot.type === "feeding_buffer",
           ),
       );
+      t.resourcePredecessors = (t.resourcePredecessors ?? []).filter(
+        (pid) =>
+          !state.tasks.find(
+            (ot) => ot.id === pid && ot.type === "feeding_buffer",
+          ),
+      );
       // Restore original predecessors that were pointing to feeding buffers
       state.tasks
         .filter((ot) => ot.type === "feeding_buffer")
@@ -2093,7 +2108,7 @@ export const useStore = create<State>((set, get) => ({
     freshTasks.forEach((task) => {
       // task is non-critical
       if (!task.isCritical && task.type === "regular") {
-        // Find successors of this non-critical task
+        // 合流バッファは論理依存を書き換えるため、候補も論理依存だけを対象にする。
         const successors = freshTasks.filter((t) =>
           t.predecessors.includes(task.id),
         );
@@ -2134,6 +2149,7 @@ export const useStore = create<State>((set, get) => ({
               status: "todo",
               type: "feeding_buffer",
               predecessors: [task.id],
+              resourcePredecessors: [],
               progress: 0,
               parentId: task.parentId, // keep it in the same group if possible
             };
@@ -2177,6 +2193,9 @@ export const useStore = create<State>((set, get) => ({
       status: task.status || "todo",
       type: task.type || "regular",
       predecessors: task.predecessors || [],
+      resourcePredecessors: task.resourcePredecessors
+        ? [...task.resourcePredecessors]
+        : [],
       progress: task.progress || 0,
       resourceId: task.resourceId,
       position: task.position,
@@ -2197,6 +2216,9 @@ export const useStore = create<State>((set, get) => ({
       status: task.status || "todo",
       type: task.type || "regular",
       predecessors: task.predecessors || [],
+      resourcePredecessors: task.resourcePredecessors
+        ? [...task.resourcePredecessors]
+        : [],
       progress: task.progress || 0,
       resourceId: task.resourceId,
       position: task.position,
@@ -2528,6 +2550,9 @@ export const useStore = create<State>((set, get) => ({
           const updatedTask = {
             ...t,
             predecessors: t.predecessors.filter((pid) => pid !== id),
+            resourcePredecessors: (t.resourcePredecessors ?? []).filter(
+              (pid) => pid !== id,
+            ),
           };
           if (updatedTask.parentId === id) {
             updatedTask.parentId = targetTask?.parentId;
@@ -3058,14 +3083,25 @@ export const useStore = create<State>((set, get) => ({
   },
 
   autoSchedule: (options) => {
+    // 初回CPM計算の前に、前回実行の結果を完全に捨てる。
+    // resourcePredecessors を残すと古い資源依存を辿ってしまい、
+    // manualStartDate/manualEndDate を残すと recalculateSchedule が前回の配置を
+    // 起点に読むため slack が変わり、実行のたびに配置が入れ替わって収束しない。
+    set((state) => ({
+      tasks: state.tasks.map((t) => ({
+        ...t,
+        manualStartDate: undefined,
+        manualEndDate: undefined,
+        resourcePredecessors: [],
+      })),
+    }));
     // 初回に現在の依存関係からCPM計算（slackの算出等）を実施
     get().recalculateSchedule(get().projectStartDate);
 
     set((state) => {
       let tasks: Task[] = state.tasks.map((t) => ({
         ...t,
-        manualStartDate: undefined,
-        manualEndDate: undefined,
+        resourcePredecessors: [],
       }));
       const parentTaskIds = new Set(
         tasks.map((t) => t.parentId).filter(Boolean),
@@ -3121,7 +3157,7 @@ export const useStore = create<State>((set, get) => ({
       });
 
       regTasks.forEach((t) => {
-        t.predecessors.forEach((pid) => {
+        getTaskPredecessorIds(t).forEach((pid) => {
           if (adj.has(pid)) {
             adj.get(pid)!.push(t.id);
             inDegree.set(t.id, inDegree.get(t.id)! + 1);
@@ -3158,13 +3194,16 @@ export const useStore = create<State>((set, get) => ({
         // 同一リソースでの直前タスクへの依存関係を自動追加
         if (resKey !== "unassigned" && lastResourceTask.has(resKey)) {
           const prevId = lastResourceTask.get(resKey)!;
-          if (!task.predecessors.includes(prevId)) {
-            task.predecessors = [...task.predecessors, prevId];
+          if (!getTaskPredecessorIds(task).includes(prevId)) {
+            task.resourcePredecessors = [
+              ...(task.resourcePredecessors ?? []),
+              prevId,
+            ];
           }
         }
 
         let est = projectStart;
-        task.predecessors.forEach((pid) => {
+        getTaskPredecessorIds(task).forEach((pid) => {
           if (finishTimes.has(pid)) {
             est = Math.max(est, finishTimes.get(pid)!);
           }
@@ -3238,7 +3277,7 @@ export const useStore = create<State>((set, get) => ({
         if (!task || parentTaskIds.has(taskId)) return; // Skip parents in CPM graph
 
         visiting.add(taskId);
-        task.predecessors.forEach(visit);
+        getTaskPredecessorIds(task).forEach(visit);
         visiting.delete(taskId);
 
         visited.add(taskId);
@@ -3257,7 +3296,7 @@ export const useStore = create<State>((set, get) => ({
         let maxEarlyFinish = snapToWorkingDay(baseStart);
         let maxBaselineEarlyFinish = snapToWorkingDay(baseStart);
 
-        task.predecessors.forEach((pid) => {
+        getTaskPredecessorIds(task).forEach((pid) => {
           const pred = tasks.find((t) => t.id === pid);
           if (pred && pred.earlyFinish) {
             const predFinish = snapToWorkingDay(pred.earlyFinish.getTime());
@@ -3502,7 +3541,7 @@ export const useStore = create<State>((set, get) => ({
             : projectEndWithoutBuffer;
         // find successors
         const successors = tasks.filter((t) =>
-          t.predecessors.includes(task.id),
+          getTaskPredecessorIds(t).includes(task.id),
         );
         successors.forEach((succ) => {
           if (succ.lateStart && succ.lateStart.getTime() < minLateStart) {
@@ -3626,7 +3665,7 @@ export const useStore = create<State>((set, get) => ({
           !parentTaskIds.has(task.id)
         ) {
           const successors = tasks.filter((t) =>
-            t.predecessors.includes(task.id),
+            getTaskPredecessorIds(t).includes(task.id),
           );
           const hasCriticalSuccessor = successors.some((t) => t.isCritical);
 
@@ -3639,7 +3678,7 @@ export const useStore = create<State>((set, get) => ({
               const node = tasks.find((x) => x.id === tId);
               if (!node || node.isCritical) return 0;
               let maxP = 0;
-              node.predecessors.forEach((pid) => {
+              getTaskPredecessorIds(node).forEach((pid) => {
                 maxP = Math.max(maxP, walkBack(pid));
               });
               return maxP + node.duration;
