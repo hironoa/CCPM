@@ -1,6 +1,9 @@
 "use client";
-import { getTaskPredecessorIds, useStore } from "@/lib/store";
-import { buildPertDependencyEdges } from "@/lib/pertEdges";
+import { useStore } from "@/lib/store";
+import {
+  buildPertDependencyEdges,
+  getPertLayoutEdges,
+} from "@/lib/pertEdges";
 import {
   ReactFlow,
   MiniMap,
@@ -17,7 +20,7 @@ import {
   addEdge,
   Panel,
   BaseEdge,
-  getBezierPath,
+  getSmoothStepPath,
   EdgeLabelRenderer,
   ReactFlowProvider,
   useReactFlow,
@@ -31,6 +34,15 @@ import { Plus, X, Flame } from "lucide-react";
 const nodeWidth = 240;
 const nodeHeight = 90;
 
+const getMedian = (values: number[]) => {
+  const sortedValues = [...values].sort((a, b) => a - b);
+  const middleIndex = Math.floor(sortedValues.length / 2);
+
+  return sortedValues.length % 2 === 0
+    ? (sortedValues[middleIndex - 1] + sortedValues[middleIndex]) / 2
+    : sortedValues[middleIndex];
+};
+
 const getLayoutedElements = (
   nodes: Node[],
   edges: Edge[],
@@ -40,13 +52,13 @@ const getLayoutedElements = (
   dagreGraph.setDefaultEdgeLabel(() => ({}));
 
   const isHorizontal = direction === "LR";
-  dagreGraph.setGraph({ rankdir: direction, ranksep: 100, nodesep: 60 });
+  dagreGraph.setGraph({ rankdir: direction, ranksep: 110, nodesep: 100 });
 
   nodes.forEach((node) => {
     dagreGraph.setNode(node.id, { width: nodeWidth, height: nodeHeight });
   });
 
-  edges.forEach((edge) => {
+  getPertLayoutEdges(edges).forEach((edge) => {
     dagreGraph.setEdge(edge.source, edge.target);
   });
 
@@ -87,13 +99,14 @@ const CustomDeletableEdge = ({
   data,
 }: any) => {
   const isResourceEdge = data?.isResourceEdge === true;
-  const [edgePath, labelX, labelY] = getBezierPath({
+  const [edgePath, labelX, labelY] = getSmoothStepPath({
     sourceX,
     sourceY,
     sourcePosition,
     targetX,
     targetY,
     targetPosition,
+    borderRadius: 8,
   });
 
   const [isHovered, setIsHovered] = useState(false);
@@ -491,8 +504,10 @@ function PertViewInner() {
     const needsLayout = leafTasks.some((t) => !t.position);
 
     const allPredecessors = new Set(
-      leafTasks.flatMap((t) =>
-        getTaskPredecessorIds(t).filter((pId) => leafTaskIds.has(pId)),
+      leafTasks.flatMap((task) =>
+        task.predecessors.filter((predecessorId) =>
+          leafTaskIds.has(predecessorId),
+        ),
       ),
     );
 
@@ -560,24 +575,6 @@ function PertViewInner() {
     rawNodes.push(startNode);
     rawNodes.push(goalNode);
 
-    if (!needsLayout && leafTasks.length > 0) {
-      const xVals = leafTasks
-        .filter((t) => t.position)
-        .map((n) => n.position!.x);
-      const yVals = leafTasks
-        .filter((t) => t.position)
-        .map((n) => n.position!.y);
-      const minX = Math.min(...xVals);
-      const maxX = Math.max(...xVals);
-      const avgY = yVals.reduce((sum, y) => sum + y, 0) / yVals.length;
-
-      startNode.position = { x: minX - 150, y: avgY + nodeHeight / 2 - 30 };
-      goalNode.position = {
-        x: maxX + nodeWidth + 90,
-        y: avgY + nodeHeight / 2 - 30,
-      };
-    }
-
     const rawEdges: Edge[] = buildPertDependencyEdges(leafTasks).map(
       ({ isResourceEdge, style, ...edge }) => ({
         ...edge,
@@ -598,11 +595,15 @@ function PertViewInner() {
       }),
     );
 
+    const startTaskIds: string[] = [];
+    const goalTaskIds: string[] = [];
+
     leafTasks.forEach((t) => {
-      const initialPredecessorsInLeafTasks = getTaskPredecessorIds(t).filter(
-        (pId) => leafTaskIds.has(pId),
+      const initialPredecessorsInLeafTasks = t.predecessors.filter(
+        (predecessorId) => leafTaskIds.has(predecessorId),
       );
       if (initialPredecessorsInLeafTasks.length === 0) {
+        startTaskIds.push(t.id);
         rawEdges.push({
           id: `e-start-${t.id}`,
           source: "PERT_START",
@@ -617,6 +618,7 @@ function PertViewInner() {
         });
       }
       if (!allPredecessors.has(t.id)) {
+        goalTaskIds.push(t.id);
         rawEdges.push({
           id: `e-${t.id}-goal`,
           source: t.id,
@@ -631,6 +633,34 @@ function PertViewInner() {
         });
       }
     });
+
+    if (!needsLayout && leafTasks.length > 0) {
+      const positionedTasks = leafTasks.filter((task) => task.position);
+      const xVals = positionedTasks.map((task) => task.position!.x);
+      const yByTaskId = new Map(
+        positionedTasks.map((task) => [task.id, task.position!.y]),
+      );
+      const yVals = positionedTasks.map((task) => task.position!.y);
+      const startYVals = startTaskIds
+        .map((taskId) => yByTaskId.get(taskId))
+        .filter((y): y is number => y !== undefined);
+      const goalYVals = goalTaskIds
+        .map((taskId) => yByTaskId.get(taskId))
+        .filter((y): y is number => y !== undefined);
+      const minX = Math.min(...xVals);
+      const maxX = Math.max(...xVals);
+      const startY = getMedian(startYVals.length > 0 ? startYVals : yVals);
+      const goalY = getMedian(goalYVals.length > 0 ? goalYVals : yVals);
+
+      startNode.position = {
+        x: minX - 150,
+        y: startY + nodeHeight / 2 - 30,
+      };
+      goalNode.position = {
+        x: maxX + nodeWidth + 90,
+        y: goalY + nodeHeight / 2 - 30,
+      };
+    }
 
     if (needsLayout && rawNodes.length > 2) {
       const layouted = getLayoutedElements(rawNodes, rawEdges, "LR");
