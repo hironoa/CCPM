@@ -156,6 +156,9 @@ let baseStart = task.manualStartDate ? task.manualStartDate.getTime() : projectS
 **規模**: L。`lib/store.ts` の `recalculateSchedule` が中心ですが、表示側の全ビューに波及します。
 **C-2**（スケジュール計算の純関数への切り出しとテスト）を先に済ませると安全に進められます。
 
+設計案は [critical-chain-design.md](./critical-chain-design.md) にまとめてあります。
+着手前に「決めるべき論点」の5点を確定させてください。
+
 ---
 
 ## P1 — 低コスト・高効果
