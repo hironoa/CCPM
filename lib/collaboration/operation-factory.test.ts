@@ -18,6 +18,15 @@ test("predecessorsをadd/removeへ変換する", () => {
   assert.deepEqual(op.changes.predecessors, { add: ["t3"], remove: ["t2"] });
 });
 
+test("resourcePredecessorsをadd/removeへ変換する", () => {
+  const op = createUpdateOperation(
+    context, "task", "t1",
+    { resourcePredecessors: ["t1", "t2"] },
+    { resourcePredecessors: ["t1", "t3"] },
+  );
+  assert.deepEqual(op.changes.resourcePredecessors, { add: ["t3"], remove: ["t2"] });
+});
+
 test("計算項目と個人表示設定を操作へ含めない", () => {
   const op = createUpdateOperation(
     context, "task", "t1",
