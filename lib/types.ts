@@ -68,6 +68,15 @@ export interface Resource {
   role?: string;
 }
 
+export interface BufferConfig {
+  type: "ratio" | "hours" | "endDate";
+  ratio: number;
+  hours: number;
+  endDate: Date | null;
+  feedingBufferRatio: number; // 自動配置時の%
+  feedingBufferMode: "task" | "edge"; // 案1か案2か
+}
+
 export interface DailyLog {
   id: string;
   taskId: string;
