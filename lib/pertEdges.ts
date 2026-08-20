@@ -18,6 +18,22 @@ export interface PertDependencyEdge {
   };
 }
 
+/**
+ * 資源依存は描画するが、作業の構造を決める dagre レイアウトには含めない。
+ */
+export const getPertLayoutEdges = <TEdge extends { data?: unknown }>(
+  edges: readonly TEdge[],
+): TEdge[] =>
+  edges.filter((edge) => {
+    const edgeData = edge.data;
+    return !(
+      typeof edgeData === "object" &&
+      edgeData !== null &&
+      "isResourceEdge" in edgeData &&
+      edgeData.isResourceEdge === true
+    );
+  });
+
 const createPertDependencyEdge = (
   predecessor: PertTaskForDependencyEdges,
   task: PertTaskForDependencyEdges,

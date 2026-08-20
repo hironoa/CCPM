@@ -3,6 +3,7 @@ import test from "node:test";
 
 import {
   buildPertDependencyEdges,
+  getPertLayoutEdges,
   type PertTaskForDependencyEdges,
 } from "./pertEdges.ts";
 
@@ -76,4 +77,25 @@ test("同じタスク対の論理依存と資源依存は別IDのエッジとし
       },
     },
   ]);
+});
+
+test("レイアウト入力から資源依存だけを除外し、描画用エッジは全数保持する", () => {
+  const drawingEdges = [
+    { id: "e-task-a-task-b", data: { isResourceEdge: false } },
+    { id: "e-res-task-a-task-b", data: { isResourceEdge: true } },
+    { id: "e-start-task-a", data: {} },
+    { id: "e-task-b-goal" },
+  ];
+
+  const layoutEdges = getPertLayoutEdges(drawingEdges);
+
+  assert.deepEqual(
+    layoutEdges.map((edge) => edge.id),
+    ["e-task-a-task-b", "e-start-task-a", "e-task-b-goal"],
+  );
+  assert.equal(drawingEdges.length, 4);
+  assert.equal(
+    drawingEdges.filter((edge) => edge.data?.isResourceEdge === true).length,
+    1,
+  );
 });
