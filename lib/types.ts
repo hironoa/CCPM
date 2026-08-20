@@ -1,0 +1,124 @@
+/**
+ * ドメインの型定義。
+ *
+ * `lib/scheduling/` から参照するため store.ts から切り出した。ここに store.ts を
+ * import してはならない。循環参照になる。
+ *
+ * 既存の import を壊さないよう、`lib/store.ts` はこれらを再 export している。
+ * `SaveState` / `SaveFailure` / `State` はストア固有の関心事なので移していない。
+ */
+import type { RevisionVector } from "./collaboration/types.ts";
+
+export type TaskStatus = "todo" | "in_progress" | "on_hold" | "done";
+export type TaskType = "regular" | "project_buffer" | "feeding_buffer";
+
+export interface TaskIssue {
+  id: string;
+  text: string;
+  status: "active" | "resolved";
+  createdAt: string;
+}
+
+export interface Task {
+  id: string;
+  name: string;
+  duration: number; // in hours (not days)
+  status: TaskStatus;
+  type: TaskType;
+  predecessors: string[]; // task ids
+  /** autoSchedule が生成する資源都合の依存。論理依存と混ぜない。 */
+  resourcePredecessors?: string[];
+  resourceId?: string;
+  progress: number; // 0 to 100
+  onHoldReason?: string;
+  isTodayFocus?: boolean;
+  comments?: { id: string; text: string; createdAt: string }[];
+  issues?: TaskIssue[];
+  actualDuration?: number; // 実績工数
+  remainingDuration?: number; // 残り工数
+  originalEstimate?: number; // 自動計画前の元の見積もり(CCPMの安全余裕算出用)
+  originalBufferDuration?: number; // Project buffer total hours (for UI)
+  parentId?: string; // For nested WBS
+  isExpanded?: boolean;
+  manualStartDate?: Date; // 手動配置用オフセット
+  manualEndDate?: Date; // 手動配置用の終了日
+  position?: { x: number; y: number }; // PERT図での明示的な座標
+  // Calculated fields
+  startDate?: Date;
+  endDate?: Date;
+  earlyStart?: Date;
+  earlyFinish?: Date;
+  lateStart?: Date;
+  lateFinish?: Date;
+  slack?: number;
+  isCritical?: boolean;
+  calculatedFeedingBuffer?: number;
+}
+
+export const getTaskPredecessorIds = (
+  task: Pick<Task, "predecessors" | "resourcePredecessors">,
+) => [...task.predecessors, ...(task.resourcePredecessors ?? [])];
+
+export interface Resource {
+  id: string;
+  globalUserId?: string;
+  name: string;
+  capacity: number; // 1日あたりの稼働時間。同時実行できるタスク数の上限ではない
+  productivity?: number; // >1 means higher productivity, completing 1h standard work in <1h
+  role?: string;
+}
+
+export interface DailyLog {
+  id: string;
+  taskId: string;
+  date: string; // YYYY-MM-DD
+  hours: number;
+  startTime?: number; // Added for schedule view
+  resourceId?: string; // Who logged the hours
+}
+
+export interface TaskStatusLog {
+  id: string;
+  taskId: string;
+  date: string;
+  progress: number;
+  remainingDuration: number;
+}
+
+export interface DailyScrumRecord {
+  date: string; // YYYY-MM-DD
+  resourcePlans: Record<string, {
+    plannedTaskIds: string[];
+    blockedTaskIds: string[];
+  }>;
+  goals: Record<string, string>; // taskId -> goal string for this specific day
+}
+
+export interface ColumnDef {
+  id: string;
+  label: string;
+  width: number;
+  visible: boolean;
+}
+
+export interface ProjectVersion {
+  id: string;
+  timestamp: string;
+  author: string;
+  message: string;
+  data: any;
+  operationIds?: string[];
+  revision?: RevisionVector;
+}
+
+export interface ProjectInfo {
+  id: string;
+  name: string;
+}
+
+export interface GlobalUser {
+  id: string;
+  name: string;
+  role?: string;
+  defaultCapacity?: number;
+}

@@ -12,6 +12,7 @@
     "start": "next start",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
+    "golden:capture": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types scripts/capture-golden-master.ts",
     "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types --test $(find lib -name '*.test.ts' -type f)",
     "test:html": "node --test scripts/verify-standalone-html.test.mjs scripts/publish-standalone-html.test.mjs"
   },

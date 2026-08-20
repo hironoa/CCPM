@@ -1,0 +1,638 @@
+{
+  "Asia/Tokyo / 直列3タスク・担当者1人": [
+    {
+      "id": "t1",
+      "type": "regular",
+      "duration": 8,
+      "predecessors": [],
+      "resourcePredecessors": [],
+      "earlyStart": "2026-01-04T15:00:00.000Z",
+      "earlyFinish": "2026-01-05T15:00:00.000Z",
+      "lateStart": "2026-01-04T15:00:00.000Z",
+      "lateFinish": "2026-01-05T15:00:00.000Z",
+      "slack": 0,
+      "isCritical": true,
+      "manualStartDate": "2026-01-04T15:00:00.000Z",
+      "manualEndDate": null
+    },
+    {
+      "id": "t2",
+      "type": "regular",
+      "duration": 8,
+      "predecessors": [
+        "t1"
+      ],
+      "resourcePredecessors": [],
+      "earlyStart": "2026-01-05T15:00:00.000Z",
+      "earlyFinish": "2026-01-06T15:00:00.000Z",
+      "lateStart": "2026-01-05T15:00:00.000Z",
+      "lateFinish": "2026-01-06T15:00:00.000Z",
+      "slack": 0,
+      "isCritical": true,
+      "manualStartDate": "2026-01-05T15:00:00.000Z",
+      "manualEndDate": null
+    },
+    {
+      "id": "t3",
+      "type": "regular",
+      "duration": 8,
+      "predecessors": [
+        "t2"
+      ],
+      "resourcePredecessors": [],
+      "earlyStart": "2026-01-06T15:00:00.000Z",
+      "earlyFinish": "2026-01-07T15:00:00.000Z",
+      "lateStart": "2026-01-06T15:00:00.000Z",
+      "lateFinish": "2026-01-07T15:00:00.000Z",
+      "slack": 0,
+      "isCritical": true,
+      "manualStartDate": "2026-01-06T15:00:00.000Z",
+      "manualEndDate": null
+    }
+  ],
+  "Asia/Tokyo / 並列2タスク・担当者2人": [
+    {
+      "id": "t1",
+      "type": "regular",
+      "duration": 8,
+      "predecessors": [],
+      "resourcePredecessors": [],
+      "earlyStart": "2026-01-04T15:00:00.000Z",
+      "earlyFinish": "2026-01-05T15:00:00.000Z",
+      "lateStart": "2026-01-04T15:00:00.000Z",
+      "lateFinish": "2026-01-05T15:00:00.000Z",
+      "slack": 0,
+      "isCritical": true,
+      "manualStartDate": "2026-01-04T15:00:00.000Z",
+      "manualEndDate": null
+    },
+    {
+      "id": "t2",
+      "type": "regular",
+      "duration": 8,
+      "predecessors": [],
+      "resourcePredecessors": [],
+      "earlyStart": "2026-01-04T15:00:00.000Z",
+      "earlyFinish": "2026-01-05T15:00:00.000Z",
+      "lateStart": "2026-01-04T15:00:00.000Z",
+      "lateFinish": "2026-01-05T15:00:00.000Z",
+      "slack": 0,
+      "isCritical": true,
+      "manualStartDate": "2026-01-04T15:00:00.000Z",
+      "manualEndDate": null
+    }
+  ],
+  "Asia/Tokyo / 並列2タスク・担当者1人": [
+    {
+      "id": "t1",
+      "type": "regular",
+      "duration": 8,
+      "predecessors": [],
+      "resourcePredecessors": [],
+      "earlyStart": "2026-01-04T15:00:00.000Z",
+      "earlyFinish": "2026-01-05T15:00:00.000Z",
+      "lateStart": "2026-01-04T15:00:00.000Z",
+      "lateFinish": "2026-01-05T15:00:00.000Z",
+      "slack": 0,
+      "isCritical": true,
+      "manualStartDate": "2026-01-04T15:00:00.000Z",
+      "manualEndDate": null
+    },
+    {
+      "id": "t2",
+      "type": "regular",
+      "duration": 8,
+      "predecessors": [],
+      "resourcePredecessors": [
+        "t1"
+      ],
+      "earlyStart": "2026-01-05T15:00:00.000Z",
+      "earlyFinish": "2026-01-06T15:00:00.000Z",
+      "lateStart": "2026-01-05T15:00:00.000Z",
+      "lateFinish": "2026-01-06T15:00:00.000Z",
+      "slack": 0,
+      "isCritical": true,
+      "manualStartDate": "2026-01-05T15:00:00.000Z",
+      "manualEndDate": null
+    }
+  ],
+  "Asia/Tokyo / 2本の枝が1タスクへ合流": [
+    {
+      "id": "feeding_buffer#0:feeding_buffer|4|right1",
+      "type": "feeding_buffer",
+      "duration": 4,
+      "predecessors": [
+        "right1"
+      ],
+      "resourcePredecessors": [],
+      "earlyStart": "2026-01-06T15:00:00.000Z",
+      "earlyFinish": "2026-01-07T03:00:00.000Z",
+      "lateStart": "2026-01-13T03:00:00.000Z",
+      "lateFinish": "2026-01-13T15:00:00.000Z",
+      "slack": 6.5,
+      "isCritical": false,
+      "manualStartDate": null,
+      "manualEndDate": null
+    },
+    {
+      "id": "left1",
+      "type": "regular",
+      "duration": 24,
+      "predecessors": [
+        "root"
+      ],
+      "resourcePredecessors": [],
+      "earlyStart": "2026-01-05T15:00:00.000Z",
+      "earlyFinish": "2026-01-08T15:00:00.000Z",
+      "lateStart": "2026-01-05T15:00:00.000Z",
+      "lateFinish": "2026-01-08T15:00:00.000Z",
+      "slack": 0,
+      "isCritical": true,
+      "manualStartDate": "2026-01-05T15:00:00.000Z",
+      "manualEndDate": null
+    },
+    {
+      "id": "left2",
+      "type": "regular",
+      "duration": 16,
+      "predecessors": [
+        "left1"
+      ],
+      "resourcePredecessors": [],
+      "earlyStart": "2026-01-08T15:00:00.000Z",
+      "earlyFinish": "2026-01-13T15:00:00.000Z",
+      "lateStart": "2026-01-08T15:00:00.000Z",
+      "lateFinish": "2026-01-13T15:00:00.000Z",
+      "slack": 0,
+      "isCritical": true,
+      "manualStartDate": "2026-01-08T15:00:00.000Z",
+      "manualEndDate": null
+    },
+    {
+      "id": "merge",
+      "type": "regular",
+      "duration": 8,
+      "predecessors": [
+        "feeding_buffer#0:feeding_buffer|4|right1",
+        "left2"
+      ],
+      "resourcePredecessors": [],
+      "earlyStart": "2026-01-13T15:00:00.000Z",
+      "earlyFinish": "2026-01-14T15:00:00.000Z",
+      "lateStart": "2026-01-13T15:00:00.000Z",
+      "lateFinish": "2026-01-14T15:00:00.000Z",
+      "slack": 0,
+      "isCritical": true,
+      "manualStartDate": "2026-01-13T15:00:00.000Z",
+      "manualEndDate": null
+    },
+    {
+      "id": "right1",
+      "type": "regular",
+      "duration": 8,
+      "predecessors": [
+        "root"
+      ],
+      "resourcePredecessors": [],
+      "earlyStart": "2026-01-05T15:00:00.000Z",
+      "earlyFinish": "2026-01-06T15:00:00.000Z",
+      "lateStart": "2026-01-09T03:00:00.000Z",
+      "lateFinish": "2026-01-13T03:00:00.000Z",
+      "slack": 6.5,
+      "isCritical": false,
+      "manualStartDate": "2026-01-05T15:00:00.000Z",
+      "manualEndDate": null
+    },
+    {
+      "id": "root",
+      "type": "regular",
+      "duration": 8,
+      "predecessors": [],
+      "resourcePredecessors": [],
+      "earlyStart": "2026-01-04T15:00:00.000Z",
+      "earlyFinish": "2026-01-05T15:00:00.000Z",
+      "lateStart": "2026-01-04T15:00:00.000Z",
+      "lateFinish": "2026-01-05T15:00:00.000Z",
+      "slack": 0,
+      "isCritical": true,
+      "manualStartDate": "2026-01-04T15:00:00.000Z",
+      "manualEndDate": null
+    }
+  ],
+  "Asia/Tokyo / 週末と祝日をまたぐ": [
+    {
+      "id": "t1",
+      "type": "regular",
+      "duration": 40,
+      "predecessors": [],
+      "resourcePredecessors": [],
+      "earlyStart": "2026-01-08T15:00:00.000Z",
+      "earlyFinish": "2026-01-16T15:00:00.000Z",
+      "lateStart": "2026-01-08T15:00:00.000Z",
+      "lateFinish": "2026-01-18T15:00:00.000Z",
+      "slack": 2,
+      "isCritical": false,
+      "manualStartDate": "2026-01-08T15:00:00.000Z",
+      "manualEndDate": null
+    },
+    {
+      "id": "t2",
+      "type": "regular",
+      "duration": 16,
+      "predecessors": [
+        "t1"
+      ],
+      "resourcePredecessors": [],
+      "earlyStart": "2026-01-18T15:00:00.000Z",
+      "earlyFinish": "2026-01-20T15:00:00.000Z",
+      "lateStart": "2026-01-18T15:00:00.000Z",
+      "lateFinish": "2026-01-20T15:00:00.000Z",
+      "slack": 0,
+      "isCritical": true,
+      "manualStartDate": "2026-01-18T15:00:00.000Z",
+      "manualEndDate": null
+    }
+  ],
+  "Asia/Tokyo / 担当者未設定を含む": [
+    {
+      "id": "assigned1",
+      "type": "regular",
+      "duration": 8,
+      "predecessors": [],
+      "resourcePredecessors": [],
+      "earlyStart": "2026-01-04T15:00:00.000Z",
+      "earlyFinish": "2026-01-05T15:00:00.000Z",
+      "lateStart": "2026-01-04T15:00:00.000Z",
+      "lateFinish": "2026-01-05T15:00:00.000Z",
+      "slack": 0,
+      "isCritical": true,
+      "manualStartDate": "2026-01-04T15:00:00.000Z",
+      "manualEndDate": null
+    },
+    {
+      "id": "assigned2",
+      "type": "regular",
+      "duration": 8,
+      "predecessors": [],
+      "resourcePredecessors": [
+        "assigned1"
+      ],
+      "earlyStart": "2026-01-05T15:00:00.000Z",
+      "earlyFinish": "2026-01-06T15:00:00.000Z",
+      "lateStart": "2026-01-05T15:00:00.000Z",
+      "lateFinish": "2026-01-06T15:00:00.000Z",
+      "slack": 0,
+      "isCritical": true,
+      "manualStartDate": "2026-01-05T15:00:00.000Z",
+      "manualEndDate": null
+    },
+    {
+      "id": "unassigned1",
+      "type": "regular",
+      "duration": 8,
+      "predecessors": [],
+      "resourcePredecessors": [],
+      "earlyStart": "2026-01-04T15:00:00.000Z",
+      "earlyFinish": "2026-01-05T15:00:00.000Z",
+      "lateStart": "2026-01-05T15:00:00.000Z",
+      "lateFinish": "2026-01-06T15:00:00.000Z",
+      "slack": 1,
+      "isCritical": false,
+      "manualStartDate": "2026-01-04T15:00:00.000Z",
+      "manualEndDate": null
+    },
+    {
+      "id": "unassigned2",
+      "type": "regular",
+      "duration": 8,
+      "predecessors": [],
+      "resourcePredecessors": [],
+      "earlyStart": "2026-01-05T15:00:00.000Z",
+      "earlyFinish": "2026-01-06T15:00:00.000Z",
+      "lateStart": "2026-01-05T15:00:00.000Z",
+      "lateFinish": "2026-01-06T15:00:00.000Z",
+      "slack": 0,
+      "isCritical": true,
+      "manualStartDate": "2026-01-05T15:00:00.000Z",
+      "manualEndDate": null
+    }
+  ],
+  "America/Los_Angeles / 直列3タスク・担当者1人": [
+    {
+      "id": "t1",
+      "type": "regular",
+      "duration": 8,
+      "predecessors": [],
+      "resourcePredecessors": [],
+      "earlyStart": "2026-01-05T08:00:00.000Z",
+      "earlyFinish": "2026-01-06T08:00:00.000Z",
+      "lateStart": "2026-01-05T08:00:00.000Z",
+      "lateFinish": "2026-01-06T08:00:00.000Z",
+      "slack": 0,
+      "isCritical": true,
+      "manualStartDate": "2026-01-05T08:00:00.000Z",
+      "manualEndDate": null
+    },
+    {
+      "id": "t2",
+      "type": "regular",
+      "duration": 8,
+      "predecessors": [
+        "t1"
+      ],
+      "resourcePredecessors": [],
+      "earlyStart": "2026-01-06T08:00:00.000Z",
+      "earlyFinish": "2026-01-07T08:00:00.000Z",
+      "lateStart": "2026-01-06T08:00:00.000Z",
+      "lateFinish": "2026-01-07T08:00:00.000Z",
+      "slack": 0,
+      "isCritical": true,
+      "manualStartDate": "2026-01-06T08:00:00.000Z",
+      "manualEndDate": null
+    },
+    {
+      "id": "t3",
+      "type": "regular",
+      "duration": 8,
+      "predecessors": [
+        "t2"
+      ],
+      "resourcePredecessors": [],
+      "earlyStart": "2026-01-07T08:00:00.000Z",
+      "earlyFinish": "2026-01-08T08:00:00.000Z",
+      "lateStart": "2026-01-07T08:00:00.000Z",
+      "lateFinish": "2026-01-08T08:00:00.000Z",
+      "slack": 0,
+      "isCritical": true,
+      "manualStartDate": "2026-01-07T08:00:00.000Z",
+      "manualEndDate": null
+    }
+  ],
+  "America/Los_Angeles / 並列2タスク・担当者2人": [
+    {
+      "id": "t1",
+      "type": "regular",
+      "duration": 8,
+      "predecessors": [],
+      "resourcePredecessors": [],
+      "earlyStart": "2026-01-05T08:00:00.000Z",
+      "earlyFinish": "2026-01-06T08:00:00.000Z",
+      "lateStart": "2026-01-05T08:00:00.000Z",
+      "lateFinish": "2026-01-06T08:00:00.000Z",
+      "slack": 0,
+      "isCritical": true,
+      "manualStartDate": "2026-01-05T08:00:00.000Z",
+      "manualEndDate": null
+    },
+    {
+      "id": "t2",
+      "type": "regular",
+      "duration": 8,
+      "predecessors": [],
+      "resourcePredecessors": [],
+      "earlyStart": "2026-01-05T08:00:00.000Z",
+      "earlyFinish": "2026-01-06T08:00:00.000Z",
+      "lateStart": "2026-01-05T08:00:00.000Z",
+      "lateFinish": "2026-01-06T08:00:00.000Z",
+      "slack": 0,
+      "isCritical": true,
+      "manualStartDate": "2026-01-05T08:00:00.000Z",
+      "manualEndDate": null
+    }
+  ],
+  "America/Los_Angeles / 並列2タスク・担当者1人": [
+    {
+      "id": "t1",
+      "type": "regular",
+      "duration": 8,
+      "predecessors": [],
+      "resourcePredecessors": [],
+      "earlyStart": "2026-01-05T08:00:00.000Z",
+      "earlyFinish": "2026-01-06T08:00:00.000Z",
+      "lateStart": "2026-01-05T08:00:00.000Z",
+      "lateFinish": "2026-01-06T08:00:00.000Z",
+      "slack": 0,
+      "isCritical": true,
+      "manualStartDate": "2026-01-05T08:00:00.000Z",
+      "manualEndDate": null
+    },
+    {
+      "id": "t2",
+      "type": "regular",
+      "duration": 8,
+      "predecessors": [],
+      "resourcePredecessors": [
+        "t1"
+      ],
+      "earlyStart": "2026-01-06T08:00:00.000Z",
+      "earlyFinish": "2026-01-07T08:00:00.000Z",
+      "lateStart": "2026-01-06T08:00:00.000Z",
+      "lateFinish": "2026-01-07T08:00:00.000Z",
+      "slack": 0,
+      "isCritical": true,
+      "manualStartDate": "2026-01-06T08:00:00.000Z",
+      "manualEndDate": null
+    }
+  ],
+  "America/Los_Angeles / 2本の枝が1タスクへ合流": [
+    {
+      "id": "feeding_buffer#0:feeding_buffer|4|right1",
+      "type": "feeding_buffer",
+      "duration": 4,
+      "predecessors": [
+        "right1"
+      ],
+      "resourcePredecessors": [],
+      "earlyStart": "2026-01-07T08:00:00.000Z",
+      "earlyFinish": "2026-01-07T20:00:00.000Z",
+      "lateStart": "2026-01-13T20:00:00.000Z",
+      "lateFinish": "2026-01-14T08:00:00.000Z",
+      "slack": 6.5,
+      "isCritical": false,
+      "manualStartDate": null,
+      "manualEndDate": null
+    },
+    {
+      "id": "left1",
+      "type": "regular",
+      "duration": 24,
+      "predecessors": [
+        "root"
+      ],
+      "resourcePredecessors": [],
+      "earlyStart": "2026-01-06T08:00:00.000Z",
+      "earlyFinish": "2026-01-09T08:00:00.000Z",
+      "lateStart": "2026-01-06T08:00:00.000Z",
+      "lateFinish": "2026-01-09T08:00:00.000Z",
+      "slack": 0,
+      "isCritical": true,
+      "manualStartDate": "2026-01-06T08:00:00.000Z",
+      "manualEndDate": null
+    },
+    {
+      "id": "left2",
+      "type": "regular",
+      "duration": 16,
+      "predecessors": [
+        "left1"
+      ],
+      "resourcePredecessors": [],
+      "earlyStart": "2026-01-09T08:00:00.000Z",
+      "earlyFinish": "2026-01-14T08:00:00.000Z",
+      "lateStart": "2026-01-09T08:00:00.000Z",
+      "lateFinish": "2026-01-14T08:00:00.000Z",
+      "slack": 0,
+      "isCritical": true,
+      "manualStartDate": "2026-01-09T08:00:00.000Z",
+      "manualEndDate": null
+    },
+    {
+      "id": "merge",
+      "type": "regular",
+      "duration": 8,
+      "predecessors": [
+        "feeding_buffer#0:feeding_buffer|4|right1",
+        "left2"
+      ],
+      "resourcePredecessors": [],
+      "earlyStart": "2026-01-14T08:00:00.000Z",
+      "earlyFinish": "2026-01-15T08:00:00.000Z",
+      "lateStart": "2026-01-14T08:00:00.000Z",
+      "lateFinish": "2026-01-15T08:00:00.000Z",
+      "slack": 0,
+      "isCritical": true,
+      "manualStartDate": "2026-01-14T08:00:00.000Z",
+      "manualEndDate": null
+    },
+    {
+      "id": "right1",
+      "type": "regular",
+      "duration": 8,
+      "predecessors": [
+        "root"
+      ],
+      "resourcePredecessors": [],
+      "earlyStart": "2026-01-06T08:00:00.000Z",
+      "earlyFinish": "2026-01-07T08:00:00.000Z",
+      "lateStart": "2026-01-09T20:00:00.000Z",
+      "lateFinish": "2026-01-13T20:00:00.000Z",
+      "slack": 6.5,
+      "isCritical": false,
+      "manualStartDate": "2026-01-06T08:00:00.000Z",
+      "manualEndDate": null
+    },
+    {
+      "id": "root",
+      "type": "regular",
+      "duration": 8,
+      "predecessors": [],
+      "resourcePredecessors": [],
+      "earlyStart": "2026-01-05T08:00:00.000Z",
+      "earlyFinish": "2026-01-06T08:00:00.000Z",
+      "lateStart": "2026-01-05T08:00:00.000Z",
+      "lateFinish": "2026-01-06T08:00:00.000Z",
+      "slack": 0,
+      "isCritical": true,
+      "manualStartDate": "2026-01-05T08:00:00.000Z",
+      "manualEndDate": null
+    }
+  ],
+  "America/Los_Angeles / 週末と祝日をまたぐ": [
+    {
+      "id": "t1",
+      "type": "regular",
+      "duration": 40,
+      "predecessors": [],
+      "resourcePredecessors": [],
+      "earlyStart": "2026-01-09T08:00:00.000Z",
+      "earlyFinish": "2026-01-17T08:00:00.000Z",
+      "lateStart": "2026-01-09T08:00:00.000Z",
+      "lateFinish": "2026-01-19T08:00:00.000Z",
+      "slack": 2,
+      "isCritical": false,
+      "manualStartDate": "2026-01-09T08:00:00.000Z",
+      "manualEndDate": null
+    },
+    {
+      "id": "t2",
+      "type": "regular",
+      "duration": 16,
+      "predecessors": [
+        "t1"
+      ],
+      "resourcePredecessors": [],
+      "earlyStart": "2026-01-19T08:00:00.000Z",
+      "earlyFinish": "2026-01-21T08:00:00.000Z",
+      "lateStart": "2026-01-19T08:00:00.000Z",
+      "lateFinish": "2026-01-21T08:00:00.000Z",
+      "slack": 0,
+      "isCritical": true,
+      "manualStartDate": "2026-01-19T08:00:00.000Z",
+      "manualEndDate": null
+    }
+  ],
+  "America/Los_Angeles / 担当者未設定を含む": [
+    {
+      "id": "assigned1",
+      "type": "regular",
+      "duration": 8,
+      "predecessors": [],
+      "resourcePredecessors": [],
+      "earlyStart": "2026-01-05T08:00:00.000Z",
+      "earlyFinish": "2026-01-06T08:00:00.000Z",
+      "lateStart": "2026-01-05T08:00:00.000Z",
+      "lateFinish": "2026-01-06T08:00:00.000Z",
+      "slack": 0,
+      "isCritical": true,
+      "manualStartDate": "2026-01-05T08:00:00.000Z",
+      "manualEndDate": null
+    },
+    {
+      "id": "assigned2",
+      "type": "regular",
+      "duration": 8,
+      "predecessors": [],
+      "resourcePredecessors": [
+        "assigned1"
+      ],
+      "earlyStart": "2026-01-06T08:00:00.000Z",
+      "earlyFinish": "2026-01-07T08:00:00.000Z",
+      "lateStart": "2026-01-06T08:00:00.000Z",
+      "lateFinish": "2026-01-07T08:00:00.000Z",
+      "slack": 0,
+      "isCritical": true,
+      "manualStartDate": "2026-01-06T08:00:00.000Z",
+      "manualEndDate": null
+    },
+    {
+      "id": "unassigned1",
+      "type": "regular",
+      "duration": 8,
+      "predecessors": [],
+      "resourcePredecessors": [],
+      "earlyStart": "2026-01-05T08:00:00.000Z",
+      "earlyFinish": "2026-01-06T08:00:00.000Z",
+      "lateStart": "2026-01-06T08:00:00.000Z",
+      "lateFinish": "2026-01-07T08:00:00.000Z",
+      "slack": 1,
+      "isCritical": false,
+      "manualStartDate": "2026-01-05T08:00:00.000Z",
+      "manualEndDate": null
+    },
+    {
+      "id": "unassigned2",
+      "type": "regular",
+      "duration": 8,
+      "predecessors": [],
+      "resourcePredecessors": [],
+      "earlyStart": "2026-01-06T08:00:00.000Z",
+      "earlyFinish": "2026-01-07T08:00:00.000Z",
+      "lateStart": "2026-01-06T08:00:00.000Z",
+      "lateFinish": "2026-01-07T08:00:00.000Z",
+      "slack": 0,
+      "isCritical": true,
+      "manualStartDate": "2026-01-06T08:00:00.000Z",
+      "manualEndDate": null
+    }
+  ]
+}

@@ -33,12 +33,21 @@
 
 純粋な関数に移せば、9回の `set` は素直な関数呼び出しの連なりになります。
 
-### 日付ユーティリティは既に純粋
+### 日付ユーティリティ
 
 `isWorkingDay` / `snapToWorkingDay` / `snapToWorkingDayBackward` / `addWorkingHoursMs` /
-`subWorkingHoursMs` / `getWorkingHoursDiff`（`lib/store.ts:326-434`）は既にトップレベルの
-純関数として export されています。そのまま移設できます。`japanese-holidays` への依存を
-持つのはこの一群だけです。
+`subWorkingHoursMs` / `getWorkingHoursDiff`（`lib/store.ts:326-460`）はトップレベルの
+export です。`japanese-holidays` への依存を持つのはこの一群だけです。
+
+> **訂正（2026-08-21）**: 当初この節は「既に純粋」と書いていましたが、**誤りでした。**
+> `addWorkingHoursMs` / `subWorkingHoursMs` / `getWorkingHoursDiff` の3つは、
+> 稼働時間が引数で渡されなかった場合に `useStore.getState().workingHoursPerDay` へ
+> 落ちる隠れたストア依存を持っています。そのまま移設すると
+> `calendar.ts` → `store.ts` → `calendar.ts` の循環参照になります。
+>
+> 第1段では、既定値の供給元を差し替え可能にする形（`setWorkingHoursPerDayProvider`）で
+> 依存を断ちました。呼び出し側の振る舞いは変えていません。配線は store.ts の読み込み時に
+> 行われます。
 
 ## 2. 提案する構成
 
