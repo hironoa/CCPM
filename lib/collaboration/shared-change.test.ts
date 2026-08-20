@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import type { CollaborativePersistenceAdapter } from "../storage/collaborative-types.ts";
 import type { PersistenceAdapter } from "../storage/types.ts";
 import { applyProjectOperations, applyWorkspaceOperations, commitProjectChange, commitWorkspaceChange, createConflictResolutionOperation, diffProjectData } from "./shared-change.ts";
 import type { OperationOutbox } from "./outbox.ts";
@@ -10,6 +11,16 @@ const baseAdapter = (): PersistenceAdapter => ({
   listProjects: async () => [], loadProject: async () => null,
   saveProject: async () => undefined, deleteProject: async () => undefined,
   loadGlobalUsers: async () => [], saveGlobalUsers: async () => undefined,
+});
+
+const collaborativeAdapter = (): CollaborativePersistenceAdapter => ({
+  ...baseAdapter(), supportsCollaboration: true,
+  listHeads: async () => [], readOperations: async () => [],
+  appendOperations: async () => ({
+    deviceId: "d1", deviceSequence: 1, revision: {}, segment: 1,
+    operationCount: 0, updatedAt: "",
+  }),
+  listSnapshots: async () => [], writeSnapshot: async () => undefined,
 });
 
 const context = {
@@ -31,7 +42,7 @@ test("プロジェクトpayload差分をcreate・update・delete操作へ変換�
 });
 
 test("共同編集時はproject JSONを書かずoutboxへ保存する", async () => {
-  const adapter = { ...baseAdapter(), supportsCollaboration: true as const };
+  const adapter = collaborativeAdapter();
   let legacySaves = 0;
   adapter.saveProject = async () => { legacySaves += 1; };
   const queued: string[] = [];
@@ -80,7 +91,7 @@ test("workspace変更を共同編集outboxへ保存する", async () => {
     listPending: async () => [], markSent: async () => undefined, discardGeneration: async () => 0,
   };
   await commitWorkspaceChange({
-    adapter: { ...baseAdapter(), supportsCollaboration: true as const },
+    adapter: collaborativeAdapter(),
     outbox,
     actorId: "u1", deviceId: "d1", deviceSequence: 1, revision: {},
     entityType: "project", entityId: "p1", action: "create", changes: { name: "P1" },
@@ -91,11 +102,14 @@ test("workspace変更を共同編集outboxへ保存する", async () => {
 test("workspace remote操作をプロジェクト一覧へ反映する", async () => {
   const outbox: OperationOutbox = { enqueue: async () => undefined, listPending: async () => [], markSent: async () => undefined, discardGeneration: async () => 0 };
   const operation = await commitWorkspaceChange({
-    adapter: { ...baseAdapter(), supportsCollaboration: true as const }, outbox,
+    adapter: collaborativeAdapter(), outbox,
     actorId: "u1", deviceId: "d1", deviceSequence: 1, revision: {},
     entityType: "project", entityId: "p2", action: "create", changes: { name: "P2" },
   });
-  const result = applyWorkspaceOperations({ projects: [{ id: "p1", name: "P1" }], globalUsers: [] }, [operation!]);
+  const workspace: { projects: Array<{ id: string; name: string }>; globalUsers: Array<{ id: string }> } = {
+    projects: [{ id: "p1", name: "P1" }], globalUsers: [],
+  };
+  const result = applyWorkspaceOperations(workspace, [operation!]);
   assert.deepEqual(result.data.projects, [{ id: "p1", name: "P1" }, { id: "p2", name: "P2" }]);
 });
 

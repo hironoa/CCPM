@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { executeMigration, migrationSummary, planMigration, type MigrationWriter } from "./migration.ts";
+import { executeMigration, migrationSummary, planMigration, type LegacyWorkspace, type MigrationWriter } from "./migration.ts";
 
-const legacy = {
+const legacy: LegacyWorkspace = {
   projectId: "p1", projectName: "Project", globalUsers: [{ id: "u1", name: "Alice" }],
   data: {
     tasks: [{ id: "t1", name: "Task", isExpanded: true }],

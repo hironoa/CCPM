@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import type { CollaborationOperation } from "./types.ts";
-import { applyOperations } from "./merge.ts";
+import { applyOperations, type CollaborationData } from "./merge.ts";
 
 const operation = (
   operationId: string,
@@ -51,7 +51,7 @@ test("同一タスクの別項目と別タスクは競合しない", () => {
 });
 
 test("因果的に後の更新は競合せず上書きする", () => {
-  const result = applyOperations({}, [
+  const result = applyOperations<CollaborationData>({}, [
     operation("op-a", "a", 1, { name: "A" }),
     operation("op-b", "b", 1, { name: "B" }, { baseRevision: { a: 1 } }),
   ]);
@@ -60,7 +60,7 @@ test("因果的に後の更新は競合せず上書きする", () => {
 });
 
 test("端末連番が小さい後続更新を古い別端末操作で上書きしない", () => {
-  const result = applyOperations({}, [
+  const result = applyOperations<CollaborationData>({}, [
     operation("op-old", "b", 49, { name: "old" }, {
       baseRevision: { a: 3, b: 46 },
     }),

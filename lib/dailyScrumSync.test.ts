@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 type SyncModule = typeof import("./dailyScrumSync.ts");
+type SyncDailyScrumRecord = SyncModule["syncDailyScrumRecord"];
 
 const loadSyncModule = async (): Promise<Partial<SyncModule>> => {
   try {
@@ -11,9 +12,15 @@ const loadSyncModule = async (): Promise<Partial<SyncModule>> => {
   }
 };
 
+const assertSyncDailyScrumRecord: (
+  syncDailyScrumRecord: SyncDailyScrumRecord | undefined,
+) => asserts syncDailyScrumRecord is SyncDailyScrumRecord = (syncDailyScrumRecord) => {
+  assert.equal(typeof syncDailyScrumRecord, "function");
+};
+
 test("保留タスクを予定から保留へ移し、既存順序と目標を維持する", async () => {
   const { syncDailyScrumRecord } = await loadSyncModule();
-  assert.equal(typeof syncDailyScrumRecord, "function");
+  assertSyncDailyScrumRecord(syncDailyScrumRecord);
 
   const record = {
     date: "2026-07-02",
@@ -42,7 +49,7 @@ test("保留タスクを予定から保留へ移し、既存順序と目標を�
 
 test("保留解除・完了・削除済みタスクを保留一覧から除外する", async () => {
   const { syncDailyScrumRecord } = await loadSyncModule();
-  assert.equal(typeof syncDailyScrumRecord, "function");
+  assertSyncDailyScrumRecord(syncDailyScrumRecord);
 
   const result = syncDailyScrumRecord({
     date: "2026-07-02",
@@ -67,7 +74,7 @@ test("保留解除・完了・削除済みタスクを保留一覧から除外�
 
 test("同期対象に差分がなければ元の記録を返す", async () => {
   const { syncDailyScrumRecord } = await loadSyncModule();
-  assert.equal(typeof syncDailyScrumRecord, "function");
+  assertSyncDailyScrumRecord(syncDailyScrumRecord);
 
   const record = {
     date: "2026-07-02",
@@ -87,7 +94,7 @@ test("同期対象に差分がなければ元の記録を返す", async () => {
 
 test("別担当者の列へ手動追加した予定と保留タスクを維持する", async () => {
   const { syncDailyScrumRecord } = await loadSyncModule();
-  assert.equal(typeof syncDailyScrumRecord, "function");
+  assertSyncDailyScrumRecord(syncDailyScrumRecord);
 
   const result = syncDailyScrumRecord({
     date: "2026-07-02",
