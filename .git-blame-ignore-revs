@@ -1,0 +1,5 @@
+# 内容を変えない一括整形コミット。git blameの対象から外す。
+# 有効化: git config blame.ignoreRevsFile .git-blame-ignore-revs
+
+# style: 改行コードをLFへ統一する
+3ba6610f

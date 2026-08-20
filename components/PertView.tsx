@@ -1,5 +1,9 @@
 "use client";
-import { useStore, Task } from "@/lib/store";
+import { useStore } from "@/lib/store";
+import {
+  buildPertDependencyEdges,
+  getPertLayoutEdges,
+} from "@/lib/pertEdges";
 import {
   ReactFlow,
   MiniMap,
@@ -16,7 +20,7 @@ import {
   addEdge,
   Panel,
   BaseEdge,
-  getBezierPath,
+  getSmoothStepPath,
   EdgeLabelRenderer,
   ReactFlowProvider,
   useReactFlow,
@@ -30,6 +34,15 @@ import { Plus, X, Flame } from "lucide-react";
 const nodeWidth = 240;
 const nodeHeight = 90;
 
+const getMedian = (values: number[]) => {
+  const sortedValues = [...values].sort((a, b) => a - b);
+  const middleIndex = Math.floor(sortedValues.length / 2);
+
+  return sortedValues.length % 2 === 0
+    ? (sortedValues[middleIndex - 1] + sortedValues[middleIndex]) / 2
+    : sortedValues[middleIndex];
+};
+
 const getLayoutedElements = (
   nodes: Node[],
   edges: Edge[],
@@ -39,13 +52,13 @@ const getLayoutedElements = (
   dagreGraph.setDefaultEdgeLabel(() => ({}));
 
   const isHorizontal = direction === "LR";
-  dagreGraph.setGraph({ rankdir: direction, ranksep: 100, nodesep: 60 });
+  dagreGraph.setGraph({ rankdir: direction, ranksep: 110, nodesep: 100 });
 
   nodes.forEach((node) => {
     dagreGraph.setNode(node.id, { width: nodeWidth, height: nodeHeight });
   });
 
-  edges.forEach((edge) => {
+  getPertLayoutEdges(edges).forEach((edge) => {
     dagreGraph.setEdge(edge.source, edge.target);
   });
 
@@ -85,13 +98,15 @@ const CustomDeletableEdge = ({
   target,
   data,
 }: any) => {
-  const [edgePath, labelX, labelY] = getBezierPath({
+  const isResourceEdge = data?.isResourceEdge === true;
+  const [edgePath, labelX, labelY] = getSmoothStepPath({
     sourceX,
     sourceY,
     sourcePosition,
     targetX,
     targetY,
     targetPosition,
+    borderRadius: 8,
   });
 
   const [isHovered, setIsHovered] = useState(false);
@@ -111,6 +126,8 @@ const CustomDeletableEdge = ({
   const showOverlay = selected || isHovered;
 
   const handleDelete = () => {
+    if (isResourceEdge) return;
+
     const targetTaskNode = useStore
       .getState()
       .tasks.find((t) => t.id === target);
@@ -123,10 +140,10 @@ const CustomDeletableEdge = ({
 
   const edgeStyle = {
     ...style,
-    strokeWidth: isHovered
+    strokeWidth: isHovered && !isResourceEdge
       ? (Number(style?.strokeWidth) || 2) + 2
       : style?.strokeWidth,
-    stroke: isHovered ? "#3b82f6" : style?.stroke,
+    stroke: isHovered && !isResourceEdge ? "#3b82f6" : style?.stroke,
   };
 
   return (
@@ -147,39 +164,46 @@ const CustomDeletableEdge = ({
         stroke="transparent"
         strokeWidth={30}
         className="react-flow__edge-interaction"
-        style={{ pointerEvents: "stroke", cursor: "pointer" }}
+        style={{
+          pointerEvents: "stroke",
+          cursor: isResourceEdge ? "default" : "pointer",
+        }}
         onMouseEnter={handleMouseEnter}
         onMouseLeave={handleMouseLeave}
         onContextMenu={(e) => {
+          if (isResourceEdge) return;
+
           e.preventDefault();
           e.stopPropagation();
           handleDelete();
         }}
       />
 
-      <EdgeLabelRenderer>
-        <div
-          onMouseEnter={handleMouseEnter}
-          onMouseLeave={handleMouseLeave}
-          style={{
-            position: "absolute",
-            transform: `translate(-50%, -50%) translate(${labelX}px,${labelY}px)`,
-            pointerEvents: showOverlay ? "all" : "none",
-          }}
-          className={`transition-all duration-200 z-50 ${showOverlay ? "opacity-100 scale-100" : "opacity-0 scale-75"}`}
-        >
-          <button
-            className="w-7 h-7 bg-white border-2 border-slate-300 rounded-full flex items-center justify-center text-slate-500 hover:text-red-500 hover:border-red-500 hover:bg-red-50 transition-all shadow-md cursor-pointer"
-            onClick={(e) => {
-              e.stopPropagation();
-              handleDelete();
+      {!isResourceEdge && (
+        <EdgeLabelRenderer>
+          <div
+            onMouseEnter={handleMouseEnter}
+            onMouseLeave={handleMouseLeave}
+            style={{
+              position: "absolute",
+              transform: `translate(-50%, -50%) translate(${labelX}px,${labelY}px)`,
+              pointerEvents: showOverlay ? "all" : "none",
             }}
-            title="依存関係の削除"
+            className={`transition-all duration-200 z-50 ${showOverlay ? "opacity-100 scale-100" : "opacity-0 scale-75"}`}
           >
-            <X size={14} strokeWidth={2.5} />
-          </button>
-        </div>
-      </EdgeLabelRenderer>
+            <button
+              className="w-7 h-7 bg-white border-2 border-slate-300 rounded-full flex items-center justify-center text-slate-500 hover:text-red-500 hover:border-red-500 hover:bg-red-50 transition-all shadow-md cursor-pointer"
+              onClick={(e) => {
+                e.stopPropagation();
+                handleDelete();
+              }}
+              title="依存関係の削除"
+            >
+              <X size={14} strokeWidth={2.5} />
+            </button>
+          </div>
+        </EdgeLabelRenderer>
+      )}
     </g>
   );
 };
@@ -480,8 +504,10 @@ function PertViewInner() {
     const needsLayout = leafTasks.some((t) => !t.position);
 
     const allPredecessors = new Set(
-      leafTasks.flatMap((t) =>
-        t.predecessors.filter((pId) => leafTaskIds.has(pId)),
+      leafTasks.flatMap((task) =>
+        task.predecessors.filter((predecessorId) =>
+          leafTaskIds.has(predecessorId),
+        ),
       ),
     );
 
@@ -549,62 +575,35 @@ function PertViewInner() {
     rawNodes.push(startNode);
     rawNodes.push(goalNode);
 
-    if (!needsLayout && leafTasks.length > 0) {
-      const xVals = leafTasks
-        .filter((t) => t.position)
-        .map((n) => n.position!.x);
-      const yVals = leafTasks
-        .filter((t) => t.position)
-        .map((n) => n.position!.y);
-      const minX = Math.min(...xVals);
-      const maxX = Math.max(...xVals);
-      const avgY = yVals.reduce((sum, y) => sum + y, 0) / yVals.length;
-
-      startNode.position = { x: minX - 150, y: avgY + nodeHeight / 2 - 30 };
-      goalNode.position = {
-        x: maxX + nodeWidth + 90,
-        y: avgY + nodeHeight / 2 - 30,
-      };
-    }
-
-    const rawEdges: Edge[] = leafTasks.flatMap((task) =>
-      task.predecessors
-        .filter((predId) => leafTaskIds.has(predId))
-        .map((predId) => {
-          const pred = leafTasks.find((t) => t.id === predId);
-          const isCriticalEdge = pred?.isCritical && task.isCritical;
-
-          return {
-            id: `e-${predId}-${task.id}`,
-            source: predId,
-            target: task.id,
-            animated: isCriticalEdge,
-            type: "customDeletableEdge",
-            data: {
-              sourceId: predId,
-              targetId: task.id,
-            },
-            interactionWidth: 20,
-            deletable: true,
-            markerEnd: {
-              type: MarkerType.ArrowClosed,
-              width: 20,
-              height: 20,
-              color: isCriticalEdge ? "#ef4444" : "#94a3b8",
-            },
-            style: {
-              stroke: isCriticalEdge ? "#ef4444" : "#94a3b8",
-              strokeWidth: isCriticalEdge ? 3 : 2,
-            },
-          };
-        }),
+    const rawEdges: Edge[] = buildPertDependencyEdges(leafTasks).map(
+      ({ isResourceEdge, style, ...edge }) => ({
+        ...edge,
+        type: "customDeletableEdge",
+        data: {
+          sourceId: edge.source,
+          targetId: edge.target,
+          isResourceEdge,
+        },
+        interactionWidth: 20,
+        markerEnd: {
+          type: MarkerType.ArrowClosed,
+          width: 20,
+          height: 20,
+          color: style.stroke,
+        },
+        style,
+      }),
     );
 
+    const startTaskIds: string[] = [];
+    const goalTaskIds: string[] = [];
+
     leafTasks.forEach((t) => {
-      const initialPredecessorsInLeafTasks = t.predecessors.filter((pId) =>
-        leafTaskIds.has(pId),
+      const initialPredecessorsInLeafTasks = t.predecessors.filter(
+        (predecessorId) => leafTaskIds.has(predecessorId),
       );
       if (initialPredecessorsInLeafTasks.length === 0) {
+        startTaskIds.push(t.id);
         rawEdges.push({
           id: `e-start-${t.id}`,
           source: "PERT_START",
@@ -619,6 +618,7 @@ function PertViewInner() {
         });
       }
       if (!allPredecessors.has(t.id)) {
+        goalTaskIds.push(t.id);
         rawEdges.push({
           id: `e-${t.id}-goal`,
           source: t.id,
@@ -633,6 +633,34 @@ function PertViewInner() {
         });
       }
     });
+
+    if (!needsLayout && leafTasks.length > 0) {
+      const positionedTasks = leafTasks.filter((task) => task.position);
+      const xVals = positionedTasks.map((task) => task.position!.x);
+      const yByTaskId = new Map(
+        positionedTasks.map((task) => [task.id, task.position!.y]),
+      );
+      const yVals = positionedTasks.map((task) => task.position!.y);
+      const startYVals = startTaskIds
+        .map((taskId) => yByTaskId.get(taskId))
+        .filter((y): y is number => y !== undefined);
+      const goalYVals = goalTaskIds
+        .map((taskId) => yByTaskId.get(taskId))
+        .filter((y): y is number => y !== undefined);
+      const minX = Math.min(...xVals);
+      const maxX = Math.max(...xVals);
+      const startY = getMedian(startYVals.length > 0 ? startYVals : yVals);
+      const goalY = getMedian(goalYVals.length > 0 ? goalYVals : yVals);
+
+      startNode.position = {
+        x: minX - 150,
+        y: startY + nodeHeight / 2 - 30,
+      };
+      goalNode.position = {
+        x: maxX + nodeWidth + 90,
+        y: goalY + nodeHeight / 2 - 30,
+      };
+    }
 
     if (needsLayout && rawNodes.length > 2) {
       const layouted = getLayoutedElements(rawNodes, rawEdges, "LR");
@@ -666,6 +694,8 @@ function PertViewInner() {
   }, []);
 
   const onEdgeContextMenu = useCallback((event: any, edge: any) => {
+    if (edge.data?.isResourceEdge === true) return;
+
     event.preventDefault();
     event.stopPropagation();
     const targetTask = useStore
@@ -685,6 +715,8 @@ function PertViewInner() {
 
   const onEdgesDelete = useCallback((edgesToDelete: Edge[]) => {
     edgesToDelete.forEach((edge) => {
+      if (edge.data?.isResourceEdge === true) return;
+
       const targetTask = useStore
         .getState()
         .tasks.find((t) => t.id === edge.target);
@@ -766,6 +798,37 @@ function PertViewInner() {
             </button>
           </div>
 
+          <div className="mb-4 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs leading-relaxed text-slate-600 space-y-1.5">
+            <p className="flex items-center gap-2">
+              <span className="w-6 border-t-2 border-slate-400" />
+              実線 = 作業の前後関係（利用者が定義した依存）
+            </p>
+            <p className="flex items-start gap-2">
+              <svg
+                aria-hidden="true"
+                className="mt-1 shrink-0"
+                width="24"
+                height="2"
+                viewBox="0 0 24 2"
+              >
+                <line
+                  x1="0"
+                  y1="1"
+                  x2="24"
+                  y2="1"
+                  stroke="#94a3b8"
+                  strokeWidth="2"
+                  strokeDasharray="8 4"
+                />
+              </svg>
+              破線 = 担当者の取り合いによる制約（自動計画が生成。担当を増やせば解消しうる）
+            </p>
+            <p className="flex items-center gap-2 text-red-600">
+              <span className="w-6 border-t-[3px] border-red-500" />
+              赤 = クリティカルチェーン
+            </p>
+          </div>
+
           <details className="mb-4 text-xs text-slate-500 group">
             <summary className="cursor-pointer hover:text-slate-700 font-medium list-none flex items-center gap-1">
               <span className="group-open:rotate-90 transition-transform text-[10px]">
@@ -784,7 +847,7 @@ function PertViewInner() {
               <br />
               ・端の丸をドラッグして依存関係(矢印)を追加。
               <br />
-              ・矢印をホバーして「×」ボタン、または右クリックで依存関係を削除。
+              ・実線の矢印をホバーして「×」ボタン、または右クリックで依存関係を削除。
               <br />
               ・タスクを選択して「BackSpace」でタスク削除。
             </p>
