@@ -93,7 +93,7 @@ export interface Resource {
   id: string;
   globalUserId?: string;
   name: string;
-  capacity: number; // e.g., max tasks per day
+  capacity: number; // 1日あたりの稼働時間。同時実行できるタスク数の上限ではない
   productivity?: number; // >1 means higher productivity, completing 1h standard work in <1h
   role?: string;
 }
