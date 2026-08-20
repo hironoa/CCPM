@@ -1,5 +1,5 @@
-components/WbsView.tsx whitespace=cr-at-eol
-components/TimelineTaskRow.tsx whitespace=cr-at-eol
-components/DashboardView.tsx whitespace=cr-at-eol
-components/KanbanView.tsx whitespace=cr-at-eol
-components/TimesheetView.tsx whitespace=cr-at-eol
+# 改行コードはリポジトリ内・作業ツリーともにLFへ統一する。
+# 既定でテキストとして扱い、チェックアウト時もLFのままにする。
+* text=auto eol=lf
+
+*.png binary
