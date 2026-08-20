@@ -1,6 +1,60 @@
 import { create } from "zustand";
 import { v4 as uuidv4 } from "uuid";
-import JapaneseHolidays from "japanese-holidays";
+// ドメイン型とカレンダー計算は lib/types.ts と lib/scheduling/calendar.ts へ移した。
+// 既存の import（26ファイル）を変更せずに済むよう、ここから再 export する。
+export type {
+  TaskStatus,
+  TaskType,
+  TaskIssue,
+  Task,
+  Resource,
+  DailyLog,
+  TaskStatusLog,
+  DailyScrumRecord,
+  ColumnDef,
+  ProjectVersion,
+  ProjectInfo,
+  GlobalUser,
+} from "./types.ts";
+export { getTaskPredecessorIds } from "./types.ts";
+export {
+  isWorkingDay,
+  snapToWorkingDay,
+  snapToWorkingDayBackward,
+  addWorkingHoursMs,
+  subWorkingHoursMs,
+  getWorkingHoursDiff,
+} from "./scheduling/calendar.ts";
+
+// store.ts の内部でも使うため、値としても取り込む
+import type {
+  TaskStatus,
+  TaskType,
+  TaskIssue,
+  Task,
+  Resource,
+  DailyLog,
+  TaskStatusLog,
+  DailyScrumRecord,
+  ColumnDef,
+  ProjectVersion,
+  ProjectInfo,
+  GlobalUser,
+} from "./types.ts";
+import { getTaskPredecessorIds } from "./types.ts";
+import {
+  isWorkingDay,
+  snapToWorkingDay,
+  snapToWorkingDayBackward,
+  addWorkingHoursMs,
+  subWorkingHoursMs,
+  getWorkingHoursDiff,
+  setWorkingHoursPerDayProvider,
+} from "./scheduling/calendar.ts";
+
+// カレンダー計算は稼働時間の既定値をプロジェクト設定から取る。移設前はストアを直接
+// 読んでいたが、循環参照になるため供給元の差し替えに変えた。ここで配線する。
+setWorkingHoursPerDayProvider(() => useStore.getState().workingHoursPerDay);
 import { isCollaborativeAdapter, storageManager } from "./storage/index.ts";
 import { syncDailyScrumRecord as reconcileDailyScrumRecord } from "./dailyScrumSync.ts";
 import { buildProjectPayload } from "./projectPayload.ts";
@@ -28,8 +82,6 @@ import {
   partitionRemoteOperations,
 } from "./collaboration/editing-guard.ts";
 
-export type TaskStatus = "todo" | "in_progress" | "on_hold" | "done";
-export type TaskType = "regular" | "project_buffer" | "feeding_buffer";
 
 /**
  * 保存の進行状況。
@@ -42,116 +94,6 @@ export interface SaveFailure {
   occurredAt: string;
 }
 
-export interface TaskIssue {
-  id: string;
-  text: string;
-  status: "active" | "resolved";
-  createdAt: string;
-}
-
-export interface Task {
-  id: string;
-  name: string;
-  duration: number; // in hours (not days)
-  status: TaskStatus;
-  type: TaskType;
-  predecessors: string[]; // task ids
-  /** autoSchedule が生成する資源都合の依存。論理依存と混ぜない。 */
-  resourcePredecessors?: string[];
-  resourceId?: string;
-  progress: number; // 0 to 100
-  onHoldReason?: string;
-  isTodayFocus?: boolean;
-  comments?: { id: string; text: string; createdAt: string }[];
-  issues?: TaskIssue[];
-  actualDuration?: number; // 実績工数
-  remainingDuration?: number; // 残り工数
-  originalEstimate?: number; // 自動計画前の元の見積もり(CCPMの安全余裕算出用)
-  originalBufferDuration?: number; // Project buffer total hours (for UI)
-  parentId?: string; // For nested WBS
-  isExpanded?: boolean;
-  manualStartDate?: Date; // 手動配置用オフセット
-  manualEndDate?: Date; // 手動配置用の終了日
-  position?: { x: number; y: number }; // PERT図での明示的な座標
-  // Calculated fields
-  startDate?: Date;
-  endDate?: Date;
-  earlyStart?: Date;
-  earlyFinish?: Date;
-  lateStart?: Date;
-  lateFinish?: Date;
-  slack?: number;
-  isCritical?: boolean;
-  calculatedFeedingBuffer?: number;
-}
-
-export const getTaskPredecessorIds = (
-  task: Pick<Task, "predecessors" | "resourcePredecessors">,
-) => [...task.predecessors, ...(task.resourcePredecessors ?? [])];
-
-export interface Resource {
-  id: string;
-  globalUserId?: string;
-  name: string;
-  capacity: number; // 1日あたりの稼働時間。同時実行できるタスク数の上限ではない
-  productivity?: number; // >1 means higher productivity, completing 1h standard work in <1h
-  role?: string;
-}
-
-export interface DailyLog {
-  id: string;
-  taskId: string;
-  date: string; // YYYY-MM-DD
-  hours: number;
-  startTime?: number; // Added for schedule view
-  resourceId?: string; // Who logged the hours
-}
-
-export interface TaskStatusLog {
-  id: string;
-  taskId: string;
-  date: string;
-  progress: number;
-  remainingDuration: number;
-}
-
-export interface DailyScrumRecord {
-  date: string; // YYYY-MM-DD
-  resourcePlans: Record<string, {
-    plannedTaskIds: string[];
-    blockedTaskIds: string[];
-  }>;
-  goals: Record<string, string>; // taskId -> goal string for this specific day
-}
-
-export interface ColumnDef {
-  id: string;
-  label: string;
-  width: number;
-  visible: boolean;
-}
-
-export interface ProjectVersion {
-  id: string;
-  timestamp: string;
-  author: string;
-  message: string;
-  data: any;
-  operationIds?: string[];
-  revision?: RevisionVector;
-}
-
-export interface ProjectInfo {
-  id: string;
-  name: string;
-}
-
-export interface GlobalUser {
-  id: string;
-  name: string;
-  role?: string;
-  defaultCapacity?: number;
-}
 
 export interface State {
   globalUsers: GlobalUser[];
@@ -322,143 +264,6 @@ export interface State {
   restoreStorageProvider: () => Promise<void>;
   switchStorageProvider: (id: string, isNew?: boolean) => Promise<void>;
 }
-
-export const isWorkingDay = (d: Date): boolean => {
-  if (isNaN(d.getTime())) return true; // Prevent infinite loop if invalid
-  const day = d.getDay();
-  if (day === 0 || day === 6) return false;
-  if (JapaneseHolidays.isHoliday(d)) return false;
-  return true;
-};
-
-export const snapToWorkingDay = (timeMs: number): number => {
-  if (isNaN(timeMs)) return timeMs;
-  let d = new Date(timeMs);
-  while (!isWorkingDay(d)) {
-    d.setDate(d.getDate() + 1);
-  }
-  return d.getTime();
-};
-
-export const snapToWorkingDayBackward = (timeMs: number): number => {
-  if (isNaN(timeMs)) return timeMs;
-  let d = new Date(timeMs);
-  while (!isWorkingDay(d)) {
-    d.setDate(d.getDate() - 1);
-  }
-  return d.getTime();
-};
-
-export const addWorkingHoursMs = (
-  startMs: number,
-  hours: number,
-  customWorkingHoursPerDay?: number,
-): number => {
-  if (isNaN(startMs) || isNaN(hours)) return startMs;
-  if (hours <= 0) return snapToWorkingDay(startMs);
-  let current = new Date(startMs);
-  const workingHoursPerDay =
-    customWorkingHoursPerDay || useStore.getState().workingHoursPerDay || 6;
-  let targetAddedMs = (hours / workingHoursPerDay) * 24 * 60 * 60 * 1000;
-
-  while (targetAddedMs > 0) {
-    let startOfDay = new Date(
-      current.getFullYear(),
-      current.getMonth(),
-      current.getDate(),
-    );
-    let endOfDay = new Date(startOfDay.getTime() + 24 * 60 * 60 * 1000);
-    let available = endOfDay.getTime() - current.getTime();
-
-    if (isWorkingDay(startOfDay)) {
-      if (targetAddedMs <= available) {
-        current.setTime(current.getTime() + targetAddedMs);
-        targetAddedMs = 0;
-      } else {
-        targetAddedMs -= available;
-        current.setTime(endOfDay.getTime());
-      }
-    } else {
-      current.setTime(endOfDay.getTime());
-    }
-  }
-  return current.getTime();
-};
-
-export const subWorkingHoursMs = (
-  endMs: number,
-  hours: number,
-  customWorkingHoursPerDay?: number,
-): number => {
-  if (isNaN(endMs) || isNaN(hours)) return endMs;
-  if (hours <= 0) return snapToWorkingDayBackward(endMs);
-  let current = new Date(endMs);
-  const workingHoursPerDay =
-    customWorkingHoursPerDay || useStore.getState().workingHoursPerDay || 6;
-  let targetSubMs = (hours / workingHoursPerDay) * 24 * 60 * 60 * 1000;
-
-  while (targetSubMs > 0) {
-    let startOfDay = new Date(
-      current.getFullYear(),
-      current.getMonth(),
-      current.getDate(),
-    );
-    let available = current.getTime() - startOfDay.getTime();
-
-    if (available === 0) {
-      current.setDate(current.getDate() - 1);
-      startOfDay = new Date(
-        current.getFullYear(),
-        current.getMonth(),
-        current.getDate(),
-      );
-      current = new Date(startOfDay.getTime() + 24 * 60 * 60 * 1000);
-      available = 24 * 60 * 60 * 1000;
-    }
-
-    if (isWorkingDay(startOfDay)) {
-      if (targetSubMs <= available) {
-        current.setTime(current.getTime() - targetSubMs);
-        targetSubMs = 0;
-      } else {
-        targetSubMs -= available;
-        current.setTime(startOfDay.getTime());
-      }
-    } else {
-      current.setTime(startOfDay.getTime());
-    }
-  }
-  return current.getTime();
-};
-
-export const getWorkingHoursDiff = (startMs: number, endMs: number): number => {
-  if (isNaN(startMs) || isNaN(endMs)) return 0;
-  if (startMs > endMs) return -getWorkingHoursDiff(endMs, startMs);
-
-  let current = new Date(startMs);
-  let totalWorkingMs = 0;
-  const workingHoursPerDay = useStore.getState().workingHoursPerDay || 6;
-
-  while (current.getTime() < endMs) {
-    let startOfDay = new Date(
-      current.getFullYear(),
-      current.getMonth(),
-      current.getDate(),
-    );
-    let endOfDay = new Date(startOfDay.getTime() + 24 * 60 * 60 * 1000);
-
-    let chunkEnd = Math.min(endMs, endOfDay.getTime());
-    let chunkDuration = chunkEnd - current.getTime();
-
-    if (isWorkingDay(startOfDay)) {
-      totalWorkingMs += chunkDuration;
-    }
-
-    current.setTime(chunkEnd);
-  }
-
-  return (totalWorkingMs / (24 * 60 * 60 * 1000)) * workingHoursPerDay;
-};
 
 const computeTaskStatus = (
   taskId: string,
