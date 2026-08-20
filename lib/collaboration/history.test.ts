@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { appendCollaborativeVersion, createRestoreOperations } from "./history.ts";
+import { appendCollaborativeVersion, createRestoreOperations, type CollaborativeVersion } from "./history.ts";
 import type { OperationContext } from "./operation-factory.ts";
 
 test("operationIdで履歴を重複排除し最大50件に保つ", () => {
-  let versions = Array.from({ length: 50 }, (_, index) => ({
+  let versions: CollaborativeVersion<Record<string, never>>[] = Array.from({ length: 50 }, (_, index) => ({
     id: `v-${index}`, timestamp: String(index), author: "u", message: "change", data: {},
     operationIds: [`op-${index}`], revision: { d1: index },
   }));
