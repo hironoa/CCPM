@@ -68,6 +68,10 @@ import { isCollaborativeAdapter, storageManager } from "./storage/index.ts";
 import { syncDailyScrumRecord as reconcileDailyScrumRecord } from "./dailyScrumSync.ts";
 import { buildProjectPayload } from "./projectPayload.ts";
 import {
+  buildRestoredProjectName,
+  type ProjectBackup,
+} from "./projectBackup.ts";
+import {
   getOrCreateDeviceId,
   loadPreferences,
   savePreferences,
@@ -182,6 +186,9 @@ export interface State {
   switchProject: (id: string) => Promise<void>;
   updateProjectName: (id: string, name: string) => Promise<void>;
   deleteProject: (id: string) => Promise<void>;
+  restoreBackup: (
+    backup: ProjectBackup,
+  ) => Promise<{ restoredCount: number; lastProjectName: string }>;
 
   // Global Users Actions
   addGlobalUser: (user: Partial<GlobalUser>) => Promise<GlobalUser>;
@@ -755,6 +762,80 @@ export const useStore = create<State>((set, get) => ({
     const projects = await adapter.listProjects();
     set({ projects });
     await get().switchProject(id);
+  },
+
+  restoreBackup: async (backup) => {
+    set({ isLoading: true });
+
+    try {
+      const adapter = storageManager.getAdapter();
+      const existingGlobalUserIds = new Set(
+        get().globalUsers.map((user) => user.id),
+      );
+      const restoredGlobalUsers = backup.globalUsers.filter((user) => {
+        if (existingGlobalUserIds.has(user.id)) return false;
+        existingGlobalUserIds.add(user.id);
+        return true;
+      });
+
+      if (restoredGlobalUsers.length > 0) {
+        const globalUsers = [...get().globalUsers, ...restoredGlobalUsers];
+        set({ globalUsers });
+        await adapter.saveGlobalUsers(globalUsers);
+
+        for (const user of restoredGlobalUsers) {
+          await commitWorkspaceChange({
+            adapter,
+            outbox: operationOutbox,
+            actorId: get().currentUserId || user.id,
+            deviceId: get().deviceId,
+            deviceSequence: nextDeviceSequence(get().deviceId),
+            revision: collaborativeRevisions.get("workspace") ?? {},
+            entityType: "globalUser",
+            entityId: user.id,
+            action: "create",
+            changes: { ...user },
+          });
+        }
+      }
+
+      let lastProjectId: string | null = null;
+      let lastProjectName = "";
+
+      for (const entry of backup.projects) {
+        const id = uuidv4();
+        const name = buildRestoredProjectName(entry.name, new Date());
+        await adapter.saveProject(id, name, entry.data);
+        await commitWorkspaceChange({
+          adapter,
+          outbox: operationOutbox,
+          actorId: get().currentUserId || "local-user",
+          deviceId: get().deviceId,
+          deviceSequence: nextDeviceSequence(get().deviceId),
+          revision: collaborativeRevisions.get("workspace") ?? {},
+          entityType: "project",
+          entityId: id,
+          action: "create",
+          changes: { name },
+        });
+        lastProjectId = id;
+        lastProjectName = name;
+      }
+
+      const projects = await adapter.listProjects();
+      set({ projects });
+
+      if (lastProjectId) {
+        await get().switchProject(lastProjectId);
+      }
+
+      return {
+        restoredCount: backup.projects.length,
+        lastProjectName,
+      };
+    } finally {
+      set({ isLoading: false });
+    }
   },
 
   switchProject: async (id: string) => {

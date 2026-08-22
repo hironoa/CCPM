@@ -25,6 +25,7 @@ import { startWorkspaceSync } from '@/lib/collaboration/sync-lifecycle';
 import { buildProjectPayload } from '@/lib/projectPayload';
 import { SharedFolderMigrationModal } from '@/components/SharedFolderMigrationModal';
 import { BackupExportButton } from '@/components/BackupExportButton';
+import { BackupRestoreButton } from '@/components/BackupRestoreButton';
 import type { MigrationPlan } from '@/lib/collaboration/migration';
 
 const TimesheetView = dynamic(() => import('@/components/TimesheetView'), { ssr: false });
@@ -320,6 +321,7 @@ export default function Home() {
                 インポート
              </button>
              <BackupExportButton />
+             <BackupRestoreButton />
              <button
                 onClick={() => setIsSettingsModalOpen(true)}
                 className="p-1.5 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-md transition-colors"

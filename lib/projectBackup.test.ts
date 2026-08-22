@@ -5,6 +5,8 @@ import {
   BACKUP_FORMAT_VERSION,
   buildBackup,
   buildBackupFileName,
+  buildRestoredProjectName,
+  parseBackup,
   serializeBackup,
   type BuildBackupInput,
 } from "./projectBackup.ts";
@@ -71,6 +73,23 @@ test("ローカル時刻からバックアップファイル名を生成する",
   );
 });
 
+test("ローカル時刻から復元プロジェクト名を生成する", () => {
+  const now = new Date(2026, 7, 22, 11, 23);
+
+  assert.equal(
+    buildRestoredProjectName("サンプル計画", now),
+    "サンプル計画（復元 2026-08-22 11:23）",
+  );
+  assert.equal(
+    buildRestoredProjectName("", now),
+    "プロジェクト（復元 2026-08-22 11:23）",
+  );
+  assert.equal(
+    buildRestoredProjectName("   ", now),
+    "プロジェクト（復元 2026-08-22 11:23）",
+  );
+});
+
 test("ファイル名から使用できない文字を除去する", () => {
   const now = new Date(2026, 7, 22, 14, 35);
 
@@ -93,4 +112,159 @@ test("バックアップJSONを往復できる", () => {
   const backup = buildBackup(createBackupInput());
 
   assert.deepEqual(JSON.parse(serializeBackup(backup)), backup);
+});
+
+test("壊れたJSONのバックアップを拒否する", () => {
+  assert.deepEqual(parseBackup("{"), {
+    ok: false,
+    message: "JSONとして読み取れませんでした。ファイルが壊れている可能性があります",
+  });
+});
+
+test("オブジェクトではないバックアップを拒否する", () => {
+  assert.deepEqual(parseBackup(JSON.stringify("ccpm-backup")), {
+    ok: false,
+    message: "CCPMのバックアップファイルではありません",
+  });
+});
+
+test("異なるformatのバックアップを拒否する", () => {
+  assert.deepEqual(
+    parseBackup(
+      JSON.stringify({
+        format: "other-backup",
+        version: BACKUP_FORMAT_VERSION,
+        projects: [{ id: "project-1", name: "サンプル計画", data: {} }],
+      }),
+    ),
+    { ok: false, message: "CCPMのバックアップファイルではありません" },
+  );
+});
+
+test("数値ではないversionのバックアップを拒否する", () => {
+  assert.deepEqual(
+    parseBackup(
+      JSON.stringify({
+        format: BACKUP_FORMAT,
+        version: "1",
+        projects: [{ id: "project-1", name: "サンプル計画", data: {} }],
+      }),
+    ),
+    { ok: false, message: "バックアップの形式バージョンが不正です" },
+  );
+});
+
+test("より新しいversionのバックアップを拒否する", () => {
+  assert.deepEqual(
+    parseBackup(
+      JSON.stringify({
+        format: BACKUP_FORMAT,
+        version: BACKUP_FORMAT_VERSION + 1,
+        projects: [{ id: "project-1", name: "サンプル計画", data: {} }],
+      }),
+    ),
+    {
+      ok: false,
+      message: "より新しい形式のバックアップです。アプリを更新してください",
+    },
+  );
+});
+
+test("プロジェクトを含まないバックアップを拒否する", () => {
+  assert.deepEqual(
+    parseBackup(
+      JSON.stringify({
+        format: BACKUP_FORMAT,
+        version: BACKUP_FORMAT_VERSION,
+        projects: [],
+      }),
+    ),
+    { ok: false, message: "バックアップにプロジェクトが含まれていません" },
+  );
+});
+
+test("壊れたプロジェクト情報を含むバックアップを拒否する", () => {
+  assert.deepEqual(
+    parseBackup(
+      JSON.stringify({
+        format: BACKUP_FORMAT,
+        version: BACKUP_FORMAT_VERSION,
+        projects: [{ id: "project-1", name: "サンプル計画", data: null }],
+      }),
+    ),
+    { ok: false, message: "バックアップのプロジェクト情報が壊れています" },
+  );
+});
+
+test("生成したバックアップJSONを解析してプロジェクトデータを往復できる", () => {
+  const backup = buildBackup(createBackupInput());
+  const result = parseBackup(serializeBackup(backup));
+
+  if (!result.ok) {
+    assert.fail(result.message);
+  }
+
+  assert.deepEqual(result.backup.projects[0].data.tasks, backup.projects[0].data.tasks);
+  assert.deepEqual(
+    result.backup.projects[0].data.resources,
+    backup.projects[0].data.resources,
+  );
+  assert.deepEqual(result.backup.projects[0].data, backup.projects[0].data);
+});
+
+test("globalUsersが欠損したバックアップでは空配列に正規化する", () => {
+  const backup = buildBackup(createBackupInput());
+  const serialized = JSON.stringify({
+    ...backup,
+    globalUsers: undefined,
+  });
+  const result = parseBackup(serialized);
+
+  if (!result.ok) {
+    assert.fail(result.message);
+  }
+
+  assert.deepEqual(result.backup.globalUsers, []);
+});
+
+test("現在のformat versionのバックアップを受け入れる", () => {
+  const result = parseBackup(
+    JSON.stringify({
+      format: BACKUP_FORMAT,
+      version: BACKUP_FORMAT_VERSION,
+      projects: [{ id: "project-1", name: "サンプル計画", data: {} }],
+    }),
+  );
+
+  assert.equal(result.ok, true);
+});
+
+test("空のdataオブジェクトを含むバックアップを受け入れる", () => {
+  const result = parseBackup(
+    JSON.stringify({
+      format: BACKUP_FORMAT,
+      version: BACKUP_FORMAT_VERSION,
+      projects: [{ id: "project-1", name: "サンプル計画", data: {} }],
+    }),
+  );
+
+  if (!result.ok) {
+    assert.fail(result.message);
+  }
+
+  assert.deepEqual(result.backup.projects[0].data, {});
+});
+
+test("nullのバックアップを拒否する", () => {
+  assert.deepEqual(parseBackup("null"), {
+    ok: false,
+    message: "CCPMのバックアップファイルではありません",
+  });
+});
+
+test("配列のバックアップを拒否する", () => {
+  assert.deepEqual(parseBackup("[]"), {
+    ok: false,
+    message: "CCPMのバックアップファイルではありません",
+  });
 });
