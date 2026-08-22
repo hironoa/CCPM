@@ -1,6 +1,7 @@
 "use client";
 import { useState, useRef, useEffect } from "react";
 import { Task, DailyLog } from "@/lib/store";
+import { TASK_STATUS_BADGE_CLASS, TASK_STATUS_LABEL } from "@/lib/taskStatus";
 
 const HOURS_START = 8;
 const HOURS_TOTAL = 16; // 08:00 to 24:00
@@ -317,24 +318,10 @@ export default function TimelineTaskRow({
         </div>
         <div className="flex gap-2 items-center mt-1">
           <span
-            className={`px-1.5 py-0.5 rounded text-[9px] font-medium leading-none ${
-              task.status === "in_progress"
-                ? "bg-blue-100 text-blue-700"
-                : task.status === "done"
-                  ? "bg-emerald-100 text-emerald-700"
-                  : task.status === "on_hold"
-                    ? "bg-orange-100 text-orange-700"
-                    : "bg-slate-100 text-slate-600"
-            }`}
+            className={`px-1.5 py-0.5 rounded text-[9px] font-medium leading-none ${TASK_STATUS_BADGE_CLASS[task.status]}`}
           >
             {" "}
-            {task.status === "in_progress"
-              ? "進行中"
-              : task.status === "done"
-                ? "完了"
-                : task.status === "on_hold"
-                  ? "保留/待ち"
-                  : "未着手"}{" "}
+            {TASK_STATUS_LABEL[task.status]}{" "}
           </span>
           <div className="text-[10px] font-mono text-slate-500">
             見積: <span className="font-bold">{task.duration}</span>h / 実績:{" "}
