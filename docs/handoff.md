@@ -26,6 +26,7 @@
 | [#29](https://github.com/hironoa/CCPM/pull/29) | **B-3 / I-1** バックアップの出力・復元とタスクのTSV書き出し |
 | [#30](https://github.com/hironoa/CCPM/pull/30) | **E-1 / E-2** 日本語を含むフォントスタックの指定 |
 | [#31](https://github.com/hironoa/CCPM/pull/31) | **D-2 / D-3** ステータス色とラベルの共通定義 |
+| [#32](https://github.com/hironoa/CCPM/pull/32) | WBSのコピー貼り付けでステータスと進捗が壊れる不具合を修正 |
 
 #13〜#15 はスタックPRにしたため内容が `main` へ届かず、#17 で取り込み直しました。
 経緯と対策は「[スタックPRを作らない](#スタックprを作らない)」を参照してください。
@@ -347,14 +348,32 @@ grep -q "\.bg-orange-100{" index.html && echo あり || echo なし
 UI上で「安全 (Green)」と表示しており、このアプリの肯定的シグナルは green で確立しています。
 `lib/taskStatus.test.ts` が `emerald` の混入を検出します。
 
-### WBSのコピー/貼り付けで保留が失われる（未修正）
+### WBSの貼り付けは lib/wbsClipboard.ts を通す（PR #32 で修正）
 
-`components/WbsView.tsx:1043` 付近はステータスを書き出すとき `on_hold` を「進行中」として
-出力し、貼り付け側（`components/WbsView.tsx:871` 付近）も「完了」「未着手」以外をすべて
-`in_progress` に倒します。**コピーして貼り戻すと保留/待ちが進行中に化けます。**
+かつてWBSのコピー/貼り付けには4つの不具合が重なっていました。書き出しが `on_hold` を
+「進行中」として出力し、解析が「完了」「未着手」以外をすべて `in_progress` に倒し、
+`in_progress` と判定すると**進捗を常に50へ上書き**し、空セルを貼っても `in_progress` が
+書き込まれていました。コピーして貼り戻すだけで保留が進行中に化け、75%のタスクが50%になりました。
 
-PR #31 では色の統一が目的だったため対象外としました。データの挙動変更なので、
-直すときは書き出しと解析の両方を同時に変更し、往復を実測してください。
+現在は `lib/wbsClipboard.ts` の純関数を通します。**新しい列の貼り付けを追加するときも
+ここへ寄せてください。**
+
+| 関数 | 役割 |
+|---|---|
+| `resolveAssigneePaste` | 担当者名 → resourceId。未知の名前は `null` |
+| `resolveStatusPaste` | ラベル → `TaskStatus`。未知の文字列と空欄は `null` |
+| `resolveProgressForStatus` | ステータスと現在の進捗 → 新しい進捗 |
+
+**`null` は「変更しない」を意味します。** 読めない値でデータを書き換えないための設計です。
+呼び出し側は `null` のとき `updates` へ何も入れないでください。
+
+**ラベル文字列をべた書きしないでください。** `resolveStatusPaste` は `TASK_STATUS_LABEL` から
+逆引きを組み立てています。書き出し側も同じ定数を使うので、片方だけ変更されて往復が壊れる
+ことがありません。
+
+進捗の規則（`done`→100、`todo`→0、`on_hold`→現在値を維持、`in_progress`→現在が100か0なら50で
+それ以外は維持）は `resolveProgressForStatus` の1箇所だけにあります。ステータス選択の
+ドロップダウンも同じ関数を使います。**規則を2箇所に書かないでください。**
 
 ### AGENTS.md の規約
 
