@@ -2750,8 +2750,8 @@ export const useStore = create<State>((set, get) => ({
         ac += h.actual; // Use the sum of actual past timesheet hours
 
         const targetDateMs = targetDateObj.getTime() + 24 * 60 * 60 * 1000;
-        const baseStart = (t as any).baselineEarlyStart || t.earlyStart;
-        const baseFinish = (t as any).baselineEarlyFinish || t.earlyFinish;
+        const baseStart = t.baselineEarlyStart || t.earlyStart;
+        const baseFinish = t.baselineEarlyFinish || t.earlyFinish;
         const startMs = baseStart
           ? baseStart.getTime()
           : projectStartDate.getTime();

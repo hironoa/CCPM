@@ -54,9 +54,9 @@ export const calculateSchedule = (input: ScheduleInput): Task[] => {
           maxEarlyFinish = predFinish;
         }
       }
-      if (pred && (pred as any).baselineEarlyFinish) {
+      if (pred && pred.baselineEarlyFinish) {
         const predBaseFinish = snapToWorkingDay(
-          (pred as any).baselineEarlyFinish.getTime(),
+          pred.baselineEarlyFinish.getTime(),
         );
         if (predBaseFinish > maxBaselineEarlyFinish) {
           maxBaselineEarlyFinish = predBaseFinish;
@@ -77,15 +77,18 @@ export const calculateSchedule = (input: ScheduleInput): Task[] => {
     if (task.type === "feeding_buffer") {
       if (task.originalBufferDuration === undefined) {
         task.originalBufferDuration = Math.max(1, task.duration);
-        (task as any).baselineEndOfFeedingBuffer = addWorkingHoursMs(
-          maxBaselineEarlyFinish,
-          task.originalBufferDuration,
+        task.baselineEndOfFeedingBuffer = new Date(
+          addWorkingHoursMs(
+            maxBaselineEarlyFinish,
+            task.originalBufferDuration,
+          ),
         );
       }
       const origDur = task.originalBufferDuration;
-      const baselineEndMs =
-        (task as any).baselineEndOfFeedingBuffer ||
-        addWorkingHoursMs(maxBaselineEarlyFinish, origDur);
+      const baselineEndMs = Number(
+        task.baselineEndOfFeedingBuffer ||
+          addWorkingHoursMs(maxBaselineEarlyFinish, origDur),
+      );
 
       task.earlyStart = new Date(maxEarlyFinish);
 
@@ -106,8 +109,8 @@ export const calculateSchedule = (input: ScheduleInput): Task[] => {
         task.earlyFinish = new Date(maxEarlyFinish);
       }
 
-      (task as any).baselineEarlyStart = new Date(maxBaselineEarlyFinish);
-      (task as any).baselineEarlyFinish = new Date(baselineEndMs);
+      task.baselineEarlyStart = new Date(maxBaselineEarlyFinish);
+      task.baselineEarlyFinish = new Date(baselineEndMs);
     } else {
       const expectedDuration = actual + remaining;
 
@@ -125,8 +128,8 @@ export const calculateSchedule = (input: ScheduleInput): Task[] => {
         addWorkingHoursMs(maxEarlyFinish, requiredEffort, resCapacity),
       );
 
-      (task as any).baselineEarlyStart = new Date(maxBaselineEarlyFinish);
-      (task as any).baselineEarlyFinish = new Date(
+      task.baselineEarlyStart = new Date(maxBaselineEarlyFinish);
+      task.baselineEarlyFinish = new Date(
         addWorkingHoursMs(
           maxBaselineEarlyFinish,
           requiredBaselineEffort,
@@ -176,9 +179,9 @@ export const calculateSchedule = (input: ScheduleInput): Task[] => {
       (t) => t.type !== "project_buffer",
     );
     validPrecedingTasks.forEach((t) => {
-      if ((t as any).baselineEarlyFinish) {
+      if (t.baselineEarlyFinish) {
         const finish = snapToWorkingDay(
-          (t as any).baselineEarlyFinish.getTime(),
+          t.baselineEarlyFinish.getTime(),
         );
         if (finish > maxEarlyFinish) {
           maxEarlyFinish = finish;
@@ -230,19 +233,17 @@ export const calculateSchedule = (input: ScheduleInput): Task[] => {
             maxActualEarlyFinish = t.earlyFinish.getTime();
           }
           if (
-            (t as any).baselineEarlyFinish &&
-            (t as any).baselineEarlyFinish.getTime() >
+            t.baselineEarlyFinish &&
+            t.baselineEarlyFinish.getTime() >
               maxActualBaselineEarlyFinish
           ) {
-            maxActualBaselineEarlyFinish = (
-              t as any
-            ).baselineEarlyFinish.getTime();
+            maxActualBaselineEarlyFinish = t.baselineEarlyFinish.getTime();
           }
         }
       });
 
       task.originalBufferDuration = dynamicProjectBufferHours; // new field to keep track
-      (task as any).baselineEarlyStart = new Date(
+      task.baselineEarlyStart = new Date(
         maxActualBaselineEarlyFinish,
       );
 
