@@ -1,7 +1,7 @@
 'use client';
 import { useState, useEffect, useRef } from 'react';
 import { useStore } from '@/lib/store';
-import { LayoutDashboard, GanttChartSquare, Network, KanbanSquare, TrendingUp, Users, ListTree, LineChart, MessageCircle, Clock, Upload, Wand2, History, CheckCircle2, ChevronLeft, ChevronRight, Database, FolderSync, ChevronDown, Settings, AlertTriangle } from 'lucide-react';
+import { LayoutDashboard, GanttChartSquare, Network, KanbanSquare, TrendingUp, Users, ListTree, LineChart, MessageCircle, Clock, Wand2, History, CheckCircle2, ChevronLeft, ChevronRight, ChevronDown, Settings, AlertTriangle } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import KanbanView from '@/components/KanbanView';
 import FeverView from '@/components/FeverView';
@@ -24,9 +24,8 @@ import { WorkspaceSyncService } from '@/lib/collaboration/sync-service';
 import { startWorkspaceSync } from '@/lib/collaboration/sync-lifecycle';
 import { buildProjectPayload } from '@/lib/projectPayload';
 import { SharedFolderMigrationModal } from '@/components/SharedFolderMigrationModal';
-import { BackupExportButton } from '@/components/BackupExportButton';
-import { BackupRestoreButton } from '@/components/BackupRestoreButton';
-import { TaskTsvExportButton } from '@/components/TaskTsvExportButton';
+import { WorkspaceMenu } from '@/components/WorkspaceMenu';
+import { DataMenu } from '@/components/DataMenu';
 import type { MigrationPlan } from '@/lib/collaboration/migration';
 
 const TimesheetView = dynamic(() => import('@/components/TimesheetView'), { ssr: false });
@@ -36,7 +35,7 @@ const PertView = dynamic(() => import('@/components/PertView'), { ssr: false });
 const EvmView = dynamic(() => import('@/components/EvmView'), { ssr: false });
 
 export default function Home() {
-  const { isLoading, restoreStorageProvider, activeView, setActiveView, storageProviderId, storageConnectedPath, storageNeedsReconnect, switchStorageProvider, projects, currentProjectId, currentProjectName, switchProject, createProject, updateProjectName, deleteProject } = useStore();
+  const { isLoading, restoreStorageProvider, activeView, setActiveView, storageProviderId, projects, currentProjectId, currentProjectName, switchProject, createProject, updateProjectName, deleteProject } = useStore();
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [isScheduleModalOpen, setIsScheduleModalOpen] = useState(false);
@@ -47,9 +46,6 @@ export default function Home() {
   const [reduceEstimateRatio, setReduceEstimateRatio] = useState<string>("50");
   const [enableCcpmMode, setEnableCcpmMode] = useState(false);
   const workingHoursPerDay = useStore((state) => state.workingHoursPerDay);
-  const currentUserId = useStore((state) => state.currentUserId);
-  const setCurrentUserId = useStore((state) => state.setCurrentUserId);
-  const globalUsers = useStore((state) => state.globalUsers);
   const [localWorkingHours, setLocalWorkingHours] = useState<string>("6");
   const [isProjectSelectorOpen, setIsProjectSelectorOpen] = useState(false);
   const syncServiceRef = useRef<WorkspaceSyncService | null>(null);
@@ -259,54 +255,12 @@ export default function Home() {
             <SyncStatus />
             <StaleOutboxNotice />
           </div>
-          <div className="flex items-center gap-3 ml-auto overflow-x-auto whitespace-nowrap scrollbar-hide shrink-0 pb-1 -mb-1">
-             <div className="flex items-center gap-2 mr-4 border-r border-slate-200 pr-4 shrink-0">
-               <span className="text-sm font-medium text-slate-500 whitespace-nowrap">ユーザー:</span>
-               <select
-                 value={currentUserId || ''}
-                 onChange={(e) => setCurrentUserId(e.target.value)}
-                 className="w-32 h-8 text-sm font-medium border border-slate-200 rounded-md px-2 focus:outline-none focus:ring-2 focus:ring-blue-500/50"
-               >
-                 <option value="">未選択</option>
-                 {globalUsers.map((user) => (
-                   <option key={user.id} value={user.id}>{user.name}</option>
-                 ))}
-               </select>
-             </div>
-             <div className="flex items-center gap-3 mr-2 border-r border-slate-200 pr-4 shrink-0">
-               <div className="flex items-center gap-2">
-                 <Database className="w-4 h-4 text-slate-400" />
-                 <select
-                   value={storageProviderId || 'local'}
-                   onChange={(e) => {
-                     const val = e.target.value;
-                     if (val === 'file') {
-                        switchStorageProvider('file');
-                     } else {
-                        switchStorageProvider(val);
-                     }
-                   }}
-                   className="bg-transparent text-sm font-medium text-slate-700 outline-none cursor-pointer"
-                 >
-                   <option value="local">ブラウザ内部保存</option>
-                   <option value="file">ローカル/共有フォルダ連携</option>
-                 </select>
-               </div>
-               {storageProviderId === 'file' && storageConnectedPath && (
-                 <div className="flex items-center gap-1.5 text-xs text-slate-500 font-medium bg-slate-100 px-2 py-1 rounded" title={`接続中フォルダ: ${storageConnectedPath}`}>
-                   <FolderSync className="w-3.5 h-3.5 text-blue-500" />
-                   <span className="truncate max-w-[150px]">{storageConnectedPath}</span>
-                 </div>
-               )}
-               {storageNeedsReconnect && (
-                 <button
-                   onClick={() => switchStorageProvider('file')}
-                   className="text-xs font-medium text-amber-700 bg-amber-50 border border-amber-200 px-2 py-1 rounded"
-                 >
-                   共有フォルダへ再接続
-                 </button>
-               )}
-             </div>
+          {/* overflow-x-auto は付けないこと。overflow-y も auto になり、
+              ドロップダウンのパネルがヘッダーの高さで縦に切り落とされる。
+              要素が収まらない場合は header の flex-wrap で折り返す。 */}
+          <div className="flex items-center gap-3 ml-auto shrink-0">
+             <WorkspaceMenu />
+             <DataMenu onImport={() => setIsImportModalOpen(true)} />
              <button
                 onClick={() => setIsScheduleModalOpen(true)}
                 className="px-3 py-1.5 flex items-center gap-1.5 text-sm font-medium bg-blue-600 border border-blue-600 rounded-md hover:bg-blue-700 text-white transition-colors shadow-sm"
@@ -314,16 +268,6 @@ export default function Home() {
                 <Wand2 className="w-4 h-4" />
                 自動計画
              </button>
-             <button
-                onClick={() => setIsImportModalOpen(true)}
-                className="px-3 py-1.5 flex items-center gap-1.5 text-sm font-medium bg-white border border-slate-300 rounded-md hover:bg-slate-50 text-slate-700 transition-colors shadow-sm"
-             >
-                <Upload className="w-4 h-4" />
-                インポート
-             </button>
-             <BackupExportButton />
-             <BackupRestoreButton />
-             <TaskTsvExportButton />
              <button
                 onClick={() => setIsSettingsModalOpen(true)}
                 className="p-1.5 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-md transition-colors"

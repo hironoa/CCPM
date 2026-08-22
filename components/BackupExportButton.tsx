@@ -9,7 +9,9 @@ import {
 } from '@/lib/projectBackup';
 import { useStore } from '@/lib/store';
 
-export function BackupExportButton() {
+const defaultClassName = 'px-3 py-1.5 flex items-center gap-1.5 text-sm font-medium bg-white border border-slate-300 rounded-md hover:bg-slate-50 text-slate-700 transition-colors shadow-sm';
+
+export function BackupExportButton({ className = defaultClassName }: { className?: string }) {
   const tasks = useStore((state) => state.tasks);
   const resources = useStore((state) => state.resources);
   const dailyLogs = useStore((state) => state.dailyLogs);
@@ -79,7 +81,7 @@ export function BackupExportButton() {
     <button
       type="button"
       onClick={exportBackup}
-      className="px-3 py-1.5 flex items-center gap-1.5 text-sm font-medium bg-white border border-slate-300 rounded-md hover:bg-slate-50 text-slate-700 transition-colors shadow-sm"
+      className={className}
     >
       <Download className="w-4 h-4" />
       バックアップ
