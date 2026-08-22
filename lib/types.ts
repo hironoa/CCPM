@@ -57,6 +57,16 @@ export interface Task {
    * プロジェクト開始に張り付いている場合は null。
    */
   drivingPredecessorId?: string | null;
+  /**
+   * 遅れが無かった場合の予定。実績ではなく task.duration から算出する。
+   * EVM の PV（出来高計画値）が参照する。
+   * recalculateSchedule のたびに lib/scheduling/cpm.ts が再計算するため、
+   * 利用者が取得するスナップショットではない。
+   */
+  baselineEarlyStart?: Date;
+  baselineEarlyFinish?: Date;
+  /** 合流バッファの終端。同じく毎回再計算される導出値。 */
+  baselineEndOfFeedingBuffer?: Date;
   calculatedFeedingBuffer?: number;
 }
 

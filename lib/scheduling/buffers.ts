@@ -57,10 +57,10 @@ export const calculateProjectBufferHours = (
       );
       validPrecedingTasks.forEach((t) => {
         if (
-          (t as any).baselineEarlyFinish &&
-          (t as any).baselineEarlyFinish.getTime() > maxEarlyFinish
+          t.baselineEarlyFinish &&
+          t.baselineEarlyFinish.getTime() > maxEarlyFinish
         ) {
-          maxEarlyFinish = (t as any).baselineEarlyFinish.getTime();
+          maxEarlyFinish = t.baselineEarlyFinish.getTime();
         }
       });
 
