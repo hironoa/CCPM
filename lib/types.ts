@@ -131,6 +131,8 @@ export interface ProjectVersion {
   author: string;
   message: string;
   data: any;
+  /** 利用者が明示的に残すと決めた版。件数上限による自動削除の対象外になる。 */
+  pinned?: boolean;
   operationIds?: string[];
   revision?: RevisionVector;
 }
