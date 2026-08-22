@@ -5,6 +5,7 @@ import {
   snapToWorkingDay,
   subWorkingHoursMs,
 } from "./calendar.ts";
+import { extractCriticalChain } from "./criticalChain.ts";
 import type { ScheduleInput } from "./types.ts";
 
 export const calculateSchedule = (input: ScheduleInput): Task[] => {
@@ -271,6 +272,24 @@ export const calculateSchedule = (input: ScheduleInput): Task[] => {
     }
   });
 
+  const hasDrivingPredecessor = leafTasks.some(
+    (task) => task.drivingPredecessorId != null,
+  );
+  const criticalChainTaskIds = hasDrivingPredecessor
+    ? new Set(
+        extractCriticalChain(
+          leafTasks
+            .filter((task) => task.type === "regular")
+            .map((task) => ({
+              id: task.id,
+              drivingPredecessorId: task.drivingPredecessorId,
+              finishTime: task.earlyFinish!.getTime(),
+              duration: task.duration,
+            })),
+        ),
+      )
+    : null;
+
   // Backward pass (Late Start/Finish & Slack)
   let projectEndWithoutBuffer = input.projectStartDate.getTime();
   sorted.forEach((t) => {
@@ -329,7 +348,9 @@ export const calculateSchedule = (input: ScheduleInput): Task[] => {
     task.slack =
       (task.lateFinish.getTime() - task.earlyFinish!.getTime()) /
       (24 * 60 * 60 * 1000);
-    task.isCritical = task.slack <= 0;
+    task.isCritical = criticalChainTaskIds
+      ? criticalChainTaskIds.has(task.id)
+      : task.slack <= 0;
   });
 
   // Calculate Parent Tasks bounds
@@ -386,7 +407,9 @@ export const calculateSchedule = (input: ScheduleInput): Task[] => {
       parent.actualDuration = totalActualDuration;
       parent.remainingDuration = totalRemainingDuration;
 
-      parent.isCritical = minSlack <= 0;
+      parent.isCritical = criticalChainTaskIds
+        ? children.some((child) => child.isCritical)
+        : minSlack <= 0;
       parent.slack = minSlack !== Number.MAX_SAFE_INTEGER ? minSlack : 0;
 
       const expectedWork = totalActualDuration + totalRemainingDuration;
