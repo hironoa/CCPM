@@ -20,8 +20,8 @@
 
 | 状態 | 件数 |
 |---|---|
-| 完了 | 9 / 38 |
-| 未着手 | 29 / 38 |
+| 完了 | 10 / 38 |
+| 未着手 | 28 / 38 |
 
 完了分は「[実施済みの変更](#実施済みの変更)」を参照してください。
 
@@ -186,7 +186,7 @@ let baseStart = task.manualStartDate ? task.manualStartDate.getTime() : projectS
 | ID | 項目 | 規模 | 状態 |
 |---|---|---|---|
 | A-1 | Undo（`Ctrl+Z`）と削除確認。`components/WbsView.tsx:2296` は確認なしで即削除。救済はプロジェクト全体復元のみ。PR #8 で入れた `lib/notifications.ts` を「元に戻す」トーストに使える | M | ⬜ |
-| E-1 / E-2 | 日本語フォントスタックの指定。`app/layout.tsx` は `Inter({ subsets: ["latin"] })` のみで日本語グリフが無く、OS既定フォントとの混植になっている。単一HTML版は `next/font` が効かず Inter すら適用されない。`app/globals.css` に和欧混植スタックを書けば両方解決する | S | ⬜ |
+| E-1 / E-2 | 日本語フォントスタックの指定 | S |✅ #30 |
 | D-2 / D-3 | ステータス色の共通定義。共通定義が存在せず各ビューが独自に色分岐している。「完了」が `green` と `emerald`、「危険」が `red` と `rose`、「警告」が `amber`/`orange`/`yellow` に割れている。`lib/taskStatus.ts` に1箇所定義して全ビューが参照する形へ | S | ⬜ |
 | H-1 | ベースラインの型定義とUI。`baselineEarlyStart` 等は永続化されているのに `Task` に宣言がなく、利用箇所が `(t as any)` になっている（`lib/store.ts:1194`, `2971`, `3322` 付近）。取得し直すUIも無い | S | ⬜ |
 | H-2 | 設定の集約。「プロジェクト設定」モーダルは稼働時間1項目のみ。バッファ方式はガント画面、フィーバー閾値はフィーバー画面に散在。さらに自動計画の実行時に `bufferConfig.type` が警告なく `'ratio'` へ上書きされる（`app/page.tsx:410` 付近） | S | ⬜ |
@@ -268,6 +268,7 @@ let baseStart = task.manualStartDate ? task.manualStartDate.getTime() : projectS
 | [#22](https://github.com/hironoa/CCPM/pull/22) / [#23](https://github.com/hironoa/CCPM/pull/23) / [#24](https://github.com/hironoa/CCPM/pull/24) | **C-2** スケジュール計算を `lib/scheduling/` へ切り出し、ゴールデンマスターを整備。`lib/store.ts` は3,703行→2,764行 |
 | [#26](https://github.com/hironoa/CCPM/pull/26) / [#27](https://github.com/hironoa/CCPM/pull/27) | **G-6** `isCritical` をクリティカルチェーン由来へ変更 |
 | [#29](https://github.com/hironoa/CCPM/pull/29) | **B-3** バックアップJSONの出力と復元 / **I-1** タスク一覧のTSV書き出し。あわせて上書き取り込みで既存リソースが消える不具合を修正 |
+| [#30](https://github.com/hironoa/CCPM/pull/30) | **E-1 / E-2** 日本語を含むフォントスタックを指定。`globals.css` ではなく `tailwind.config.ts` へ置き、`font-mono` 97箇所・`font-sans` 4箇所の取りこぼしを防いだ |
 
 ---
 

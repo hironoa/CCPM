@@ -7,7 +7,7 @@
 
 ## 現在地
 
-ロードマップは38項目、完了9件です。**未着手の P0 はありません。**
+ロードマップは38項目、完了10件です。**未着手の P0 はありません。**
 
 直近で入った変更です。
 
@@ -24,6 +24,7 @@
 | [#22](https://github.com/hironoa/CCPM/pull/22) / [#23](https://github.com/hironoa/CCPM/pull/23) / [#24](https://github.com/hironoa/CCPM/pull/24) | **C-2** スケジュール計算の切り出しとゴールデンマスター |
 | [#26](https://github.com/hironoa/CCPM/pull/26) / [#27](https://github.com/hironoa/CCPM/pull/27) | **G-6** クリティカルチェーンの特定 |
 | [#29](https://github.com/hironoa/CCPM/pull/29) | **B-3 / I-1** バックアップの出力・復元とタスクのTSV書き出し |
+| [#30](https://github.com/hironoa/CCPM/pull/30) | **E-1 / E-2** 日本語を含むフォントスタックの指定 |
 
 #13〜#15 はスタックPRにしたため内容が `main` へ届かず、#17 で取り込み直しました。
 経緯と対策は「[スタックPRを作らない](#スタックprを作らない)」を参照してください。
@@ -48,7 +49,11 @@
    `ResourceView.tsx:319`）で、`confirm()` は全ソースに1件も無い。
    `store.ts` の `deleteTask` は子タスクを削除せず親へ繰り上げるため、親を消すと階層が静かに壊れる。
    これは確認ダイアログだけでは救えず Undo が要る
-2. **E-1 / E-2** 日本語フォント（S）、**D-2 / D-3** ステータス色の共通定義（S）
+2. **D-2 / D-3** ステータス色の共通定義（S）— 「完了」が `green` と `emerald`、「危険」が
+   `red` と `rose`、「警告」が `amber`/`orange`/`yellow` に割れている。`lib/taskStatus.ts` に
+   1箇所定義して全ビューが参照する形へ
+3. **F-3** ヘッダーの整理（S）— PR #29 でボタンが12要素に増え、幅800pxでは
+   バックアップ・復元・タスク出力の3つに手が届かない
 
 なお PR #29 で「バックアップを取って戻す」手段はできたので、**A-1 の緊急度は下がりました**。
 壊しても直前のバックアップまでは戻せます。
@@ -266,6 +271,38 @@ squash マージではコミットのSHAが変わるため、`git merge-base --i
 
 既存リソースを残す形へ直しました。既存リソースは `capacity` / `productivity` / `globalUserId` を
 持ち、担当者名しか持たない TSV からは作り直せないためです。
+
+### フォント指定は tailwind.config.ts に置く（PR #30）
+
+`app/globals.css` に `body { font-family }` を書いても効きません。このリポジトリは
+`font-mono` を **97箇所**、`font-sans` を **4箇所** で使っており、その101箇所の utility クラスに
+上書きされてしまうためです。`theme.extend.fontFamily` に定義すれば preflight と両 utility が
+同じ定義を参照します。Tailwind は Next ビルドと単一HTMLビルドの両方で postcss を通るので、
+これで両方に効きます。
+
+また `app/layout.tsx` の `next/font` は CSS変数方式（`variable: "--font-inter"`）にしてあります。
+`inter.className` は body へ `font-family` を直接当てるためスタックを丸ごと上書きするからです。
+
+**`var(--font-inter, ui-sans-serif)` のフォールバックを外さないでください。**
+単一HTML版では `next/font` が動かず変数が未定義になります。CSSでは未定義変数を
+フォールバック無しで参照すると、**その1項目が飛ばされるのではなく宣言全体が無効**になり、
+日本語フォントの指定ごと消えます。
+
+### フォントの実測で分かったこと
+
+- `document.fonts.check` は当てになりません。macOS で未インストールの Meiryo にも
+  `true` を返しました。実際に使われるフォントを知るには**文字幅を計測**してください
+  （同じ文字列を単一フォント指定と実スタックで描き、幅を比べる）
+- **Chrome は `ui-sans-serif` を解釈せず飛ばします。** 欧文は実際には `system-ui` が担います
+
+### 単一HTML版の確認方法
+
+`file://` ではブラウザから開けないことがあります。ローカルに配信すると確実です。
+
+```
+npm run build:html
+python3 -m http.server 8811
+```
 
 ### AGENTS.md の規約
 
