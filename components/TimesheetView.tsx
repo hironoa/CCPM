@@ -3,6 +3,7 @@ import { useState, useMemo, useEffect } from "react";
 import * as JapaneseHolidays from "japanese-holidays";
 import { useStore } from "@/lib/store";
 import { resolveResourceId } from "@/lib/preferences";
+import { TASK_STATUS_BADGE_CLASS, TASK_STATUS_LABEL } from "@/lib/taskStatus";
 import TimelineTaskRow from "./TimelineTaskRow";
 import WeeklyCalendarView from "./WeeklyCalendarView";
 import {
@@ -358,17 +359,9 @@ export default function TimesheetView() {
                                 <div className="font-medium text-sm text-slate-800 leading-tight">{task.name}</div>
                                 <div className="flex gap-2 mt-2 items-center flex-wrap">
                                   <span
-                                    className={`px-1.5 py-0.5 rounded text-[10px] font-medium leading-none ${
-                                      task.status === "in_progress"
-                                        ? "bg-blue-100 text-blue-700"
-                                        : task.status === "done"
-                                          ? "bg-emerald-100 text-emerald-700"
-                                          : task.status === "on_hold"
-                                            ? "bg-orange-100 text-orange-700"
-                                            : "bg-slate-100 text-slate-600"
-                                    }`}
+                                    className={`px-1.5 py-0.5 rounded text-[10px] font-medium leading-none ${TASK_STATUS_BADGE_CLASS[task.status]}`}
                                   >
-                                    {task.status === "in_progress" ? "進行中" : task.status === "done" ? "完了" : task.status === "on_hold" ? "保留/待ち" : "未着手"}
+                                    {TASK_STATUS_LABEL[task.status]}
                                   </span>
                                   {task.resourceId ? (
                                     <span className="text-[10px] bg-slate-100 px-1.5 py-0.5 rounded text-slate-500 border border-slate-200">

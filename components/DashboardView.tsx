@@ -2,6 +2,7 @@
 import { useStore, Task } from "@/lib/store";
 import { BarChart3, CheckCircle2, Clock, PlayCircle, Flame } from "lucide-react";
 import { useMemo } from "react";
+import { TASK_STATUS_BADGE_CLASS, TASK_STATUS_LABEL } from "@/lib/taskStatus";
 
 export default function DashboardView() {
   const { tasks, resources, loadSampleData, workingHoursPerDay } = useStore();
@@ -269,15 +270,9 @@ export default function DashboardView() {
                           </span>
                         )}
                         <span
-                          className={`px-2 py-0.5 rounded text-[10px] font-medium shrink-0 ${
-                            task.status === "in_progress"
-                              ? "bg-blue-100 text-blue-700"
-                              : task.status === "on_hold"
-                                ? "bg-orange-100 text-orange-700"
-                                : "bg-slate-100 text-slate-600"
-                          }`}
+                          className={`px-2 py-0.5 rounded text-[10px] font-medium shrink-0 ${TASK_STATUS_BADGE_CLASS[task.status]}`}
                         >
-                          {task.status === "in_progress" ? "進行中" : task.status === "on_hold" ? "保留/待ち" : "未着手"}
+                          {TASK_STATUS_LABEL[task.status]}
                         </span>
                       </div>
                       <div className="text-xs text-slate-500 mt-2 pt-2 border-t border-slate-100/50">

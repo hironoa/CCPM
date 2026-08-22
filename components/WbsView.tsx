@@ -23,6 +23,7 @@ import {
 import React, { useState, useMemo, useCallback, useEffect, useRef } from "react";
 import { ConflictIndicator } from "@/components/ConflictIndicator";
 import { taskFieldsForEditor } from "@/lib/collaboration/editing-guard";
+import { TASK_STATUS_LABEL, TASK_STATUS_TEXT_CLASS } from "@/lib/taskStatus";
 import { resolveAssigneePaste } from "@/lib/wbsClipboard";
 
 const formatDate = (date?: Date) => {
@@ -2183,15 +2184,7 @@ export default function WbsView() {
                                   data-row={index}
                                   data-col={cIndex}
                                   autoFocus
-                                  className={`text-[10px] font-semibold flex items-center justify-center bg-white ring-1 ring-blue-500 px-2 py-1 outline-none cursor-pointer appearance-none text-center h-full min-h-[30px] w-full ${
-                                    task.status === "done"
-                                      ? "text-green-700"
-                                      : task.status === "in_progress"
-                                        ? "text-blue-700"
-                                        : task.status === "on_hold"
-                                          ? "text-orange-600"
-                                          : "text-slate-500"
-                                  }`}
+                                  className={`text-[10px] font-semibold flex items-center justify-center bg-white ring-1 ring-blue-500 px-2 py-1 outline-none cursor-pointer appearance-none text-center h-full min-h-[30px] w-full ${TASK_STATUS_TEXT_CLASS[task.status]}`}
                                   value={task.status}
                                   onChange={(e) => {
                                     const st = e.target.value as any;
@@ -2221,23 +2214,9 @@ export default function WbsView() {
                                   data-row={index}
                                   data-col={cIndex}
                                   tabIndex={0}
-                                  className={`text-[10px] font-semibold flex items-center justify-center bg-transparent outline-none focus:ring-1 focus:ring-inset focus:ring-blue-400 h-full min-h-[30px] w-full truncate ${
-                                    task.status === "done"
-                                      ? "text-green-700"
-                                      : task.status === "in_progress"
-                                        ? "text-blue-700"
-                                        : task.status === "on_hold"
-                                          ? "text-orange-600"
-                                          : "text-slate-500"
-                                  }`}
+                                  className={`text-[10px] font-semibold flex items-center justify-center bg-transparent outline-none focus:ring-1 focus:ring-inset focus:ring-blue-400 h-full min-h-[30px] w-full truncate ${TASK_STATUS_TEXT_CLASS[task.status]}`}
                                 >
-                                  {task.status === "done"
-                                    ? "完了"
-                                    : task.status === "todo"
-                                      ? "未着手"
-                                      : task.status === "on_hold"
-                                        ? "保留/待ち"
-                                        : "進行中"}
+                                  {TASK_STATUS_LABEL[task.status]}
                                 </div>
                               )}
                             </td>
