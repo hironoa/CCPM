@@ -24,7 +24,9 @@ export default function ConflictCenterView() {
                       {candidate.actorId || candidate.deviceId || '不明な利用者'}
                       {candidate.createdAt ? ` / ${new Date(candidate.createdAt).toLocaleString()}` : ''}
                     </div>
-                    <div className="mt-0.5 text-[10px] text-slate-300">{candidate.operationId}</div>
+                    {/* 操作IDは競合した候補を見分けるための識別子なので読める濃さにする。
+                        slate-300 は白背景で 1.48:1 しかなく、10px と相まってほぼ見えなかった。 */}
+                    <div className="mt-0.5 text-[10px] text-slate-500">{candidate.operationId}</div>
                   </button>
                 ))}
               </div>
