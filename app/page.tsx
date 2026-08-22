@@ -249,7 +249,7 @@ export default function Home() {
               className={isSidebarOpen && groupIndex > 0 ? 'mt-4' : undefined}
             >
               {isSidebarOpen && group.label && (
-                <div className="px-3 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+                <div className="px-3 pb-1 pt-2 text-xs font-semibold tracking-wide text-slate-500">
                   {group.label}
                 </div>
               )}
