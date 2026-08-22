@@ -12,6 +12,19 @@ import { getTaskPredecessorIds, type Task } from "../types.ts";
 import { addWorkingHoursMs, snapToWorkingDay } from "./calendar.ts";
 import type { ScheduleInput } from "./types.ts";
 
+const shouldUseDrivingPredecessor = (
+  currentId: string | null,
+  currentIsResourcePredecessor: boolean,
+  candidateId: string,
+  candidateIsResourcePredecessor: boolean,
+): boolean => {
+  if (currentId === null) return true;
+  if (candidateIsResourcePredecessor !== currentIsResourcePredecessor) {
+    return candidateIsResourcePredecessor;
+  }
+  return candidateId.localeCompare(currentId) < 0;
+};
+
 export const levelResources = (
   input: ScheduleInput,
   options?: { reduceEstimateRatio?: number },
@@ -19,6 +32,7 @@ export const levelResources = (
     let tasks: Task[] = input.tasks.map((t) => ({
       ...t,
       resourcePredecessors: [],
+      drivingPredecessorId: null,
     }));
     const parentTaskIds = new Set(
       tasks.map((t) => t.parentId).filter(Boolean),
@@ -119,15 +133,68 @@ export const levelResources = (
         }
       }
 
+      // 駆動先行タスクは、稼働日への丸め前のESTで決める。
       let est = projectStart;
+      let drivingPredecessorId: string | null = null;
+      let drivingIsResourcePredecessor = false;
       getTaskPredecessorIds(task).forEach((pid) => {
         if (finishTimes.has(pid)) {
-          est = Math.max(est, finishTimes.get(pid)!);
+          const finishTime = finishTimes.get(pid)!;
+          const previousEst = est;
+          est = Math.max(est, finishTime);
+
+          if (finishTime > previousEst) {
+            drivingPredecessorId = pid;
+            drivingIsResourcePredecessor =
+              task.resourcePredecessors?.includes(pid) ?? false;
+          } else if (finishTime === previousEst && finishTime > projectStart) {
+            const candidateIsResourcePredecessor =
+              task.resourcePredecessors?.includes(pid) ?? false;
+            if (
+              shouldUseDrivingPredecessor(
+                drivingPredecessorId,
+                drivingIsResourcePredecessor,
+                pid,
+                candidateIsResourcePredecessor,
+              )
+            ) {
+              drivingPredecessorId = pid;
+              drivingIsResourcePredecessor = candidateIsResourcePredecessor;
+            }
+          }
         }
       });
 
       const ravail = resourceAvail.get(resKey) || projectStart;
+      const estBeforeResource = est;
       est = Math.max(est, ravail);
+      const lastResourceTaskId = lastResourceTask.get(resKey);
+      if (ravail > estBeforeResource) {
+        drivingPredecessorId = lastResourceTaskId ?? null;
+        drivingIsResourcePredecessor =
+          lastResourceTaskId !== undefined &&
+          (task.resourcePredecessors?.includes(lastResourceTaskId) ?? false);
+      } else if (
+        ravail === estBeforeResource &&
+        ravail > projectStart &&
+        lastResourceTaskId !== undefined
+      ) {
+        const candidateIsResourcePredecessor =
+          task.resourcePredecessors?.includes(lastResourceTaskId) ?? false;
+        if (
+          shouldUseDrivingPredecessor(
+            drivingPredecessorId,
+            drivingIsResourcePredecessor,
+            lastResourceTaskId,
+            candidateIsResourcePredecessor,
+          )
+        ) {
+          drivingPredecessorId = lastResourceTaskId;
+          drivingIsResourcePredecessor = candidateIsResourcePredecessor;
+        }
+      }
+
+      task.drivingPredecessorId = drivingPredecessorId;
       est = snapToWorkingDay(est);
 
       const safeProgress = task.progress || 0;
