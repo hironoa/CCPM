@@ -20,8 +20,8 @@
 
 | 状態 | 件数 |
 |---|---|
-| 完了 | 17 / 39 |
-| 未着手 | 22 / 39 |
+| 完了 | 18 / 39 |
+| 未着手 | 21 / 39 |
 
 完了分は「[実施済みの変更](#実施済みの変更)」を参照してください。
 
@@ -203,7 +203,7 @@ let baseStart = task.manualStartDate ? task.manualStartDate.getTime() : projectS
 | D-1 | デザイントークンの導入。`tailwind.config.ts` の `theme.extend` が空。角丸5種、影5種、文字サイズ9種、ハードコードHEX25種以上が散在。ダークモード対応の前提でもある | L | ⬜ |
 | C-2 | スケジュール計算の切り出しとテスト。`lib/collaboration/` にはテストが手厚い一方、CCPM計算とスケジューリングのテストはゼロ。`lib/scheduling/` に純関数として切り出す。設計は [scheduling-extraction-design.md](./scheduling-extraction-design.md)。**G-6 の前提** | L |✅ #22 / #23 / #24 |
 | C-4 | CIに型チェックを追加。`.github/workflows/ci.yml` は lint・テスト・ビルド・`index.html` 同期の4つを回すが `tsc --noEmit` が無い。Next.jsのビルドは本体コードしか型検査しないため、テストファイルの型エラーが素通りする。実際に `lib/` 配下へ**18件**が未検出で残っている（`dailyScrumSync.test.ts` 8件、`collaboration/*.test.ts` 7件、`storage/index.test.ts` 3件）。既存分を潰してからCIへ追加する。**C-2 の前か同時に**（テストを大量に追加する作業なので、型チェックが効いていないとテスト自身の誤りを検出できない） | S〜M |✅ #21 |
-| A-3 | ナビゲーションのグループ化と状態の永続化。13項目がフラットで、日常操作と障害時操作が等価。サイドバー開閉状態が保存されず、折りたたむと現在のプロジェクトが分からなくなる | S | ⬜ |
+| A-3 | ナビゲーションのグループ化と開閉状態の永続化。4組へ分け、競合センターを最後の組へ移した | S |✅ #39 |
 | E-3 | 極小文字とコントラスト。**大半を見送りと決定**（下記）。競合センターの操作IDのみ是正 | S |✅ #37 |
 | B-2 | 履歴のピン留め。ピン留めした版を50件上限の対象外にした。ピン留め自体は20件上限 | S |✅ #38 |
 
@@ -277,6 +277,7 @@ let baseStart = task.manualStartDate ? task.manualStartDate.getTime() : projectS
 | [#36](https://github.com/hironoa/CCPM/pull/36) | **F-1** フィーバーチャートを色だけに頼らない表現へ。グレースケールでも判別可能にし、現在ゾーンを文章で表示。ダッシュボードの判定が `feverZones` を無視していた誤りも修正 |
 | [#37](https://github.com/hironoa/CCPM/pull/37) | **E-3** 競合センターの操作IDのコントラストを是正（1.48:1 → 4.76:1）。他は意図した設計として見送り |
 | [#38](https://github.com/hironoa/CCPM/pull/38) | **B-2** 変更履歴のピン留め。ピン留めした版は50件上限で消えない。ピン留めは20件まで |
+| [#39](https://github.com/hironoa/CCPM/pull/39) | **A-3** サイドバーを4組へグループ化し、開閉状態を端末単位で保存 |
 
 ---
 
