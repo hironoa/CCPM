@@ -55,6 +55,7 @@ import {
 } from "./scheduling/calendar.ts";
 import { calculateSchedule } from "./scheduling/cpm.ts";
 import { levelResources } from "./scheduling/levelResources.ts";
+import { calculateProjectBufferHours } from "./scheduling/buffers.ts";
 
 // カレンダー計算は稼働時間の既定値をプロジェクト設定から取る。移設前はストアを直接
 // 読んでいたが、循環参照になるため供給元の差し替えに変えた。ここで配線する。
@@ -981,70 +982,13 @@ export const useStore = create<State>((set, get) => ({
     get().saveData();
   },
 
-  getProjectBufferHours: () => {
-    const state = get();
-    const pb = state.tasks.find((t) => t.type === "project_buffer");
-    if (pb && pb.originalBufferDuration !== undefined) {
-      return pb.originalBufferDuration;
-    }
-
-    const config = state.bufferConfig;
-
-    // Compute total critical duration
-    const leafTasks = state.tasks.filter(
-      (t) => !state.tasks.some((p) => p.parentId === t.id),
-    );
-    const criticalTasks = leafTasks.filter(
-      (t) => t.isCritical && t.type === "regular",
-    );
-
-    if (config.type === "ratio") {
-      const totalPooledDuration = criticalTasks.reduce(
-        (acc, t) => acc + ((t.originalEstimate || t.duration) - t.duration),
-        0,
-      );
-      if (totalPooledDuration > 0) {
-        // CCPM: 削られた安全余裕（プール）の合計の ratio % をプロジェクトバッファとする
-        return totalPooledDuration * (config.ratio / 100);
-      } else {
-        // フォールバック: 削られていない場合は、現在のクリティカルパスの比率とする
-        const totalCriticalDuration = criticalTasks.reduce(
-          (acc, t) => acc + t.duration,
-          0,
-        );
-        return totalCriticalDuration * (config.ratio / 100);
-      }
-    } else if (config.type === "hours") {
-      return config.hours;
-    } else if (config.type === "endDate" && config.endDate) {
-      // Find max early finish of ALL tasks before project buffer
-      let maxEarlyFinish = state.projectStartDate.getTime();
-      const validPrecedingTasks = leafTasks.filter(
-        (t) => t.type !== "project_buffer",
-      );
-      validPrecedingTasks.forEach((t) => {
-        if (
-          (t as any).baselineEarlyFinish &&
-          (t as any).baselineEarlyFinish.getTime() > maxEarlyFinish
-        ) {
-          maxEarlyFinish = (t as any).baselineEarlyFinish.getTime();
-        }
-      });
-
-      const endMs = config.endDate.getTime();
-      // We add 1 day to endMs because selecting June 30th implies the buffer should INCLUDE June 30th completely.
-      // So the absolute deadline is July 1st 00:00 local time.
-      const adjustedEndMs = endMs + 24 * 60 * 60 * 1000;
-
-      if (adjustedEndMs > maxEarlyFinish) {
-        const daysDiff =
-          (adjustedEndMs - maxEarlyFinish) / (24 * 60 * 60 * 1000);
-        return Math.max(0, daysDiff * (state.workingHoursPerDay || 6));
-      }
-      return 0;
-    }
-    return 0;
-  },
+  getProjectBufferHours: () =>
+    calculateProjectBufferHours(
+      get().tasks,
+      get().bufferConfig,
+      get().workingHoursPerDay,
+      get().projectStartDate,
+    ),
 
   setProjectStartDate: (date: Date) => {
     set({ projectStartDate: date });
