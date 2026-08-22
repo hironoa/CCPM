@@ -311,13 +311,24 @@ leafTasks.forEach((t) => { t.isCritical = chain.has(t.id); });
 | 対象 | 変更 |
 |---|---|
 | `Task.drivingPredecessorId?: string \| null` | 追加。資源均しの結果として毎回再計算される**導出値** |
-| 永続化 | **保存しない方針を推奨**。`resourcePredecessors` と違い、読み込み直後に再計算できる。保存すると旧データ互換とマイグレーションの検討が増える |
+| 永続化 | **保存される**（下記の訂正を参照） |
 | `Task.isCritical` | 型は変更なし。意味のみ変更 |
 | `Task.slack` | 変更なし |
 
-永続化しない場合、**読み込み直後にチェーンが未確定**になる点に注意が必要です。
-`recalculateSchedule` の中でチェーン抽出まで済ませれば、既存の呼び出し経路
-（読み込み直後にも走る）でカバーできます。**要確認**。
+> **訂正（2026-08-22）**: 当初は「保存しない方針を推奨」と書いていましたが、**保存する**
+> ことにしました。
+>
+> `buildProjectPayload`（`lib/projectPayload.ts`）は `tasks: input.tasks` としてタスクを
+> そのまま渡すため、`slack` / `isCritical` / `earlyStart` / `earlyFinish` / `lateStart` /
+> `lateFinish` といった**導出値はいずれも既に保存されています**。`drivingPredecessorId`
+> だけを除外するには保存処理へ手を入れる必要があり、一貫性も失われます。
+>
+> 旧データ互換の心配はありません。フィールドが無ければ `undefined` になり、次の
+> `autoSchedule` で再計算されます。
+>
+> ただし**読み込み直後の値は前回保存時のもの**です。これは `isCritical` など既存の導出値と
+> 同じ性質で、新たに増える問題ではありません。読み込み直後にチェーンを表示する必要が
+> 出た場合は、`recalculateSchedule` の中でチェーン抽出まで済ませる形を検討してください。
 
 ## 7. 波及する箇所
 
