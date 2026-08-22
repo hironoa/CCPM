@@ -126,7 +126,11 @@ export default function ImportModal({
       if (importMode === "replace") {
         useStore.setState((state) => ({
           tasks: newTasks,
-          resources: newResources,
+          // 既存リソースは消さない。newResources は「まだ存在しない担当者」だけなので、
+          // これで置き換えると担当者名が全て既存だったときにリソースが全消去され、
+          // タスクの resourceId が宙に浮く。既存リソースは capacity・productivity・
+          // globalUserId を持つため、名前しか持たないTSVから作り直すこともできない。
+          resources: [...resources, ...newResources],
           dailyLogs: [],
           taskStatusLogs: [],
           feverHistory: [],
