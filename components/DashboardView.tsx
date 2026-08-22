@@ -3,9 +3,10 @@ import { useStore, Task } from "@/lib/store";
 import { BarChart3, CheckCircle2, Clock, PlayCircle, Flame } from "lucide-react";
 import { useMemo } from "react";
 import { TASK_STATUS_BADGE_CLASS, TASK_STATUS_LABEL } from "@/lib/taskStatus";
+import { FEVER_ZONE_LABEL, resolveFeverZone } from "@/lib/feverZone";
 
 export default function DashboardView() {
-  const { tasks, resources, loadSampleData, workingHoursPerDay } = useStore();
+  const { tasks, resources, loadSampleData, workingHoursPerDay, feverZones } = useStore();
 
   const metrics = useMemo(() => {
     const regularTasks = tasks.filter(
@@ -97,6 +98,12 @@ export default function DashboardView() {
       totalRemainingH: Math.round(totalRemaining * 10) / 10,
     };
   }, [tasks]);
+
+  const currentFeverZone = resolveFeverZone({
+    ccProgress: metrics.ccProgress,
+    bufferConsumption: metrics.bufferConsumption,
+    thresholds: feverZones,
+  });
 
   return (
     <div className="flex flex-col h-full bg-slate-50/30 overflow-y-auto w-full p-4 sm:p-6 gap-6 relative">
@@ -370,19 +377,15 @@ export default function DashboardView() {
                 <div className="pt-4 border-t border-slate-100 text-center">
                   <p
                     className={`text-sm font-medium rounded-lg p-3 border ${
-                      metrics.bufferConsumption > 100
+                      currentFeverZone === "danger"
                         ? "bg-red-50 text-red-700 border-red-200"
-                        : metrics.bufferConsumption > 66
+                        : currentFeverZone === "warning"
                           ? "bg-amber-50 text-amber-700 border-amber-200"
                           : "bg-green-50 text-green-700 border-green-200"
                     }`}
                   >
                     現在のプロジェクトは「
-                    {metrics.bufferConsumption > 100
-                      ? "超過"
-                      : metrics.bufferConsumption > 66
-                        ? "注意"
-                        : "安全"}
+                    {FEVER_ZONE_LABEL[currentFeverZone]}
                     」領域にあります。
                   </p>
                 </div>
