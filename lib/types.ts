@@ -52,6 +52,11 @@ export interface Task {
   lateFinish?: Date;
   slack?: number;
   isCritical?: boolean;
+  /**
+   * 開始日を決めた先行タスク。資源均しの結果として毎回再計算される導出値なので永続化しない。
+   * プロジェクト開始に張り付いている場合は null。
+   */
+  drivingPredecessorId?: string | null;
   calculatedFeedingBuffer?: number;
 }
 
