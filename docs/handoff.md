@@ -1,6 +1,6 @@
 # 作業引き継ぎメモ
 
-最終更新: 2026-08-21
+最終更新: 2026-08-22
 
 改善作業を別セッション（Claude Code / Codex いずれでも）へ引き継ぐための情報です。
 バックログ全体は [improvement-roadmap.md](./improvement-roadmap.md) を参照してください。
@@ -177,6 +177,45 @@ git cat-file -e origin/main:lib/pertEdges.ts && echo あり || echo なし
 
 squash マージではコミットのSHAが変わるため、`git merge-base --is-ancestor` による判定は
 「未マージ」と誤って報告します。この方法は使わないでください。
+
+### Codex に作業させる場所
+
+**Codex が書き込めるのは、Claude Code セッションの作業ディレクトリの git トップレベルだけ
+です。プロンプト本文に書いたパスは効きません。**
+
+`git worktree add` で別の場所を作って「ここで作業して」と渡しても、Codex はそこへ書けません。
+このプロジェクトで実際に何度も発生し、原因の特定に時間を要しました。
+
+仕組みはこうです。`codex-rescue` は thin wrapper で `codex-companion.mjs task ... --write` を
+呼ぶだけであり、**`--cwd` を渡しません**。
+
+1. `resolveCommandCwd()` は `options.cwd` が無いので `process.cwd()`（セッションの cwd）を使う
+2. `resolveWorkspaceRoot()` がそこから `git rev-parse --show-toplevel` を取る
+3. `startThread(client, cwd, { sandbox: "workspace-write" })` でその root の外は書けなくなる
+
+`~/.codex/config.toml` が `sandbox_mode = "danger-full-access"` でも関係ありません。
+プラグインが turn ごとに `workspace-write` を明示的に渡すため、そちらが優先されます。
+
+**対策: Codex に作業させたいブランチは、セッションのワークツリー自身でチェックアウトして
+ください。** 別ワークツリーを作って渡してはいけません。
+
+### Codex への依頼は小さく割る
+
+書き込み権限とは別に、**依頼が大きいと Codex は何も書かずに停止します**。実績では、
+完遂できたのは対象が1つに絞られていたときだけでした。
+
+| 依頼 | 結果 |
+|---|---|
+| 型エラー18件の修正 | 完遂 |
+| 443行を1ファイルへ移す | 完遂 |
+| 設計書と3,700行を読んで6ケースのテストを作る | 35分無反応 |
+| 4フェーズに分解しつつ別の関数も移す | 25分無反応 |
+
+対象範囲の行番号や外部依存の一覧を**こちらで調べて表にして渡す**と読む量が減ります。
+「早い段階で最初の書き込みを行う」「調べ尽くしてから書き始めない」と明示するのも有効です。
+
+進捗はジョブの状態ではなく**ファイルの更新時刻**で追ってください。実装を終えても報告を
+返さずに止まることがあります。
 
 ### AGENTS.md の規約
 
