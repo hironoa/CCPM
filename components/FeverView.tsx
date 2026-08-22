@@ -1,5 +1,6 @@
 "use client";
 import { useStore } from "@/lib/store";
+import { FEVER_ZONE_LABEL, resolveFeverZone } from "@/lib/feverZone";
 import {
   Area,
   XAxis,
@@ -153,6 +154,11 @@ export default function FeverView() {
   });
 
   const remainingBuffer = projectBuffer - delay;
+  const currentFeverZone = resolveFeverZone({
+    ccProgress,
+    bufferConsumption,
+    thresholds: feverZones,
+  });
 
   return (
     <div className="flex flex-col h-full bg-white">
@@ -241,28 +247,82 @@ export default function FeverView() {
 
         {/* Chart Container */}
         <div className="flex-1 min-h-0 bg-white border border-slate-200/60 rounded-xl shadow-sm p-4 md:p-6 flex flex-col gap-2">
-          <div className="flex justify-center w-full shrink-0 ml-8">
+          <div className="flex flex-col items-center gap-2 w-full shrink-0 ml-8">
+            <p className="text-sm text-slate-700">
+              現在は「{FEVER_ZONE_LABEL[currentFeverZone]}」ゾーンです（クリティカルチェーン進捗 {ccProgress.toFixed(1)}% / バッファ消費 {bufferConsumption.toFixed(1)}%）
+            </p>
             {/* Graph Legend */}
             <div className="flex flex-wrap items-center justify-center gap-4 text-sm text-slate-600 font-medium">
               <div className="flex items-center gap-1.5 whitespace-nowrap">
-                <div className="w-3 h-3 rounded-full bg-green-500"></div>
-                <span>安全 (Green)</span>
+                <svg
+                  aria-hidden="true"
+                  className="h-3.5 w-3.5"
+                  focusable="false"
+                  viewBox="0 0 14 14"
+                >
+                  <rect
+                    width="14"
+                    height="14"
+                    rx="2"
+                    fill="#22c55e"
+                    fillOpacity="0.2"
+                    stroke="#16a34a"
+                  />
+                </svg>
+                <span>安全</span>
+              </div>
+              <div className="flex items-center gap-1.5 whitespace-nowrap">
+                <svg
+                  aria-hidden="true"
+                  className="h-3.5 w-3.5"
+                  focusable="false"
+                  viewBox="0 0 14 14"
+                >
+                  <rect
+                    width="14"
+                    height="14"
+                    rx="2"
+                    fill="#eab308"
+                    fillOpacity="0.2"
+                    stroke="#a16207"
+                  />
+                  <circle cx="3.5" cy="3.5" r="1" fill="#a16207" />
+                  <circle cx="10.5" cy="3.5" r="1" fill="#a16207" />
+                  <circle cx="3.5" cy="10.5" r="1" fill="#a16207" />
+                  <circle cx="10.5" cy="10.5" r="1" fill="#a16207" />
+                </svg>
+                <span>注意</span>
+              </div>
+              <div className="flex items-center gap-1.5 whitespace-nowrap">
+                <svg
+                  aria-hidden="true"
+                  className="h-3.5 w-3.5"
+                  focusable="false"
+                  viewBox="0 0 14 14"
+                >
+                  <rect
+                    width="14"
+                    height="14"
+                    rx="2"
+                    fill="#ef4444"
+                    fillOpacity="0.2"
+                    stroke="#b91c1c"
+                  />
+                  <path
+                    d="M-2 8 8-2M1 15 15 1M8 16 16 8"
+                    stroke="#b91c1c"
+                    strokeWidth="1.5"
+                  />
+                </svg>
+                <span>危険</span>
               </div>
               <div className="flex items-center gap-1.5 whitespace-nowrap">
                 <div className="w-3 h-3 rounded-full bg-yellow-500"></div>
-                <span>注意 (Yellow)</span>
-              </div>
-              <div className="flex items-center gap-1.5 whitespace-nowrap">
-                <div className="w-3 h-3 rounded-full bg-red-500"></div>
-                <span>危険 (Red)</span>
-              </div>
-              <div className="flex items-center gap-1.5 whitespace-nowrap">
-                <div className="w-3 h-3 rounded-full bg-blue-600"></div>
                 <span>現在位置</span>
               </div>
               <div className="flex items-center gap-1.5 whitespace-nowrap">
-                <div className="w-3 h-0.5 bg-slate-400"></div>
-                <div className="w-1.5 h-1.5 rounded-full bg-slate-400 -ml-2.5"></div>
+                <div className="w-3 h-0.5 bg-blue-600"></div>
+                <div className="w-1.5 h-1.5 rounded-full bg-blue-600 -ml-2.5"></div>
                 <span className="ml-1">履歴</span>
               </div>
             </div>
@@ -271,6 +331,35 @@ export default function FeverView() {
           <div className="flex-1 w-full min-h-0">
             <ResponsiveContainer width="100%" height="100%">
             <ComposedChart margin={{ top: 20, right: 30, left: 10, bottom: 20 }}>
+              <defs>
+                <pattern
+                  id="feverZonePatternSafe"
+                  width="8"
+                  height="8"
+                  patternUnits="userSpaceOnUse"
+                >
+                  <rect width="8" height="8" fill="#22c55e" fillOpacity="0.2" />
+                </pattern>
+                <pattern
+                  id="feverZonePatternWarning"
+                  width="8"
+                  height="8"
+                  patternUnits="userSpaceOnUse"
+                >
+                  <rect width="8" height="8" fill="#eab308" fillOpacity="0.2" />
+                  <circle cx="2" cy="2" r="1" fill="#a16207" />
+                  <circle cx="6" cy="6" r="1" fill="#a16207" />
+                </pattern>
+                <pattern
+                  id="feverZonePatternDanger"
+                  width="8"
+                  height="8"
+                  patternUnits="userSpaceOnUse"
+                >
+                  <rect width="8" height="8" fill="#ef4444" fillOpacity="0.2" />
+                  <path d="M-2 2 2-2M0 8 8 0M6 10 10 6" stroke="#b91c1c" strokeWidth="1.5" />
+                </pattern>
+              </defs>
               <CartesianGrid strokeDasharray="3 3" opacity={0.5} />
               <XAxis
                 type="number"
@@ -318,9 +407,9 @@ export default function FeverView() {
                 type="monotone"
                 dataKey="yGreen"
                 stackId="1"
-                stroke="none"
-                fill="#22c55e"
-                fillOpacity={0.2}
+                stroke="#16a34a"
+                strokeWidth={1.5}
+                fill="url(#feverZonePatternSafe)"
                 activeDot={false}
                 isAnimationActive={false}
               />
@@ -329,9 +418,10 @@ export default function FeverView() {
                 type="monotone"
                 dataKey="yYellow"
                 stackId="1"
-                stroke="none"
-                fill="#eab308"
-                fillOpacity={0.2}
+                stroke="#a16207"
+                strokeWidth={1.5}
+                strokeDasharray="6 3"
+                fill="url(#feverZonePatternWarning)"
                 activeDot={false}
                 isAnimationActive={false}
               />
@@ -341,8 +431,7 @@ export default function FeverView() {
                 dataKey="yRed"
                 stackId="1"
                 stroke="none"
-                fill="#ef4444"
-                fillOpacity={0.2}
+                fill="url(#feverZonePatternDanger)"
                 activeDot={false}
                 isAnimationActive={false}
               />
