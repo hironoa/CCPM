@@ -4,9 +4,11 @@ import {
   defaultPreferences,
   getOrCreateDeviceId,
   loadPreferences,
+  loadSidebarOpen,
   preferenceKey,
   resolveResourceId,
   savePreferences,
+  saveSidebarOpen,
 } from "./preferences.ts";
 
 class MemoryStorage implements Storage {
@@ -80,4 +82,47 @@ test("GlobalUser.idからプロジェクト内Resource.idを解決する", () =>
 
   assert.equal(resolveResourceId(resources, "u1"), "r1");
   assert.equal(resolveResourceId(resources, "u2"), null);
+});
+
+test("サイドバーの開閉状態を保存して復元する", () => {
+  const storage = new MemoryStorage();
+
+  saveSidebarOpen(storage, true);
+  assert.equal(loadSidebarOpen(storage), true);
+
+  saveSidebarOpen(storage, false);
+  assert.equal(loadSidebarOpen(storage), false);
+});
+
+test("サイドバーの開閉状態が未保存ならfallbackを返す", () => {
+  const storage = new MemoryStorage();
+
+  assert.equal(loadSidebarOpen(storage), true);
+  assert.equal(loadSidebarOpen(storage, false), false);
+});
+
+test("壊れたサイドバーの開閉状態はfallbackを返す", () => {
+  const storage = new MemoryStorage({ ccpm_sidebar_open: "yes" });
+
+  assert.equal(loadSidebarOpen(storage, false), false);
+});
+
+test("サイドバーの開閉状態の読み込みが例外でもfallbackを返す", () => {
+  class ThrowingGetStorage extends MemoryStorage {
+    override getItem(_key: string): string | null {
+      throw new Error("読み込みに失敗しました");
+    }
+  }
+
+  assert.equal(loadSidebarOpen(new ThrowingGetStorage(), false), false);
+});
+
+test("サイドバーの開閉状態の保存が例外でも送出しない", () => {
+  class ThrowingSetStorage extends MemoryStorage {
+    override setItem(_key: string, _value: string): void {
+      throw new Error("保存に失敗しました");
+    }
+  }
+
+  assert.doesNotThrow(() => saveSidebarOpen(new ThrowingSetStorage(), false));
 });

@@ -28,6 +28,8 @@ import { SharedFolderMigrationModal } from '@/components/SharedFolderMigrationMo
 import { WorkspaceMenu } from '@/components/WorkspaceMenu';
 import { DataMenu } from '@/components/DataMenu';
 import type { MigrationPlan } from '@/lib/collaboration/migration';
+import { NAV_GROUPS } from '@/lib/navGroups';
+import { loadSidebarOpen, saveSidebarOpen } from '@/lib/preferences';
 
 const TimesheetView = dynamic(() => import('@/components/TimesheetView'), { ssr: false });
 
@@ -60,6 +62,10 @@ export default function Home() {
   const [migrationPlan, setMigrationPlan] = useState<MigrationPlan | null>(null);
   const [isMigrating, setIsMigrating] = useState(false);
   const [migrationError, setMigrationError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setIsSidebarOpen(loadSidebarOpen(window.localStorage));
+  }, []);
 
   useEffect(() => {
     if (isScheduleModalOpen) {
@@ -150,13 +156,20 @@ export default function Home() {
     { id: 'versions', label: '履歴管理', icon: Clock },
     { id: 'conflicts', label: '競合センター', icon: AlertTriangle },
   ] as const;
+  const navItemsById = new Map(
+    navItems.map((item) => [item.id, item] as const),
+  );
 
   return (
     <div className="flex h-screen bg-[#f8fafc] text-slate-900 overflow-hidden font-sans selection:bg-blue-100 selection:text-blue-900">
       {/* Sidebar */}
       <div className={`${isSidebarOpen ? 'w-64' : 'w-20'} transition-all duration-300 bg-white border-r border-slate-200/70 flex flex-col items-center py-6 z-20 relative shrink-0`}>
         <button
-          onClick={() => setIsSidebarOpen(!isSidebarOpen)}
+          onClick={() => {
+            const nextIsSidebarOpen = !isSidebarOpen;
+            setIsSidebarOpen(nextIsSidebarOpen);
+            saveSidebarOpen(window.localStorage, nextIsSidebarOpen);
+          }}
           className="absolute -right-3.5 top-8 bg-white border border-slate-200 text-slate-400 hover:text-slate-600 rounded-full p-1 shadow-sm hover:bg-slate-50 z-50 flex items-center justify-center transition-colors"
         >
           {isSidebarOpen ? <ChevronLeft className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
@@ -230,24 +243,44 @@ export default function Home() {
         )}
 
         <nav className="flex-1 w-full px-3 space-y-1 overflow-y-auto overflow-x-hidden flex flex-col" style={{ scrollbarWidth: 'none' }}>
-          {navItems.map((item) => {
-            const isActive = activeView === item.id;
-            return (
-              <button
-                key={item.id}
-                onClick={() => setActiveView(item.id)}
-                title={!isSidebarOpen ? item.label : undefined}
-                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all duration-200 text-sm font-medium ${
-                  isActive 
-                    ? 'bg-blue-50 text-blue-700 shadow-sm shadow-blue-100/50 border border-blue-100/50' 
-                    : 'text-slate-500 hover:bg-slate-50 hover:text-slate-900 border border-transparent'
-                } ${!isSidebarOpen ? 'justify-center' : ''}`}
-              >
-                <item.icon className={`w-5 h-5 shrink-0 ${isActive ? 'text-blue-600' : 'text-slate-400'}`} />
-                {isSidebarOpen && <span className="truncate">{item.label}</span>}
-              </button>
-            );
-          })}
+          {NAV_GROUPS.map((group, groupIndex) => (
+            <div
+              key={group.label ?? 'dashboard'}
+              className={isSidebarOpen && groupIndex > 0 ? 'mt-4' : undefined}
+            >
+              {isSidebarOpen && group.label && (
+                <div className="px-3 pb-1 pt-2 text-xs font-semibold tracking-wide text-slate-500">
+                  {group.label}
+                </div>
+              )}
+              {!isSidebarOpen && groupIndex > 0 && (
+                <div className="mx-2 my-2 border-t border-slate-200/70" />
+              )}
+              <div className="space-y-1">
+                {group.items.map((itemId) => {
+                  const item = navItemsById.get(itemId);
+                  if (!item) return null;
+
+                  const isActive = activeView === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      onClick={() => setActiveView(item.id)}
+                      title={!isSidebarOpen ? item.label : undefined}
+                      className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all duration-200 text-sm font-medium ${
+                        isActive
+                          ? 'bg-blue-50 text-blue-700 shadow-sm shadow-blue-100/50 border border-blue-100/50'
+                          : 'text-slate-500 hover:bg-slate-50 hover:text-slate-900 border border-transparent'
+                      } ${!isSidebarOpen ? 'justify-center' : ''}`}
+                    >
+                      <item.icon className={`w-5 h-5 shrink-0 ${isActive ? 'text-blue-600' : 'text-slate-400'}`} />
+                      {isSidebarOpen && <span className="truncate">{item.label}</span>}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
         </nav>
       </div>
 

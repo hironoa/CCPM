@@ -101,6 +101,30 @@ export const getOrCreateDeviceId = (
   return created;
 };
 
+export const SIDEBAR_OPEN_KEY = "ccpm_sidebar_open";
+
+export const loadSidebarOpen = (
+  storage: Storage,
+  fallback = true,
+): boolean => {
+  try {
+    const value = storage.getItem(SIDEBAR_OPEN_KEY);
+    if (value === "true") return true;
+    if (value === "false") return false;
+    return fallback;
+  } catch {
+    return fallback;
+  }
+};
+
+export const saveSidebarOpen = (storage: Storage, open: boolean): void => {
+  try {
+    storage.setItem(SIDEBAR_OPEN_KEY, open ? "true" : "false");
+  } catch {
+    // ストレージが利用できない環境では、現在の表示状態だけを維持する。
+  }
+};
+
 export const resolveResourceId = <
   T extends { id: string; globalUserId?: string },
 >(
