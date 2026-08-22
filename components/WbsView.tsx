@@ -1,5 +1,5 @@
 "use client";
-import { useStore, Task } from "@/lib/store";
+import { useStore, Task, TaskStatus } from "@/lib/store";
 import {
   Plus,
   Trash2,
@@ -24,7 +24,11 @@ import React, { useState, useMemo, useCallback, useEffect, useRef } from "react"
 import { ConflictIndicator } from "@/components/ConflictIndicator";
 import { taskFieldsForEditor } from "@/lib/collaboration/editing-guard";
 import { TASK_STATUS_LABEL, TASK_STATUS_TEXT_CLASS } from "@/lib/taskStatus";
-import { resolveAssigneePaste } from "@/lib/wbsClipboard";
+import {
+  resolveAssigneePaste,
+  resolveProgressForStatus,
+  resolveStatusPaste,
+} from "@/lib/wbsClipboard";
 
 const formatDate = (date?: Date) => {
   if (!date) return "";
@@ -831,6 +835,7 @@ export default function WbsView() {
     colId: string,
     valStr: string,
     updates: Partial<Task>,
+    task?: Task,
   ) => {
     if (!valStr && valStr !== "") return;
     switch (colId) {
@@ -869,17 +874,17 @@ export default function WbsView() {
       case "progress":
         updates.progress = Number(valStr) || 0;
         break;
-      case "status":
-        const s =
-          valStr === "完了"
-            ? "done"
-            : valStr === "未着手"
-              ? "todo"
-              : "in_progress";
-        updates.status = s;
-        if (valStr)
-          updates.progress = s === "done" ? 100 : s === "todo" ? 0 : 50;
+      case "status": {
+        const status = resolveStatusPaste(valStr);
+        if (status !== null) {
+          updates.status = status;
+          updates.progress = resolveProgressForStatus(
+            status,
+            task?.progress ?? 0,
+          );
+        }
         break;
+      }
       case "assignee": {
         const resourceId = resolveAssigneePaste(valStr, resources);
         if (resourceId !== null) updates.resourceId = resourceId;
@@ -938,7 +943,7 @@ export default function WbsView() {
         const updates: Partial<Task> = {};
         for (let c = activeRect.left; c <= activeRect.right; c++) {
           const colId = visibleCols[c]?.id;
-          if (colId) parsePastedValue(colId, valTrimmed, updates);
+          if (colId) parsePastedValue(colId, valTrimmed, updates, task);
         }
         if (Object.keys(updates).length > 0) updateTask(task.id, updates);
       }
@@ -969,7 +974,7 @@ export default function WbsView() {
           const valTrimmed = val.trim();
           const actualCol = currentColIndex + cIndex;
           const colId = visibleCols[actualCol]?.id;
-          if (colId) parsePastedValue(colId, valTrimmed, updates);
+          if (colId) parsePastedValue(colId, valTrimmed, updates, task);
         });
 
         if (Object.keys(updates).length > 0) {
@@ -1040,12 +1045,7 @@ export default function WbsView() {
               val = String(task.progress || 0);
               break;
             case "status":
-              val =
-                task.status === "done"
-                  ? "完了"
-                  : task.status === "todo"
-                    ? "未着手"
-                    : "進行中";
+              val = TASK_STATUS_LABEL[task.status];
               break;
             case "assignee":
               const assignee = resources.find(
@@ -2187,19 +2187,13 @@ export default function WbsView() {
                                   className={`text-[10px] font-semibold flex items-center justify-center bg-white ring-1 ring-blue-500 px-2 py-1 outline-none cursor-pointer appearance-none text-center h-full min-h-[30px] w-full ${TASK_STATUS_TEXT_CLASS[task.status]}`}
                                   value={task.status}
                                   onChange={(e) => {
-                                    const st = e.target.value as any;
+                                    const st = e.target.value as TaskStatus;
                                     handleUpdate(task.id, {
                                       status: st,
-                                      progress:
-                                        st === "done"
-                                          ? 100
-                                          : st === "todo"
-                                            ? 0
-                                            : st === "on_hold"
-                                              ? task.progress
-                                              : task.progress === 100 || task.progress === 0
-                                                ? 50
-                                                : task.progress,
+                                      progress: resolveProgressForStatus(
+                                        st,
+                                        task.progress,
+                                      ),
                                     });
                                   }}
                                   onBlur={() => setEditingCell(null)}

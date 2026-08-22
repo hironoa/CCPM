@@ -270,6 +270,7 @@ let baseStart = task.manualStartDate ? task.manualStartDate.getTime() : projectS
 | [#29](https://github.com/hironoa/CCPM/pull/29) | **B-3** バックアップJSONの出力と復元 / **I-1** タスク一覧のTSV書き出し。あわせて上書き取り込みで既存リソースが消える不具合を修正 |
 | [#30](https://github.com/hironoa/CCPM/pull/30) | **E-1 / E-2** 日本語を含むフォントスタックを指定。`globals.css` ではなく `tailwind.config.ts` へ置き、`font-mono` 97箇所・`font-sans` 4箇所の取りこぼしを防いだ |
 | [#31](https://github.com/hironoa/CCPM/pull/31) | **D-2 / D-3** タスクステータスの色とラベルを `lib/taskStatus.ts` へ集約。「完了」を green に統一し、5ファイル12箇所を置き換えた |
+| [#32](https://github.com/hironoa/CCPM/pull/32) | WBSのコピー貼り付けでステータスと進捗が壊れる不具合を修正。`on_hold` が「進行中」に化ける、進捗が常に50へ上書きされる、認識できない値でデータが書き換わる、の3系統 |
 
 ---
 
