@@ -231,7 +231,7 @@
       "lateStart": "2026-01-08T15:00:00.000Z",
       "lateFinish": "2026-01-18T15:00:00.000Z",
       "slack": 2,
-      "isCritical": false,
+      "isCritical": true,
       "manualStartDate": "2026-01-08T15:00:00.000Z",
       "manualEndDate": null
     },
@@ -312,7 +312,7 @@
       "lateStart": "2026-01-05T15:00:00.000Z",
       "lateFinish": "2026-01-06T15:00:00.000Z",
       "slack": 0,
-      "isCritical": true,
+      "isCritical": false,
       "manualStartDate": "2026-01-05T15:00:00.000Z",
       "manualEndDate": null
     }
@@ -549,7 +549,7 @@
       "lateStart": "2026-01-09T08:00:00.000Z",
       "lateFinish": "2026-01-19T08:00:00.000Z",
       "slack": 2,
-      "isCritical": false,
+      "isCritical": true,
       "manualStartDate": "2026-01-09T08:00:00.000Z",
       "manualEndDate": null
     },
@@ -630,7 +630,7 @@
       "lateStart": "2026-01-06T08:00:00.000Z",
       "lateFinish": "2026-01-07T08:00:00.000Z",
       "slack": 0,
-      "isCritical": true,
+      "isCritical": false,
       "manualStartDate": "2026-01-06T08:00:00.000Z",
       "manualEndDate": null
     }
