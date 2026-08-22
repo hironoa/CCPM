@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { useStore } from "@/lib/store";
 import { Clock, User, RotateCcw, ChevronDown, ChevronRight, Pin, PinOff } from "lucide-react";
+import { Dialog } from "@/components/Dialog";
 
 export default function VersionsView() {
   const { versions, restoreVersion, togglePinVersion, resources, setActiveView } = useStore();
@@ -141,36 +142,32 @@ export default function VersionsView() {
         </div>
       </div>
 
-      {confirmModalId && (
-        <div className="fixed inset-0 bg-slate-900/50 flex items-center justify-center z-[200] p-4 animate-in fade-in duration-200">
-          <div className="bg-white rounded-xl shadow-xl w-full max-w-md overflow-hidden animate-in zoom-in-95 duration-200">
-            <div className="p-6">
-              <h3 className="text-lg font-bold text-slate-800 mb-2 flex items-center gap-2">
-                <RotateCcw className="w-5 h-5 text-blue-600" />
-                過去のバージョンに復元
-              </h3>
-              <p className="text-sm text-slate-600 mb-6">
-                本当にこのバージョンに復元しますか？<br />
-                現在の未保存の変更は失われます。
-              </p>
-              <div className="flex justify-end gap-3">
-                <button
-                  onClick={() => setConfirmModalId(null)}
-                  className="px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors"
-                >
-                  キャンセル
-                </button>
-                <button
-                  onClick={executeRestore}
-                  className="px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 transition-colors shadow-sm"
-                >
-                  復元してダッシュボードに戻る
-                </button>
-              </div>
-            </div>
-          </div>
+      <Dialog
+        isOpen={confirmModalId !== null}
+        onClose={() => setConfirmModalId(null)}
+        title="過去のバージョンに復元"
+        icon={<RotateCcw className="w-5 h-5 text-blue-600" />}
+        width="md"
+      >
+        <p className="text-sm text-slate-600 mb-6">
+          本当にこのバージョンに復元しますか？<br />
+          現在の未保存の変更は失われます。
+        </p>
+        <div className="flex justify-end gap-3">
+          <button
+            onClick={() => setConfirmModalId(null)}
+            className="px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors"
+          >
+            キャンセル
+          </button>
+          <button
+            onClick={executeRestore}
+            className="px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 transition-colors shadow-sm"
+          >
+            復元してダッシュボードに戻る
+          </button>
         </div>
-      )}
+      </Dialog>
     </div>
   );
 }

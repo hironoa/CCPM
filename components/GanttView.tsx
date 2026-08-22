@@ -5,6 +5,7 @@ import { useState, useEffect, useMemo, useRef, useLayoutEffect } from "react";
 import * as JapaneseHolidays from "japanese-holidays";
 import { ConflictIndicator } from "@/components/ConflictIndicator";
 import { taskFieldsForEditor } from "@/lib/collaboration/editing-guard";
+import { Dialog } from "@/components/Dialog";
 
 const DayWidth = 32; // px
 const RowHeight = 32; // h-8 = 32px
@@ -2901,21 +2902,15 @@ export default function GanttView() {
       </div>
 
       {/* Custom Confirm Modal for Dependency Deletion */}
-      {confirmDeleteConn && (
-        <div
-          className="fixed inset-0 z-[200] flex items-center justify-center bg-slate-900/40 backdrop-blur-sm"
-          onMouseDown={(e) => {
-            e.stopPropagation();
-            setConfirmDeleteConn(null);
-          }}
-        >
-          <div
-            className="bg-white rounded-xl shadow-xl w-full max-w-sm p-6 border border-slate-200"
-            onMouseDown={(e) => e.stopPropagation()}
-          >
-            <h3 className="text-lg font-bold text-slate-800 mb-2">
-              依存関係の削除
-            </h3>
+      <Dialog
+        isOpen={confirmDeleteConn !== null}
+        onClose={() => setConfirmDeleteConn(null)}
+        title="依存関係の削除"
+        width="sm"
+        stopBackdropPropagation
+      >
+        {confirmDeleteConn && (
+          <>
             <p className="text-sm text-slate-600 mb-6">
               本当にこの依存関係を削除しますか？
             </p>
@@ -2948,9 +2943,9 @@ export default function GanttView() {
                 削除する
               </button>
             </div>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </Dialog>
     </div>
   );
 }
