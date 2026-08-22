@@ -20,8 +20,8 @@
 
 | 状態 | 件数 |
 |---|---|
-| 完了 | 8 / 38 |
-| 未着手 | 30 / 38 |
+| 完了 | 9 / 38 |
+| 未着手 | 29 / 38 |
 
 完了分は「[実施済みの変更](#実施済みの変更)」を参照してください。
 
@@ -198,7 +198,7 @@ let baseStart = task.manualStartDate ? task.manualStartDate.getTime() : projectS
 
 | ID | 項目 | 規模 | 状態 |
 |---|---|---|---|
-| I-1 / B-3 | エクスポートとバックアップ。取り込み（TSV貼り付け）はあるが、出力はCSV/Excel/PDFいずれも無い。ブラウザ内部保存の利用者はキャッシュクリアで全消失する | M | ⬜ |
+| I-1 / B-3 | エクスポートとバックアップ | M |✅ #29 |
 | A-6 / F-4 | モーダルの共通化。素の `div` で `role="dialog"`・フォーカストラップ・`Esc` 閉じが無い。同じ実装が4箇所にコピペされ幅指定もバラバラ | M | ⬜ |
 | D-1 | デザイントークンの導入。`tailwind.config.ts` の `theme.extend` が空。角丸5種、影5種、文字サイズ9種、ハードコードHEX25種以上が散在。ダークモード対応の前提でもある | L | ⬜ |
 | C-2 | スケジュール計算の切り出しとテスト。`lib/collaboration/` にはテストが手厚い一方、CCPM計算とスケジューリングのテストはゼロ。`lib/scheduling/` に純関数として切り出す。設計は [scheduling-extraction-design.md](./scheduling-extraction-design.md)。**G-6 の前提** | L |✅ #22 / #23 / #24 |
@@ -267,6 +267,7 @@ let baseStart = task.manualStartDate ? task.manualStartDate.getTime() : projectS
 | [#21](https://github.com/hironoa/CCPM/pull/21) | **C-4** CIへ型チェックを追加し、既存18件の型エラーを解消 |
 | [#22](https://github.com/hironoa/CCPM/pull/22) / [#23](https://github.com/hironoa/CCPM/pull/23) / [#24](https://github.com/hironoa/CCPM/pull/24) | **C-2** スケジュール計算を `lib/scheduling/` へ切り出し、ゴールデンマスターを整備。`lib/store.ts` は3,703行→2,764行 |
 | [#26](https://github.com/hironoa/CCPM/pull/26) / [#27](https://github.com/hironoa/CCPM/pull/27) | **G-6** `isCritical` をクリティカルチェーン由来へ変更 |
+| [#29](https://github.com/hironoa/CCPM/pull/29) | **B-3** バックアップJSONの出力と復元 / **I-1** タスク一覧のTSV書き出し。あわせて上書き取り込みで既存リソースが消える不具合を修正 |
 
 ---
 
