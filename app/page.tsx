@@ -1,6 +1,7 @@
 'use client';
 import { useState, useEffect, useRef } from 'react';
 import { useStore } from '@/lib/store';
+import { describeBufferConfigChange } from '@/lib/bufferConfigNotice';
 import { LayoutDashboard, GanttChartSquare, Network, KanbanSquare, TrendingUp, Users, ListTree, LineChart, MessageCircle, Clock, Wand2, History, CheckCircle2, ChevronLeft, ChevronRight, ChevronDown, Settings, AlertTriangle } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import KanbanView from '@/components/KanbanView';
@@ -46,6 +47,13 @@ export default function Home() {
   const [reduceEstimateRatio, setReduceEstimateRatio] = useState<string>("50");
   const [enableCcpmMode, setEnableCcpmMode] = useState(false);
   const workingHoursPerDay = useStore((state) => state.workingHoursPerDay);
+  const bufferConfig = useStore((state) => state.bufferConfig);
+  const bufferConfigChange = describeBufferConfigChange({
+    enableCcpmMode,
+    currentType: bufferConfig.type,
+    currentRatio: bufferConfig.ratio,
+    nextRatio: Number(reduceEstimateRatio) || 50,
+  });
   const [localWorkingHours, setLocalWorkingHours] = useState<string>("6");
   const [isProjectSelectorOpen, setIsProjectSelectorOpen] = useState(false);
   const syncServiceRef = useRef<WorkspaceSyncService | null>(null);
@@ -331,18 +339,30 @@ export default function Home() {
                       </div>
                     </label>
                     {enableCcpmMode && (
-                      <div className="mt-3 ml-7 flex items-center gap-2">
-                        <span className="text-sm text-slate-700">削減の割合:</span>
-                        <input 
-                          type="number"
-                          min="0"
-                          max="99"
-                          value={reduceEstimateRatio}
-                          onChange={(e) => setReduceEstimateRatio(e.target.value)}
-                          className="w-20 px-2 py-1 text-sm border border-slate-300 rounded focus:border-blue-500 outline-none"
-                        />
-                        <span className="text-sm text-slate-700">%</span>
-                      </div>
+                      <>
+                        <div className="mt-3 ml-7 flex items-center gap-2">
+                          <span className="text-sm text-slate-700">削減の割合:</span>
+                          <input
+                            type="number"
+                            min="0"
+                            max="99"
+                            value={reduceEstimateRatio}
+                            onChange={(e) => setReduceEstimateRatio(e.target.value)}
+                            className="w-20 px-2 py-1 text-sm border border-slate-300 rounded focus:border-blue-500 outline-none"
+                          />
+                          <span className="text-sm text-slate-700">%</span>
+                        </div>
+                        {bufferConfigChange.kind !== 'none' && (
+                          <div className="mt-3 ml-7 flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-700">
+                            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                            <p>
+                              {bufferConfigChange.kind === 'type'
+                                ? <>プロジェクトバッファの計算方式が『{bufferConfigChange.fromLabel}』から『比率 {bufferConfigChange.ratio}%』へ変更されます。現在の『{bufferConfigChange.fromLabel}』の設定は使われなくなります。</>
+                                : <>プロジェクトバッファの比率が {bufferConfigChange.fromRatio}% から {bufferConfigChange.toRatio}% へ変更されます。</>}
+                            </p>
+                          </div>
+                        )}
+                      </>
                     )}
                   </div>
                 </div>
@@ -363,7 +383,9 @@ export default function Home() {
                          // CCPMモード時、期日(endDate)によるバッファ計算ではなく、
                          // 削ぎ落とした割合に応じた比率計算(ratio)へモードを切り替えることで
                          // "集めた時間の半分" がプロジェクトバッファとして正しく確保されるようにする
+                         // この切り替えは自動計画モーダルで事前に利用者へ提示している。
                          store.setBufferConfig({ ...store.bufferConfig, type: 'ratio', ratio: currentRatio });
+                         // 事前提示した比率設定を使って自動計画を続行する。
                       }
                       store.autoSchedule(ratioObj);
                       setIsScheduleModalOpen(false);
