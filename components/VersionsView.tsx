@@ -2,10 +2,10 @@
 
 import React, { useState } from "react";
 import { useStore } from "@/lib/store";
-import { Clock, User, RotateCcw, ChevronDown, ChevronRight } from "lucide-react";
+import { Clock, User, RotateCcw, ChevronDown, ChevronRight, Pin, PinOff } from "lucide-react";
 
 export default function VersionsView() {
-  const { versions, restoreVersion, resources, setActiveView } = useStore();
+  const { versions, restoreVersion, togglePinVersion, resources, setActiveView } = useStore();
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [confirmModalId, setConfirmModalId] = useState<string | null>(null);
 
@@ -29,8 +29,9 @@ export default function VersionsView() {
             <Clock className="w-6 h-6 text-blue-600" />
             変更履歴・スナップショット
           </h1>
-          <div className="text-sm text-slate-500">
-            自動保存されたプロジェクトの履歴一覧です。
+          <div className="text-sm text-slate-500 text-right">
+            <div>自動保存されたプロジェクトの履歴一覧です。</div>
+            <div>ピン留めした版は、履歴が上限（50件）に達しても自動で削除されません。</div>
           </div>
         </div>
 
@@ -47,6 +48,7 @@ export default function VersionsView() {
                   <th className="p-4 font-semibold text-sm text-slate-600">日時</th>
                   <th className="p-4 font-semibold text-sm text-slate-600">ユーザー</th>
                   <th className="p-4 font-semibold text-sm text-slate-600">変更内容</th>
+                  <th className="p-4 font-semibold text-sm text-slate-600 w-20 text-center">ピン留め</th>
                   <th className="p-4 font-semibold text-sm text-slate-600 w-32 text-center">操作</th>
                 </tr>
               </thead>
@@ -66,6 +68,7 @@ export default function VersionsView() {
                         <td className="p-4 text-sm text-slate-800 font-medium whitespace-nowrap">
                           {date.toLocaleDateString("ja-JP")} {date.toLocaleTimeString("ja-JP")}
                           {i === 0 && <span className="ml-2 text-xs bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full">最新</span>}
+                          {v.pinned && <span className="ml-2 text-xs bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full">ピン留め</span>}
                         </td>
                         <td className="p-4 text-sm text-slate-600">
                           <div className="flex items-center gap-1.5">
@@ -75,6 +78,21 @@ export default function VersionsView() {
                         </td>
                         <td className="p-4 text-sm text-slate-700 max-w-md truncate" title={v.message}>
                           {v.message}
+                        </td>
+                        <td className="p-4 text-center">
+                          <button
+                            type="button"
+                            onClick={() => togglePinVersion(v.id)}
+                            title={v.pinned ? "ピン留めを外す" : "ピン留めする"}
+                            aria-label={v.pinned ? "ピン留めを外す" : "ピン留めする"}
+                            className={`inline-flex items-center justify-center rounded-lg p-2 transition-colors ${
+                              v.pinned
+                                ? "text-blue-600 hover:bg-blue-50"
+                                : "text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+                            }`}
+                          >
+                            {v.pinned ? <Pin className="w-4 h-4" /> : <PinOff className="w-4 h-4" />}
+                          </button>
                         </td>
                         <td className="p-4 text-center">
                           <button
@@ -93,7 +111,7 @@ export default function VersionsView() {
                       </tr>
                       {isExpanded && (
                         <tr className="bg-slate-50 border-b border-slate-200">
-                          <td colSpan={5} className="p-4">
+                          <td colSpan={6} className="p-4">
                             <div className="text-sm text-slate-700 grid grid-cols-3 gap-4 bg-white p-4 rounded-lg border border-slate-200 shadow-sm">
                               <div>
                                 <div className="font-semibold text-slate-500 mb-1">スナップショット情報</div>

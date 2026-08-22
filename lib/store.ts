@@ -68,6 +68,11 @@ import { isCollaborativeAdapter, storageManager } from "./storage/index.ts";
 import { syncDailyScrumRecord as reconcileDailyScrumRecord } from "./dailyScrumSync.ts";
 import { buildProjectPayload } from "./projectPayload.ts";
 import {
+  canPinMore,
+  MAX_PINNED_VERSIONS,
+  pruneVersions,
+} from "./versionHistory.ts";
+import {
   buildRestoredProjectName,
   type ProjectBackup,
 } from "./projectBackup.ts";
@@ -202,6 +207,7 @@ export interface State {
   loadUserPreferences: () => void;
   saveUserPreferences: (updates?: Partial<UserPreferences>) => void;
   restoreVersion: (id: string) => void;
+  togglePinVersion: (id: string) => void;
   setGanttSettings: (settings: Partial<State["ganttSettings"]>) => void;
   reorderTasks: (activeId: string, overId: string) => void;
   setProjectStartDate: (date: Date) => void;
@@ -1721,7 +1727,7 @@ export const useStore = create<State>((set, get) => ({
 
     const d = new Date(version.timestamp);
     const dateStr = d.toLocaleString('ja-JP', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
-    const newVersion = {
+    const newVersion: ProjectVersion = {
       id: uuidv4(),
       timestamp: new Date().toISOString(),
       author:
@@ -1775,11 +1781,34 @@ export const useStore = create<State>((set, get) => ({
         : defaultGanttSettings,
       projectStartDate,
       workingHoursPerDay: data.workingHoursPerDay || 6,
-      versions: [...get().versions, newVersion].slice(-50),
+      versions: pruneVersions([...get().versions, newVersion]),
     });
 
     get().recalculateSchedule(projectStartDate);
     // saveData() 内でさらに自動的に差分履歴が作られないように、ここでは saveData() ではなく storageManager.save() を直接呼ぶか、もしくはそのまま saveData() を呼ぶが、直近のデータと一致するため差分追加はスキップされるはず。
+    get().saveData();
+  },
+
+  togglePinVersion: (id) => {
+    const currentVersions = get().versions;
+    const version = currentVersions.find((candidate) => candidate.id === id);
+    if (!version) return;
+
+    if (!version.pinned && !canPinMore(currentVersions)) {
+      notify({
+        tone: "warning",
+        message: "これ以上ピン留めできません",
+        detail: `ピン留めは最大${MAX_PINNED_VERSIONS}件です。各版はプロジェクト全体の複製を含むため、保存容量を守るために上限があります。`,
+      });
+      return;
+    }
+
+    const versions = currentVersions.map((candidate) =>
+      candidate.id === id
+        ? { ...candidate, pinned: !candidate.pinned }
+        : candidate,
+    );
+    set({ versions });
     get().saveData();
   },
 
@@ -1845,10 +1874,8 @@ export const useStore = create<State>((set, get) => ({
             data: payload,
           });
 
-          // Keep only the last 50 versions to avoid massive payloads
-          if (newVersions.length > 50) {
-            newVersions = newVersions.slice(newVersions.length - 50);
-          }
+          // ピン留めを除き、履歴を最新50件に保つ
+          newVersions = pruneVersions(newVersions);
           set({ versions: newVersions });
         }
 
