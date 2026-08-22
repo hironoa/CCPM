@@ -5,8 +5,12 @@ import { RotateCcw } from 'lucide-react';
 import { describeError, notify } from '@/lib/notifications';
 import { parseBackup } from '@/lib/projectBackup';
 import { useStore } from '@/lib/store';
+import { cn } from '@/lib/utils';
 
-export function BackupRestoreButton() {
+const defaultClassName = 'px-3 py-1.5 flex items-center gap-1.5 text-sm font-medium bg-white border border-slate-300 rounded-md hover:bg-slate-50 text-slate-700 transition-colors shadow-sm disabled:cursor-not-allowed disabled:opacity-50';
+const disabledClassName = 'disabled:cursor-not-allowed disabled:opacity-50';
+
+export function BackupRestoreButton({ className = defaultClassName }: { className?: string }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [isRestoring, setIsRestoring] = useState(false);
 
@@ -65,7 +69,10 @@ export function BackupRestoreButton() {
         type="button"
         onClick={() => inputRef.current?.click()}
         disabled={isRestoring}
-        className="px-3 py-1.5 flex items-center gap-1.5 text-sm font-medium bg-white border border-slate-300 rounded-md hover:bg-slate-50 text-slate-700 transition-colors shadow-sm disabled:cursor-not-allowed disabled:opacity-50"
+        className={cn(
+          className,
+          className !== defaultClassName && disabledClassName,
+        )}
       >
         <RotateCcw className="w-4 h-4" />
         復元
