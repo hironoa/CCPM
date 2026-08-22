@@ -2,6 +2,7 @@
 
 import type { MigrationPlan } from '@/lib/collaboration/migration';
 import { migrationSummary } from '@/lib/collaboration/migration';
+import { Dialog } from '@/components/Dialog';
 
 export function SharedFolderMigrationModal({
   plan,
@@ -18,9 +19,13 @@ export function SharedFolderMigrationModal({
 }) {
   const summary = migrationSummary(plan);
   return (
-    <div className="fixed inset-0 z-[250] flex items-center justify-center bg-slate-900/50 p-4">
-      <div className="w-full max-w-lg rounded-xl bg-white p-6 shadow-xl">
-        <h2 className="text-lg font-bold text-slate-800">共有フォルダを共同編集形式へ移行</h2>
+    <Dialog
+      isOpen
+      onClose={onLater}
+      title="共有フォルダを共同編集形式へ移行"
+      width="lg"
+      closeOnBackdrop={false}
+    >
         <p className="mt-2 text-sm text-slate-600">
           「{summary.projectName}」の既存データをバックアップしてから移行します。
         </p>
@@ -37,7 +42,6 @@ export function SharedFolderMigrationModal({
             {migrating ? '移行中…' : 'バックアップして移行'}
           </button>
         </div>
-      </div>
-    </div>
+    </Dialog>
   );
 }

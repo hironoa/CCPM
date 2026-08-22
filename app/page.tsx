@@ -25,6 +25,7 @@ import { WorkspaceSyncService } from '@/lib/collaboration/sync-service';
 import { startWorkspaceSync } from '@/lib/collaboration/sync-lifecycle';
 import { buildProjectPayload } from '@/lib/projectPayload';
 import { SharedFolderMigrationModal } from '@/components/SharedFolderMigrationModal';
+import { Dialog } from '@/components/Dialog';
 import { WorkspaceMenu } from '@/components/WorkspaceMenu';
 import { DataMenu } from '@/components/DataMenu';
 import type { MigrationPlan } from '@/lib/collaboration/migration';
@@ -347,12 +348,13 @@ export default function Home() {
           />
         )}
 
-        {isScheduleModalOpen && (
-          <div className="fixed inset-0 bg-slate-900/50 flex items-center justify-center z-[200] p-4">
-            <div className="bg-white rounded-xl shadow-xl w-full max-w-md overflow-hidden relative animate-in fade-in zoom-in duration-200">
-              <div className="p-6">
-                <h2 className="text-lg font-bold text-slate-800 mb-2">自動計画の実行</h2>
-                <div className="text-sm text-slate-600 mb-6 space-y-4">
+        <Dialog
+          isOpen={isScheduleModalOpen}
+          onClose={() => setIsScheduleModalOpen(false)}
+          title="自動計画の実行"
+          width="md"
+        >
+                <div className="mt-2 text-sm text-slate-600 mb-6 space-y-4">
                   <p>
                     WBSとPERTの依存関係、及びリソースの割り当てから自動的にスケジュールを計画します。<br/>
                     <span className="text-red-500 font-medium">※現在の開始日・終了日の手動指定はリセットされ、タスクが重ならないように上書きされます。</span>
@@ -428,22 +430,23 @@ export default function Home() {
                     実行する
                   </button>
                 </div>
-              </div>
-            </div>
-          </div>
-        )}
+        </Dialog>
 
-        {isNewProjectModalOpen && (
-          <div className="fixed inset-0 bg-slate-900/50 flex items-center justify-center z-[200] p-4">
-            <div className="bg-white rounded-xl shadow-xl w-full max-w-sm overflow-hidden relative animate-in fade-in zoom-in duration-200">
-              <div className="p-6">
-                <h2 className="text-lg font-bold text-slate-800 mb-4">新規プロジェクト</h2>
+        <Dialog
+          isOpen={isNewProjectModalOpen}
+          onClose={() => {
+            setIsNewProjectModalOpen(false);
+            setNewProjectName("");
+          }}
+          title="新規プロジェクト"
+          width="sm"
+        >
                 <input
                   type="text"
                   value={newProjectName}
                   onChange={(e) => setNewProjectName(e.target.value)}
                   placeholder="プロジェクト名を入力..."
-                  className="w-full px-3 py-2 border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500/50 mb-6"
+                  className="mt-4 w-full px-3 py-2 border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500/50 mb-6"
                   autoFocus
                 />
                 <div className="flex justify-end gap-3">
@@ -470,22 +473,23 @@ export default function Home() {
                     作成する
                   </button>
                 </div>
-              </div>
-            </div>
-          </div>
-        )}
+        </Dialog>
 
-        {isRenameProjectModalOpen && (
-          <div className="fixed inset-0 bg-slate-900/50 flex items-center justify-center z-[200] p-4">
-            <div className="bg-white rounded-xl shadow-xl w-full max-w-sm overflow-hidden relative animate-in fade-in zoom-in duration-200">
-              <div className="p-6">
-                <h2 className="text-lg font-bold text-slate-800 mb-4">プロジェクト名の変更</h2>
+        <Dialog
+          isOpen={isRenameProjectModalOpen}
+          onClose={() => {
+            setIsRenameProjectModalOpen(false);
+            setNewProjectName("");
+          }}
+          title="プロジェクト名の変更"
+          width="sm"
+        >
                 <input
                   type="text"
                   value={newProjectName}
                   onChange={(e) => setNewProjectName(e.target.value)}
                   placeholder="プロジェクト名を入力..."
-                  className="w-full px-3 py-2 border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500/50 mb-6"
+                  className="mt-4 w-full px-3 py-2 border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500/50 mb-6"
                   autoFocus
                 />
                 <div className="flex justify-end gap-3">
@@ -512,10 +516,7 @@ export default function Home() {
                     保存する
                   </button>
                 </div>
-              </div>
-            </div>
-          </div>
-        )}
+        </Dialog>
       </main>
     </div>
   );
