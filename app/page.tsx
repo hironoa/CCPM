@@ -177,7 +177,9 @@ export default function Home() {
   return (
     <div className="flex h-screen bg-[#f8fafc] text-slate-900 overflow-hidden font-sans selection:bg-blue-100 selection:text-blue-900">
       {/* Sidebar */}
-      <div className={`${isSidebarOpen ? 'w-64' : 'w-20'} transition-all duration-300 bg-white border-r border-slate-200/70 flex flex-col items-center py-6 z-20 relative shrink-0`}>
+      {/* 開閉ボタンが本文側へはみ出すため、サイドバーはヘッダー（z-[150]）より上に置く。
+          重なりの序列は 本文 <= z-[100] < ヘッダー z-[150] < サイドバー z-[160] < モーダル z-[200]。 */}
+      <div className={`${isSidebarOpen ? 'w-64' : 'w-20'} transition-all duration-300 bg-white border-r border-slate-200/70 flex flex-col items-center py-6 z-[160] relative shrink-0`}>
         <button
           onClick={() => {
             const nextIsSidebarOpen = !isSidebarOpen;
@@ -300,7 +302,10 @@ export default function Home() {
 
       {/* Main Content */}
       <main className="flex-1 flex flex-col relative overflow-hidden bg-[#f8fafc]">
-        <header className="min-h-[64px] py-3 border-b border-slate-200/70 flex flex-wrap items-center gap-4 px-8 shrink-0 z-10 bg-white/60 backdrop-blur-md sticky top-0 justify-between">
+        {/* ヘッダーは sticky なので積み重ね文脈を作る。各ビューのツールバーは最大 z-[100]
+            （WbsView / GanttView）まで使うため、それを超える値でないとヘッダーメニューの
+            パネルが本文の下へ潜る。モーダルの z-[200] には負けたままにしておく。 */}
+        <header className="min-h-[64px] py-3 border-b border-slate-200/70 flex flex-wrap items-center gap-4 px-8 shrink-0 z-[150] bg-white/60 backdrop-blur-md sticky top-0 justify-between">
           <div className="flex items-center gap-2">
             <h1 className="text-base font-semibold text-slate-800 tracking-tight">
                {navItems.find(i => i.id === activeView)?.label || 'ダッシュボード'}
