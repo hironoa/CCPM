@@ -113,10 +113,30 @@ H-1 のベースライン型、H-2 の設定集約）は互いにファイルが
 **保存待ちの変更が失われる件は B-4 として起票しました**（P0）。詳細はロードマップを
 参照してください。このセッションでは着手していません。
 
-**古いワークツリーが残っています。**
-`.claude/worktrees/bridge-cse_011cZXmDd2LDRBjUS25YrwZB` が PR #11 時点の `main` に
-取り残されています。前任のセッションから引き継いだもので、私が作ったものではないため
-触っていません。不要なら `git worktree remove` で片付けられます。
+## マージされていないローカルブランチ
+
+2026-08-23 に作業ディレクトリ（ワークツリー）を片付けましたが、**ブランチは残してあります。**
+中身が `main` へ届いていないものがあるためです。
+
+| ブランチ | 状況 |
+|---|---|
+| `codex/daily-scrum-meeting` | **23コミット未マージ。** デイリースクラム機能と保存処理の改善。**B-4 の先行実装を含む**（詳細はロードマップの B-4 を参照） |
+| `codex/importmodal-lf` | `origin/bugfix` に対して1コミット未マージ。ImportModal の改行コード修正 |
+| `docs/g6-iteration-finding` | **PR #28 でマージ済み。** 内容が `main` にあることを確認済みなので削除して構いません |
+
+いずれもオープンなPRはありません。**`codex/daily-scrum-meeting` は消さないでください。**
+B-4 に着手するとき、`saveDataNow` と保存の直列化の設計が参考になります。
+
+ブランチの中身を見るには、ワークツリーを作り直すか `git show` を使ってください。
+
+```bash
+git log --oneline origin/main..codex/daily-scrum-meeting
+git show codex/daily-scrum-meeting:lib/store.ts
+```
+
+`codex/importmodal-lf` については、`main` は 2026-08 に `.gitattributes` で改行を LF へ統一
+済みです（「[改行コードはLFへ統一済み](#改行コードはlfへ統一済み)」参照）。同じ問題が
+既に解決している可能性があるので、取り込む前に現状を確認してください。
 
 ## この作業で得た知見
 
