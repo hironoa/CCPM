@@ -5,6 +5,7 @@ import { useMemo, useState, useEffect } from "react";
 import { DndContext, DragOverlay, closestCorners, PointerSensor, useSensor, useSensors, DragStartEvent, DragEndEvent } from "@dnd-kit/core";
 import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
+import { Dialog } from "@/components/Dialog";
 
 // Utility to format dates
 const toLocalDateStr = (d: Date) => {
@@ -758,13 +759,15 @@ export default function DailyScrumView() {
       </div>
 
       {/* Drag & Drop Action Modal */}
-      {pendingDrop && (
-        <div className="fixed inset-0 bg-slate-900/40 z-[100] flex items-center justify-center p-4 backdrop-blur-sm">
-          <div className="bg-white rounded-xl shadow-xl max-w-sm w-full p-5 flex flex-col gap-4 animate-in fade-in zoom-in duration-200">
-            <h3 className="font-bold text-slate-800 text-lg flex items-center gap-2">
-              <AlertCircle className="w-5 h-5 text-blue-500" />
-              アサイン方法の選択
-            </h3>
+      <Dialog
+        isOpen={pendingDrop !== null}
+        onClose={() => setPendingDrop(null)}
+        title="アサイン方法の選択"
+        icon={<AlertCircle className="w-5 h-5 text-blue-500" />}
+        width="sm"
+      >
+        {pendingDrop && (
+          <div className="flex flex-col gap-4">
             <p className="text-sm text-slate-600 leading-relaxed">
               元の担当者（<strong>{resources.find(r => r.id === pendingDrop.activeTask.resourceId)?.name || '未定'}</strong>）からタスクを引き継ぎますか？それともこのタスクをお手伝いしますか？
             </p>
@@ -795,8 +798,8 @@ export default function DailyScrumView() {
               </button>
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </Dialog>
 
       <style dangerouslySetInnerHTML={{__html: `
         .custom-scrollbar::-webkit-scrollbar { width: 6px; }

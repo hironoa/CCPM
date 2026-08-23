@@ -2,7 +2,8 @@
 import React, { useState } from "react";
 import { useStore } from "@/lib/store";
 import { v4 as uuidv4 } from "uuid";
-import { X, Upload, Info } from "lucide-react";
+import { Upload, Info } from "lucide-react";
+import { Dialog } from "@/components/Dialog";
 
 export default function ImportModal({
   isOpen,
@@ -15,8 +16,6 @@ export default function ImportModal({
   const [importMode, setImportMode] = useState<"replace" | "append">("replace");
   const { tasks, resources, recalculateSchedule } = useStore();
   const [error, setError] = useState<string | null>(null);
-
-  if (!isOpen) return null;
 
   const handleImport = () => {
     try {
@@ -162,22 +161,15 @@ export default function ImportModal({
   };
 
   return (
-    <div className="fixed inset-0 z-[200] flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4 animate-in fade-in duration-200">
-      <div className="bg-white rounded-2xl shadow-xl w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden ring-1 ring-slate-200">
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 bg-slate-50/50">
-          <div className="flex items-center gap-2 text-slate-800 font-semibold">
-            <Upload className="w-5 h-5 text-blue-600" />
-            Excel等から一括インポート
-          </div>
-          <button
-            onClick={onClose}
-            className="p-2 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-lg transition-colors"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
-
-        <div className="flex-1 overflow-y-auto p-6 space-y-6">
+    <Dialog
+      isOpen={isOpen}
+      onClose={onClose}
+      title="Excel等から一括インポート"
+      icon={<Upload className="w-5 h-5 text-blue-600" />}
+      width="xl"
+      scrollable
+    >
+      <div className="space-y-6">
           {error && (
             <div className="p-3 bg-red-50 text-red-700 text-sm rounded-lg border border-red-200 flex items-center gap-2">
               <Info className="w-4 h-4 shrink-0" />
@@ -261,24 +253,23 @@ export default function ImportModal({
               </span>
             </label>
           </div>
-        </div>
-
-        <div className="p-4 border-t border-slate-100 bg-slate-50/80 flex justify-end gap-3 rounded-b-2xl">
-          <button
-            onClick={onClose}
-            className="px-4 py-2 text-sm font-medium text-slate-600 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors"
-          >
-            キャンセル
-          </button>
-          <button
-            onClick={handleImport}
-            className="px-5 py-2 text-sm font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 shadow-sm shadow-blue-500/20 transition-all active:scale-95 flex items-center gap-2"
-          >
-            <Upload className="w-4 h-4" />
-            インポート実行
-          </button>
-        </div>
       </div>
-    </div>
+
+      <div className="p-4 border-t border-slate-100 bg-slate-50/80 flex justify-end gap-3 rounded-b-2xl">
+        <button
+          onClick={onClose}
+          className="px-4 py-2 text-sm font-medium text-slate-600 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors"
+        >
+          キャンセル
+        </button>
+        <button
+          onClick={handleImport}
+          className="px-5 py-2 text-sm font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 shadow-sm shadow-blue-500/20 transition-all active:scale-95 flex items-center gap-2"
+        >
+          <Upload className="w-4 h-4" />
+          インポート実行
+        </button>
+      </div>
+    </Dialog>
   );
 }

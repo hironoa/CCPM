@@ -20,8 +20,7 @@
 
 | 状態 | 件数 |
 |---|---|
-| 完了 | 18 / 39 |
-| 一部完了 | 1 / 39 |
+| 完了 | 19 / 39 |
 | 見送り | 1 / 39 |
 | 未着手 | 19 / 39 |
 
@@ -202,7 +201,7 @@ let baseStart = task.manualStartDate ? task.manualStartDate.getTime() : projectS
 | ID | 項目 | 規模 | 状態 |
 |---|---|---|---|
 | I-1 / B-3 | エクスポートとバックアップ | M |✅ #29 |
-| A-6 / F-4 | モーダルの共通化。`components/Dialog.tsx` を追加し、**8箇所中4箇所へ適用済み**（#41）。残り4箇所は第2段 | M | 🔶 |
+| A-6 / F-4 | モーダルの共通化。`components/Dialog.tsx` を追加し**8箇所すべてへ適用**。`role="dialog"`・`Escape`・フォーカストラップを導入 | M |✅ #41 / #42 |
 | D-1 | デザイントークンの導入。`tailwind.config.ts` の `theme.extend` が空。角丸5種、影5種、文字サイズ9種、ハードコードHEX25種以上が散在。ダークモード対応の前提でもある | L | ⬜ |
 | C-2 | スケジュール計算の切り出しとテスト。`lib/collaboration/` にはテストが手厚い一方、CCPM計算とスケジューリングのテストはゼロ。`lib/scheduling/` に純関数として切り出す。設計は [scheduling-extraction-design.md](./scheduling-extraction-design.md)。**G-6 の前提** | L |✅ #22 / #23 / #24 |
 | C-4 | CIに型チェックを追加。`.github/workflows/ci.yml` は lint・テスト・ビルド・`index.html` 同期の4つを回すが `tsc --noEmit` が無い。Next.jsのビルドは本体コードしか型検査しないため、テストファイルの型エラーが素通りする。実際に `lib/` 配下へ**18件**が未検出で残っている（`dailyScrumSync.test.ts` 8件、`collaboration/*.test.ts` 7件、`storage/index.test.ts` 3件）。既存分を潰してからCIへ追加する。**C-2 の前か同時に**（テストを大量に追加する作業なので、型チェックが効いていないとテスト自身の誤りを検出できない） | S〜M |✅ #21 |
@@ -282,6 +281,7 @@ let baseStart = task.manualStartDate ? task.manualStartDate.getTime() : projectS
 | [#38](https://github.com/hironoa/CCPM/pull/38) | **B-2** 変更履歴のピン留め。ピン留めした版は50件上限で消えない。ピン留めは20件まで |
 | [#39](https://github.com/hironoa/CCPM/pull/39) | **A-3** サイドバーを4組へグループ化し、開閉状態を端末単位で保存 |
 | [#41](https://github.com/hironoa/CCPM/pull/41) | **A-6 / F-4 第1段** 共通の `Dialog` を追加し4つのモーダルへ適用。`role="dialog"`・`Escape`・フォーカストラップを導入 |
+| [#42](https://github.com/hironoa/CCPM/pull/42) | **A-6 / F-4 第2段** 残り4つのモーダルを `Dialog` へ統一。`icon` / `width: xl` / `scrollable` / `stopBackdropPropagation` を追加 |
 
 ---
 

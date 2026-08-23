@@ -4,7 +4,7 @@ import { X } from 'lucide-react';
 import { useEffect, useId, useRef } from 'react';
 import type React from 'react';
 
-export type DialogWidth = 'sm' | 'md' | 'lg';
+export type DialogWidth = 'sm' | 'md' | 'lg' | 'xl';
 
 const focusableSelector = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
@@ -12,21 +12,28 @@ const widthClasses: Record<DialogWidth, string> = {
   sm: 'max-w-sm',
   md: 'max-w-md',
   lg: 'max-w-lg',
+  xl: 'max-w-4xl',
 };
 
 export function Dialog({
   isOpen,
   onClose,
   title,
+  icon,
   width = 'md',
   closeOnBackdrop = true,
+  scrollable = false,
+  stopBackdropPropagation = false,
   children,
 }: {
   isOpen: boolean;
   onClose: () => void;
   title: string;
+  icon?: React.ReactNode;
   width?: DialogWidth;
   closeOnBackdrop?: boolean;
+  scrollable?: boolean;
+  stopBackdropPropagation?: boolean;
   children: React.ReactNode;
 }): React.JSX.Element | null {
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -99,10 +106,18 @@ export function Dialog({
 
   if (!isOpen) return null;
 
+  const titleElement = (
+    <h2 id={titleId} className="mb-2 pr-12 text-lg font-bold text-slate-800 flex items-center gap-2">
+      {icon}
+      {title}
+    </h2>
+  );
+
   return (
     <div
       className="fixed inset-0 bg-slate-900/50 flex items-center justify-center z-[200] p-4"
       onMouseDown={(event) => {
+        if (stopBackdropPropagation) event.stopPropagation();
         if (closeOnBackdrop && event.target === event.currentTarget) onClose();
       }}
     >
@@ -112,7 +127,7 @@ export function Dialog({
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className={`bg-white rounded-xl shadow-xl w-full overflow-hidden relative animate-in fade-in zoom-in duration-200 ${widthClasses[width]}`}
+        className={`bg-white rounded-xl shadow-xl w-full overflow-hidden relative animate-in fade-in zoom-in duration-200 ${widthClasses[width]}${scrollable ? ' max-h-[90vh] flex flex-col' : ''}`}
       >
         <button
           type="button"
@@ -122,13 +137,21 @@ export function Dialog({
         >
           <X className="h-5 w-5" />
         </button>
-        <div className="p-6">
-          {/* mb-2 は置き換え前の見出しが持っていた余白。
-              pr-12 は閉じるボタンとの重なり避け。ボタンはパネル右端から44pxを占めるので、
-              それ以上を確保する必要がある（pr-8 の32pxでは長い見出しが潜り込む）。 */}
-          <h2 id={titleId} className="mb-2 pr-12 text-lg font-bold text-slate-800">{title}</h2>
-          {children}
-        </div>
+        {scrollable ? (
+          <>
+            <div className="px-6 pt-6">
+              {titleElement}
+            </div>
+            <div className="flex-1 overflow-y-auto px-6 pb-6">
+              {children}
+            </div>
+          </>
+        ) : (
+          <div className="p-6">
+            {titleElement}
+            {children}
+          </div>
+        )}
       </div>
     </div>
   );
