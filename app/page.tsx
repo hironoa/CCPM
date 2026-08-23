@@ -31,12 +31,25 @@ import { DataMenu } from '@/components/DataMenu';
 import type { MigrationPlan } from '@/lib/collaboration/migration';
 import { NAV_GROUPS } from '@/lib/navGroups';
 import { loadSidebarOpen, saveSidebarOpen } from '@/lib/preferences';
+import { AppShellSkeleton, ViewSkeleton } from '@/components/Skeleton';
 
-const TimesheetView = dynamic(() => import('@/components/TimesheetView'), { ssr: false });
+const TimesheetView = dynamic(() => import('@/components/TimesheetView'), {
+  ssr: false,
+  loading: () => <ViewSkeleton />,
+});
 
-const GanttView = dynamic(() => import('@/components/GanttView'), { ssr: false });
-const PertView = dynamic(() => import('@/components/PertView'), { ssr: false });
-const EvmView = dynamic(() => import('@/components/EvmView'), { ssr: false });
+const GanttView = dynamic(() => import('@/components/GanttView'), {
+  ssr: false,
+  loading: () => <ViewSkeleton />,
+});
+const PertView = dynamic(() => import('@/components/PertView'), {
+  ssr: false,
+  loading: () => <ViewSkeleton />,
+});
+const EvmView = dynamic(() => import('@/components/EvmView'), {
+  ssr: false,
+  loading: () => <ViewSkeleton />,
+});
 
 export default function Home() {
   const { isLoading, restoreStorageProvider, activeView, setActiveView, storageProviderId, projects, currentProjectId, currentProjectName, switchProject, createProject, updateProjectName, deleteProject } = useStore();
@@ -139,7 +152,7 @@ export default function Home() {
   };
 
   if (isLoading) {
-    return <div className="flex h-screen items-center justify-center bg-slate-50 text-slate-500">読み込み中...</div>;
+    return <AppShellSkeleton />;
   }
 
   const navItems = [
