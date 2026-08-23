@@ -1147,13 +1147,14 @@ export const useStore = create<State>((set, get) => ({
     if (pendingSaveContext?.projectId === id) {
       // 消すプロジェクト宛ての保存待ちは捨てる。書けば消したものが復活する。
       cancelPendingSave();
-    } else {
-      // 別プロジェクト宛ての編集は失われてはならない。失敗しても削除は続行する。
-      try {
-        await get().saveDataNow();
-      } catch {
-        // saveFailure が残る
-      }
+    }
+    // 走り出している書き込みは待つ。待たずに消すと、進行中の書き込みが
+    // 削除の後に完了してプロジェクトを書き戻す。
+    // 別プロジェクト宛ての編集はここで保存される。失敗しても削除は続行する。
+    try {
+      await get().saveDataNow();
+    } catch {
+      // saveFailure が残る
     }
 
     const adapter = storageManager.getAdapter();

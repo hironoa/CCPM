@@ -596,3 +596,56 @@ test("保存は直列に実行される", async (t) => {
     "書き込みの開始順は保存要求の順序と一致するべきです",
   );
 });
+
+test("進行中の保存が終わるまでプロジェクトを削除しない", async (t) => {
+  const firstSave = deferred();
+  let saveCount = 0;
+  const fake = createFakeAdapter({
+    id: "local",
+    projects: [
+      { id: "A", name: "プロジェクトA" },
+      { id: "B", name: "プロジェクトB" },
+    ],
+    projectData: {
+      B: createPersistedProjectData("task-B", "Bの状態"),
+    },
+    onSave: async () => {
+      saveCount += 1;
+      if (saveCount === 1) {
+        await firstSave.promise;
+      }
+    },
+  });
+  t.after(installStorageAdapter(fake.adapter));
+  setProjectState("A", "プロジェクトA", "Aの編集後", [
+    { id: "A", name: "プロジェクトA" },
+    { id: "B", name: "プロジェクトB" },
+  ]);
+
+  await useStore.getState().saveData();
+  await wait(700);
+  await waitFor(
+    () => fake.saves.length === 1,
+    "デバウンス発火後に最初の保存が開始されるべきです",
+  );
+  await useStore.getState().saveData();
+
+  let deletion: Promise<void> | undefined;
+  try {
+    deletion = useStore.getState().deleteProject("A");
+    assert.equal(
+      fake.deletedProjectIds.length,
+      0,
+      "進行中の保存が完了するまでプロジェクトAを削除してはいけません",
+    );
+  } finally {
+    firstSave.resolve();
+    if (deletion) await deletion;
+  }
+
+  assert.deepEqual(
+    fake.deletedProjectIds,
+    ["A"],
+    "進行中の保存が完了した後にプロジェクトAを削除するべきです",
+  );
+});
