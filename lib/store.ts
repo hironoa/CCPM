@@ -65,6 +65,7 @@ import {
 // 読んでいたが、循環参照になるため供給元の差し替えに変えた。ここで配線する。
 setWorkingHoursPerDayProvider(() => useStore.getState().workingHoursPerDay);
 import { isCollaborativeAdapter, storageManager } from "./storage/index.ts";
+import type { PersistenceAdapter } from "./storage/types.ts";
 import { syncDailyScrumRecord as reconcileDailyScrumRecord } from "./dailyScrumSync.ts";
 import { buildProjectPayload } from "./projectPayload.ts";
 import {
@@ -202,6 +203,7 @@ export interface State {
 
   // Actions
   saveData: () => Promise<void>;
+  saveDataNow: () => Promise<void>;
   loadSampleData: () => void;
   setCurrentUserId: (id: string) => void;
   loadUserPreferences: () => void;
@@ -426,6 +428,14 @@ export const defaultGanttSettings = {
 };
 
 let saveTimeout: NodeJS.Timeout | null = null;
+// 待機中の保存が「どのプロジェクトを、どの保存先へ」書くつもりだったかを覚えておく。
+// 発火時の get() を無条件に信じると、切り替え後の状態を切り替え前のIDへ書きうる。
+let pendingSaveContext: { projectId: string; adapter: PersistenceAdapter } | null = null;
+
+// 保存を直列化する。フラッシュとデバウンスが重なると、古い内容が新しい内容を
+// 上書きして巻き戻る。
+let saveQueue: Promise<void> = Promise.resolve();
+
 const collaborativePayloads = new Map<string, Record<string, unknown>>();
 const collaborativeRevisions = new Map<string, RevisionVector>();
 const collaborativeGenerations = new Map<string, number>();
@@ -437,6 +447,128 @@ const nextDeviceSequence = (deviceId: string): number => {
   localStorage.setItem(key, String(next));
   return next;
 };
+
+function enqueueSave(operation: () => Promise<void>): Promise<void> {
+  const queued = saveQueue.catch(() => undefined).then(operation);
+  saveQueue = queued.catch(() => undefined);
+  return queued;
+}
+
+async function performSave(
+  projectId: string,
+  adapter: PersistenceAdapter,
+): Promise<void> {
+  const {
+    tasks,
+    resources,
+    dailyLogs,
+    taskStatusLogs,
+    dailyScrumRecords,
+    feverHistory,
+    feverZones,
+    bufferConfig,
+    projectStartDate,
+    workingHoursPerDay,
+    ganttSettings,
+    versions,
+    currentUserId,
+    globalUsers,
+  } = useStore.getState();
+
+  try {
+    if (useStore.getState().currentProjectId === projectId) {
+      useStore.setState({ saveState: "saving" });
+    }
+    const payload = buildProjectPayload({
+      tasks,
+      resources,
+      dailyLogs,
+      taskStatusLogs,
+      dailyScrumRecords,
+      feverHistory,
+      feverZones,
+      bufferConfig,
+      projectStartDate,
+      workingHoursPerDay,
+      ganttSettings,
+    });
+
+    let newVersions = [...versions];
+    const lastVersion = newVersions[newVersions.length - 1];
+    const oldData = lastVersion ? lastVersion.data : null;
+
+    const diffMessage = generateDiffMessage(oldData, payload);
+
+    // Only push version if there is a real change or if it's the very first save
+    if (diffMessage !== "その他の設定変更" || !oldData) {
+      newVersions.push({
+        id: uuidv4(),
+        timestamp: new Date().toISOString(),
+        author:
+          globalUsers.find((user) => user.id === currentUserId)?.name ||
+          "Local User",
+        message: diffMessage,
+        data: payload,
+      });
+
+      // ピン留めを除き、履歴を最新50件に保つ
+      newVersions = pruneVersions(newVersions);
+    }
+
+    const nextPayload = { ...payload, versions: newVersions };
+    await commitProjectChange({
+      adapter,
+      outbox: operationOutbox,
+      context: {
+        actorId: currentUserId || "local-user",
+        deviceId: useStore.getState().deviceId,
+        nextSequence: () => nextDeviceSequence(useStore.getState().deviceId),
+        revision: collaborativeRevisions.get(projectId) ?? {},
+        projectId,
+        generation: collaborativeGenerations.get(projectId) ?? 0,
+      },
+      projectName: useStore.getState().currentProjectName || "Default Project",
+      before: collaborativePayloads.get(projectId) ?? {},
+      after: nextPayload,
+    });
+    collaborativePayloads.set(projectId, structuredClone(nextPayload));
+    if (useStore.getState().currentProjectId === projectId) {
+      useStore.setState({
+        versions: newVersions,
+        saveState: "saved",
+        saveFailure: null,
+      });
+    }
+  } catch (e) {
+    console.error("Failed to save", e);
+    // 保存できていないことは黙って捨てず、解決するまで画面に残す
+    if (useStore.getState().currentProjectId === projectId) {
+      useStore.setState({
+        saveState: "failed",
+        saveFailure: {
+          message: describeError(e),
+          occurredAt: new Date().toISOString(),
+        },
+      });
+    }
+    throw e;
+  }
+}
+
+function capturePendingSave(): {
+  projectId: string;
+  adapter: PersistenceAdapter;
+} | null {
+  const projectId = useStore.getState().currentProjectId;
+  if (!projectId) return null;
+  return { projectId, adapter: storageManager.getAdapter() };
+}
+
+function cancelPendingSave(): void {
+  if (saveTimeout) clearTimeout(saveTimeout);
+  saveTimeout = null;
+  pendingSaveContext = null;
+}
 
 export const useStore = create<State>((set, get) => ({
   globalUsers: [],
@@ -659,6 +791,17 @@ export const useStore = create<State>((set, get) => ({
 
   switchStorageProvider: async (id: string, isNew?: boolean) => {
     try {
+      await get().saveDataNow();
+    } catch {
+      notify({
+        tone: "error",
+        message: "保存できていない変更があるため、操作を中止しました。",
+        detail: "保存が成功してからもう一度お試しください。",
+      });
+      return;
+    }
+
+    try {
       await storageManager.setAdapter(id);
       set({ isLoading: true });
       set({
@@ -719,6 +862,17 @@ export const useStore = create<State>((set, get) => ({
   },
 
   createProject: async (name: string) => {
+    try {
+      await get().saveDataNow();
+    } catch {
+      notify({
+        tone: "error",
+        message: "保存できていない変更があるため、操作を中止しました。",
+        detail: "保存が成功してからもう一度お試しください。",
+      });
+      return;
+    }
+
     set({ isLoading: true });
     const id = uuidv4();
     const adapter = storageManager.getAdapter();
@@ -771,6 +925,14 @@ export const useStore = create<State>((set, get) => ({
   },
 
   restoreBackup: async (backup) => {
+    try {
+      await get().saveDataNow();
+    } catch {
+      throw new Error(
+        "保存できていない変更があるため、復元を中止しました。保存が成功してからもう一度お試しください。",
+      );
+    }
+
     set({ isLoading: true });
 
     try {
@@ -845,6 +1007,17 @@ export const useStore = create<State>((set, get) => ({
   },
 
   switchProject: async (id: string) => {
+    try {
+      await get().saveDataNow();
+    } catch {
+      notify({
+        tone: "error",
+        message: "保存できていない変更があるため、操作を中止しました。",
+        detail: "保存が成功してからもう一度お試しください。",
+      });
+      return;
+    }
+
     set({ isLoading: true });
     const adapter = storageManager.getAdapter();
     const data = await adapter.loadProject(id);
@@ -971,6 +1144,18 @@ export const useStore = create<State>((set, get) => ({
   },
 
   deleteProject: async (id: string) => {
+    if (pendingSaveContext?.projectId === id) {
+      // 消すプロジェクト宛ての保存待ちは捨てる。書けば消したものが復活する。
+      cancelPendingSave();
+    } else {
+      // 別プロジェクト宛ての編集は失われてはならない。失敗しても削除は続行する。
+      try {
+        await get().saveDataNow();
+      } catch {
+        // saveFailure が残る
+      }
+    }
+
     const adapter = storageManager.getAdapter();
     await adapter.deleteProject(id);
     await commitWorkspaceChange({
@@ -1814,102 +1999,54 @@ export const useStore = create<State>((set, get) => ({
 
   retrySave: () => {
     set({ saveFailure: null });
+    // 待機中は既に消えているため saveDataNow では再保存にならない。
+    // saveData で待機を積み直す。
     get().saveData();
   },
 
   saveData: async () => {
     if (saveTimeout) clearTimeout(saveTimeout);
+    const context = capturePendingSave();
+    if (!context) return;
+    const { projectId, adapter } = context;
+    pendingSaveContext = { projectId, adapter };
     // 変更を受け付けた時点で未保存であることを示す
     set({ saveState: "pending" });
-    saveTimeout = setTimeout(async () => {
-      get().recordFeverSnapshot(true); // 自動記録
-      const {
-        tasks,
-        resources,
-        dailyLogs,
-        taskStatusLogs,
-        dailyScrumRecords,
-        feverHistory,
-        feverZones,
-        bufferConfig,
-        projectStartDate,
-        workingHoursPerDay,
-        ganttSettings,
-        versions,
-        currentUserId,
-        globalUsers,
-      } = get();
-
-      try {
-        set({ saveState: "saving" });
-        const payload = buildProjectPayload({
-          tasks,
-          resources,
-          dailyLogs,
-          taskStatusLogs,
-          dailyScrumRecords,
-          feverHistory,
-          feverZones,
-          bufferConfig,
-          projectStartDate,
-          workingHoursPerDay,
-          ganttSettings,
-        });
-
-        let newVersions = [...versions];
-        const lastVersion = newVersions[newVersions.length - 1];
-        const oldData = lastVersion ? lastVersion.data : null;
-
-        const diffMessage = generateDiffMessage(oldData, payload);
-
-        // Only push version if there is a real change or if it's the very first save
-        if (diffMessage !== "その他の設定変更" || !oldData) {
-          newVersions.push({
-            id: uuidv4(),
-            timestamp: new Date().toISOString(),
-            author:
-              globalUsers.find((user) => user.id === currentUserId)?.name ||
-              "Local User",
-            message: diffMessage,
-            data: payload,
-          });
-
-          // ピン留めを除き、履歴を最新50件に保つ
-          newVersions = pruneVersions(newVersions);
-          set({ versions: newVersions });
-        }
-
-        const projectId = get().currentProjectId!;
-        const nextPayload = { ...payload, versions: newVersions };
-        await commitProjectChange({
-          adapter: storageManager.getAdapter(),
-          outbox: operationOutbox,
-          context: {
-            actorId: currentUserId || "local-user",
-            deviceId: get().deviceId,
-            nextSequence: () => nextDeviceSequence(get().deviceId),
-            revision: collaborativeRevisions.get(projectId) ?? {},
-            projectId,
-            generation: collaborativeGenerations.get(projectId) ?? 0,
-          },
-          projectName: get().currentProjectName || "Default Project",
-          before: collaborativePayloads.get(projectId) ?? {},
-          after: nextPayload,
-        });
-        collaborativePayloads.set(projectId, structuredClone(nextPayload));
-        set({ saveState: "saved", saveFailure: null });
-      } catch (e) {
-        console.error("Failed to save", e);
-        // 保存できていないことは黙って捨てず、解決するまで画面に残す
-        set({
-          saveState: "failed",
-          saveFailure: {
-            message: describeError(e),
-            occurredAt: new Date().toISOString(),
-          },
-        });
+    saveTimeout = setTimeout(() => {
+      saveTimeout = null;
+      const pendingContext = pendingSaveContext;
+      pendingSaveContext = null;
+      if (!pendingContext) return;
+      // 切り替え側でフラッシュしていれば、ここで文脈がずれることはない。
+      // ずれていたらフラッシュ漏れなので、黙って別プロジェクトへ書かずに捨てる。
+      if (
+        get().currentProjectId !== pendingContext.projectId ||
+        storageManager.getAdapter() !== pendingContext.adapter
+      ) {
+        console.error(
+          "保存待ちの文脈がずれたため書き込みを中止しました",
+          pendingContext.projectId,
+        );
+        return;
       }
+      get().recordFeverSnapshot(true); // 自動記録
+      void enqueueSave(() =>
+        performSave(pendingContext.projectId, pendingContext.adapter),
+      ).catch(() => undefined);
     }, 500);
+  },
+
+  saveDataNow: async () => {
+    const context = pendingSaveContext;
+    cancelPendingSave();
+    if (!context) {
+      // 待機中が無いなら書くものは無い。ただしデバウンスが既に発火して
+      // 書き込み中の場合があるので、キューの末尾までは待つ。
+      await enqueueSave(async () => {});
+      return;
+    }
+    get().recordFeverSnapshot(true);
+    await enqueueSave(() => performSave(context.projectId, context.adapter));
   },
 
   autoPlaceFeedingBuffers: () => {
