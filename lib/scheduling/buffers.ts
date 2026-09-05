@@ -8,6 +8,7 @@
  */
 import { v4 as uuidv4 } from "uuid";
 
+import { getWorkingHoursDiff } from "./calendar.ts";
 import type { BufferConfig, Task } from "../types.ts";
 
 export const calculateProjectBufferHours = (
@@ -16,11 +17,6 @@ export const calculateProjectBufferHours = (
   workingHoursPerDay: number,
   projectStartDate: Date,
 ): number => {
-    const pb = tasks.find((t) => t.type === "project_buffer");
-    if (pb && pb.originalBufferDuration !== undefined) {
-      return pb.originalBufferDuration;
-    }
-
     const config = bufferConfig;
 
     // Compute total critical duration
@@ -53,7 +49,7 @@ export const calculateProjectBufferHours = (
       // Find max early finish of ALL tasks before project buffer
       let maxEarlyFinish = projectStartDate.getTime();
       const validPrecedingTasks = leafTasks.filter(
-        (t) => t.type !== "project_buffer",
+        (t) => t.type === "regular",
       );
       validPrecedingTasks.forEach((t) => {
         if (
@@ -64,15 +60,12 @@ export const calculateProjectBufferHours = (
         }
       });
 
-      const endMs = config.endDate.getTime();
       // We add 1 day to endMs because selecting June 30th implies the buffer should INCLUDE June 30th completely.
       // So the absolute deadline is July 1st 00:00 local time.
-      const adjustedEndMs = endMs + 24 * 60 * 60 * 1000;
+      const adjustedEndMs = new Date(config.endDate.getFullYear(), config.endDate.getMonth(), config.endDate.getDate() + 1).getTime();
 
       if (adjustedEndMs > maxEarlyFinish) {
-        const daysDiff =
-          (adjustedEndMs - maxEarlyFinish) / (24 * 60 * 60 * 1000);
-        return Math.max(0, daysDiff * (workingHoursPerDay || 6));
+        return Math.max(0, getWorkingHoursDiff(maxEarlyFinish, adjustedEndMs, workingHoursPerDay));
       }
       return 0;
     }
@@ -144,7 +137,7 @@ export const insertFeedingBuffers = (
   const freshTasks = tasks;
   const ratio = feedingBufferRatio / 100;
 
-  const newTasks = [...freshTasks];
+  const newTasks = freshTasks.map(t => ({ ...t }));
   const bufferInsertions: { task: Task; afterId: string }[] = [];
 
   // Find non-critical leaf nodes that feed into a critical node
@@ -158,30 +151,14 @@ export const insertFeedingBuffers = (
       // If it feeds into AT LEAST ONE critical task
       const criticalSuccessors = successors.filter((t) => t.isCritical);
       if (criticalSuccessors.length > 0) {
-        // Calculate depth (simply the duration of this task, or we could walk backwards)
-        // Walk backwards to find max non-critical path length
-        let maxLen = 0;
-        const visited = new Set<string>();
-        const walkBack = (tId: string): number => {
-          if (visited.has(tId)) return 0;
-          visited.add(tId);
-          const node = freshTasks.find((x) => x.id === tId);
-          if (!node || node.isCritical) return 0;
-          let maxP = 0;
-          node.predecessors.forEach((pid) => {
-            maxP = Math.max(maxP, walkBack(pid));
-          });
-          return maxP + node.duration;
-        };
-        const chainLen = walkBack(task.id);
+        const chainLen = getFeedingChainDuration(freshTasks, task.id);
         // 合流バッファがクリティカルパスに影響を与えないよう、スラックの範囲内に収める（-0.5hして完全に0にならないようにする）
         const maxAllowedBuffer = Math.max(
           0,
           (task.slack || 0) * (workingHoursPerDay || 6) - 0.5,
         );
-        const bufferDuration = Math.round(
-          Math.min(chainLen * ratio, maxAllowedBuffer),
-        );
+        // 四捨五入で余裕の上限を超えないよう、上限を最後に適用する。
+        const bufferDuration = Math.min(Math.round(chainLen * ratio), maxAllowedBuffer);
 
         if (bufferDuration > 0) {
           const fbId = uuidv4();
@@ -225,4 +202,45 @@ export const insertFeedingBuffers = (
 
 
   return newTasks;
+};
+
+/** 合流する枝の最長工数。共有先祖の距離は別の枝でも再利用する。 */
+export const getFeedingChainDuration = (
+  tasks: Task[], taskId: string, includeResourcePredecessors = false,
+): number => {
+  const byId = new Map(tasks.map(t => [t.id, t]));
+  const parentIds = new Set(tasks.map(t => t.parentId).filter(Boolean));
+  const distances = new Map<string, number>();
+  const visiting = new Set<string>();
+  const visit = (id: string): number => {
+    const cached = distances.get(id);
+    if (cached !== undefined) return cached;
+    const node = byId.get(id);
+    if (!node || node.isCritical || node.type !== "regular" || parentIds.has(id) || visiting.has(id)) return 0;
+    visiting.add(id);
+    const predecessors = includeResourcePredecessors
+      ? [...node.predecessors, ...(node.resourcePredecessors ?? [])] : node.predecessors;
+    const duration = node.duration + Math.max(0, ...predecessors.map(visit));
+    visiting.delete(id);
+    distances.set(id, duration);
+    return duration;
+  };
+  return visit(taskId);
+};
+
+/** 作業ごとの超過を足さず、プロジェクト全体の予測完了の遅れを測る。 */
+export const getProjectBufferStatus = (
+  tasks: Task[], projectBuffer: number, workingHoursPerDay: number, projectStartDate: Date,
+) => {
+  const parents = new Set(tasks.map(t => t.parentId).filter(Boolean));
+  const work = tasks.filter(t => t.type === "regular" && !parents.has(t.id));
+  const baselineFinish = Math.max(projectStartDate.getTime(), ...work.map(t => t.baselineEarlyFinish?.getTime() ?? projectStartDate.getTime()));
+  const forecastFinish = Math.max(projectStartDate.getTime(), ...work.map(t => t.earlyFinish?.getTime() ?? projectStartDate.getTime()));
+  const consumedHours = Math.max(0, getWorkingHoursDiff(baselineFinish, forecastFinish, workingHoursPerDay));
+  return {
+    baselineFinish, forecastFinish, consumedHours,
+    remainingBuffer: projectBuffer - consumedHours,
+    // PBが0のまま遅れた場合も「安全0%」にしない。Infinityは保存できないため100%扱い。
+    bufferConsumption: projectBuffer > 0 ? consumedHours / projectBuffer * 100 : consumedHours > 0 ? 100 : 0,
+  };
 };

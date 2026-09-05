@@ -1,4 +1,5 @@
 "use client";
+import { getProjectBufferStatus } from "@/lib/scheduling/buffers";
 import { useStore, Task, addWorkingHoursMs, isWorkingDay, ColumnDef, defaultGanttColumns, getTaskPredecessorIds } from "@/lib/store";
 import { Plus, GripVertical, ArrowRight, Columns, Check, ArrowUp, ArrowDown } from "lucide-react";
 import { useState, useEffect, useMemo, useRef, useLayoutEffect } from "react";
@@ -570,6 +571,7 @@ const DraggableTaskBar = ({
 export default function GanttView() {
   const {
     tasks,
+    workingHoursPerDay,
     resources,
     addTask,
     projectStartDate,
@@ -1415,29 +1417,8 @@ export default function GanttView() {
     return max;
   }, 0);
 
-  const leafTasks = tasks.filter(
-    (t) => !tasks.some((p) => p.parentId === t.id),
-  );
   const projectBuffer = getProjectBufferHours();
-
-  let delay = 0;
-  leafTasks.forEach((t) => {
-    const safeProgress = t.progress || 0;
-    const actual =
-      t.actualDuration !== undefined
-        ? t.actualDuration
-        : t.duration * (safeProgress / 100);
-    const remaining =
-      t.remainingDuration !== undefined
-        ? t.remainingDuration
-        : Math.max(0, t.duration - actual);
-    const expectedTotal = actual + remaining;
-    const taskDelay = expectedTotal - t.duration;
-    if (taskDelay > 0) {
-      delay += taskDelay;
-    }
-  });
-  const remainingBuffer = projectBuffer - delay;
+  const { remainingBuffer } = getProjectBufferStatus(tasks, projectBuffer, workingHoursPerDay, projectStartDate);
 
   const minStartOffset = useMemo(
     () =>

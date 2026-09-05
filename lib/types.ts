@@ -50,10 +50,11 @@ export interface Task {
   earlyFinish?: Date;
   lateStart?: Date;
   lateFinish?: Date;
+  /** プロジェクトの稼働日単位の余裕。土日・祝日は含めない。 */
   slack?: number;
   isCritical?: boolean;
   /**
-   * 開始日を決めた先行タスク。資源均しの結果として毎回再計算される導出値なので永続化しない。
+   * 開始日を決めた先行タスク。資源均し後は通常のスケジュール再計算でも更新する導出値。
    * プロジェクト開始に張り付いている場合は null。
    */
   drivingPredecessorId?: string | null;

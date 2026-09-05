@@ -649,3 +649,22 @@ test("進行中の保存が終わるまでプロジェクトを削除しない",
     "進行中の保存が完了した後にプロジェクトAを削除するべきです",
   );
 });
+
+test("共有編集は循環依存を保存せず、既存のタスクを保つ", async () => {
+  const fake = createFakeAdapter({ id: "cycle-regression" });
+  const restore = installStorageAdapter(fake.adapter);
+  try {
+    setProjectState("cycle", "cycle", "A", []);
+    const a = createTask("a", "A");
+    const b = { ...createTask("b", "B"), predecessors: ["a"] };
+    useStore.setState({ tasks: [a, b] });
+    useStore.getState().recalculateSchedule(useStore.getState().projectStartDate);
+    const before = structuredClone(useStore.getState().tasks);
+    useStore.getState().updateTask("a", { predecessors: ["b"] });
+    await useStore.getState().saveDataNow();
+    assert.deepEqual(useStore.getState().tasks, before);
+    assert.equal(fake.saves.length, 0);
+  } finally {
+    await restore();
+  }
+});

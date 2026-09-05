@@ -1,4 +1,6 @@
 "use client";
+import { resolveFeverZone, type FeverZoneThresholds } from "@/lib/feverZone";
+import { getFeverMetricsAtDate } from "@/lib/scheduling/feverMetrics";
 import { useStore, Task, Resource, TaskStatusLog } from "@/lib/store";
 import { Flame, CheckCircle2, Play, Pause, AlertCircle, Target, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Calendar, Info, Check, Filter } from "lucide-react";
 import { useMemo, useState, useEffect } from "react";
@@ -20,14 +22,11 @@ const parseLocalDate = (dateStr: string) => {
   return new Date(Number(yyyy), Number(mm) - 1, Number(dd));
 };
 
-const getFeverColor = (ccProgress: number, bufferConsumption: number, zones: any) => {
-  const f = Math.min(1, Math.max(0, ccProgress / 100));
-  const redThresh = zones.startRed + (zones.endRed - zones.startRed) * f;
-  const yellowThresh = zones.startYellow + (zones.endYellow - zones.startYellow) * f;
-
-  if (bufferConsumption >= redThresh) return { label: "危険", bg: "bg-red-500", bgLight: "bg-red-50", text: "text-red-700" };
-  if (bufferConsumption >= yellowThresh) return { label: "警告", bg: "bg-amber-500", bgLight: "bg-amber-50", text: "text-amber-700" };
-  return { label: "順調", bg: "bg-emerald-500", bgLight: "bg-emerald-50", text: "text-emerald-700" };
+const getFeverColor = (ccProgress: number, bufferConsumption: number, zones: FeverZoneThresholds) => {
+  const zone = resolveFeverZone({ ccProgress, bufferConsumption, thresholds: zones });
+  if (zone === "danger") return { label: "危険", bg: "bg-red-500", bgLight: "bg-red-50", text: "text-red-700" };
+  if (zone === "warning") return { label: "注意", bg: "bg-amber-500", bgLight: "bg-amber-50", text: "text-amber-700" };
+  return { label: "安全", bg: "bg-emerald-500", bgLight: "bg-emerald-50", text: "text-emerald-700" };
 };
 
 // ==========================================
@@ -423,7 +422,7 @@ const ResourceSection = ({
 // Main View
 // ==========================================
 export default function DailyScrumView() {
-  const { tasks, resources, feverHistory, feverZones, taskStatusLogs, dailyLogs, getOrCreateDailyScrumRecord, syncDailyScrumRecord, updateDailyScrumPlan, updateTask } = useStore();
+  const { tasks, resources, projectStartDate, workingHoursPerDay, bufferConfig, feverZones, taskStatusLogs, dailyLogs, getOrCreateDailyScrumRecord, syncDailyScrumRecord, updateDailyScrumPlan, updateTask } = useStore();
   const [dateStr, setDateStr] = useState(toLocalDateStr(new Date()));
   const [activeTask, setActiveTask] = useState<Task | null>(null);
 
@@ -457,7 +456,9 @@ export default function DailyScrumView() {
   const prevDateStr = toLocalDateStr(prevDateObj);
   const yesterdayRecord = useStore(s => s.dailyScrumRecords[prevDateStr]);
 
-  const latestFever = feverHistory.length > 0 ? feverHistory[feverHistory.length - 1] : null;
+  const latestFever = useMemo(() => getFeverMetricsAtDate(
+    { tasks, resources, projectStartDate, workingHoursPerDay, bufferConfig }, dailyLogs, taskStatusLogs, dateStr,
+  ), [tasks, resources, projectStartDate, workingHoursPerDay, bufferConfig, dailyLogs, taskStatusLogs, dateStr]);
   const feverColor = latestFever ? getFeverColor(latestFever.ccProgress, latestFever.bufferConsumption, feverZones) : getFeverColor(0,0,feverZones);
 
   // Sensors for DND: Removed KeyboardSensor to prevent input freezing issues

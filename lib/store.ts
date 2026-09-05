@@ -53,6 +53,8 @@ import {
   getWorkingHoursDiff,
   setWorkingHoursPerDayProvider,
 } from "./scheduling/calendar.ts";
+import { assertAcyclicDependencies } from "./scheduling/dependencies.ts";
+import { getFeverMetricsAtDate } from "./scheduling/feverMetrics.ts";
 import { calculateSchedule } from "./scheduling/cpm.ts";
 import { levelResources } from "./scheduling/levelResources.ts";
 import {
@@ -2114,6 +2116,15 @@ export const useStore = create<State>((set, get) => ({
   },
 
   updateTask: (id, updates) => {
+    // WBS・PERT・ガントなど、どの編集経路でも変更前に循環を拒否する。
+    if (updates.predecessors || updates.resourcePredecessors) {
+      try {
+        assertAcyclicDependencies(get().tasks.map(t => t.id === id ? { ...t, ...updates } : t));
+      } catch (error) {
+        notify({ tone: "error", message: describeError(error) });
+        return;
+      }
+    }
     let statusLogUpdated = false;
     let targetDateStr = updates.asOfDate;
     set((state) => {
@@ -2804,6 +2815,7 @@ export const useStore = create<State>((set, get) => ({
       });
       return { taskStatusLogs: newLogs, tasks: newTasks };
     });
+    get().recalculateSchedule(get().projectStartDate);
     // Trigger snapshot for the updated date
     get().recordFeverSnapshot(false, date);
   },
@@ -2870,32 +2882,10 @@ export const useStore = create<State>((set, get) => ({
     const leafTasks = state.tasks.filter(
       (t) => !state.tasks.some((p) => p.parentId === t.id),
     );
-    const criticalTasks = leafTasks.filter(
-      (t) => t.isCritical && t.type === "regular",
-    );
-
-    let completedCritical = 0;
-    let totalCriticalDuration = 0;
-    let delay = 0;
-
-    criticalTasks.forEach((t) => {
-      const h = getHistoricalTaskData(t.id, t);
-      totalCriticalDuration += t.duration;
-      completedCritical += t.duration * (h.progress / 100);
-
-      const expectedTotal = h.actual + h.remaining;
-      const taskDelay = expectedTotal - t.duration;
-
-      if (taskDelay > 0) delay += taskDelay;
-    });
-
-    const ccProgress =
-      totalCriticalDuration > 0
-        ? (completedCritical / totalCriticalDuration) * 100
-        : 0;
-    const projectBuffer = get().getProjectBufferHours();
-    const bufferConsumption =
-      projectBuffer > 0 ? (delay / projectBuffer) * 100 : 0;
+    const { ccProgress, bufferConsumption } = getFeverMetricsAtDate({
+      tasks: state.tasks, resources: state.resources, bufferConfig: state.bufferConfig,
+      workingHoursPerDay: state.workingHoursPerDay, projectStartDate: state.projectStartDate,
+    }, state.dailyLogs, state.taskStatusLogs, dateStr);
 
     // EVM metrics
     let ev = 0;
@@ -2974,6 +2964,7 @@ export const useStore = create<State>((set, get) => ({
         ...t,
         manualStartDate: undefined,
         manualEndDate: undefined,
+        drivingPredecessorId: undefined,
         resourcePredecessors: [],
       })),
     }));

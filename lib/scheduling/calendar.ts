@@ -70,7 +70,7 @@ export const addWorkingHoursMs = (
       current.getMonth(),
       current.getDate(),
     );
-    let endOfDay = new Date(startOfDay.getTime() + 24 * 60 * 60 * 1000);
+    let endOfDay = new Date(startOfDay.getFullYear(), startOfDay.getMonth(), startOfDay.getDate() + 1);
     let available = endOfDay.getTime() - current.getTime();
 
     if (isWorkingDay(startOfDay)) {
@@ -115,7 +115,7 @@ export const subWorkingHoursMs = (
         current.getMonth(),
         current.getDate(),
       );
-      current = new Date(startOfDay.getTime() + 24 * 60 * 60 * 1000);
+      current = new Date(startOfDay.getFullYear(), startOfDay.getMonth(), startOfDay.getDate() + 1);
       available = 24 * 60 * 60 * 1000;
     }
 
@@ -134,13 +134,15 @@ export const subWorkingHoursMs = (
   return current.getTime();
 };
 
-export const getWorkingHoursDiff = (startMs: number, endMs: number): number => {
+export const getWorkingHoursDiff = (
+  startMs: number, endMs: number, customWorkingHoursPerDay?: number,
+): number => {
   if (isNaN(startMs) || isNaN(endMs)) return 0;
-  if (startMs > endMs) return -getWorkingHoursDiff(endMs, startMs);
+  if (startMs > endMs) return -getWorkingHoursDiff(endMs, startMs, customWorkingHoursPerDay);
 
   let current = new Date(startMs);
   let totalWorkingMs = 0;
-  const workingHoursPerDay = workingHoursPerDayProvider() || 6;
+  const workingHoursPerDay = customWorkingHoursPerDay || workingHoursPerDayProvider() || 6;
 
   while (current.getTime() < endMs) {
     let startOfDay = new Date(
@@ -148,7 +150,7 @@ export const getWorkingHoursDiff = (startMs: number, endMs: number): number => {
       current.getMonth(),
       current.getDate(),
     );
-    let endOfDay = new Date(startOfDay.getTime() + 24 * 60 * 60 * 1000);
+    let endOfDay = new Date(startOfDay.getFullYear(), startOfDay.getMonth(), startOfDay.getDate() + 1);
 
     let chunkEnd = Math.min(endMs, endOfDay.getTime());
     let chunkDuration = chunkEnd - current.getTime();
