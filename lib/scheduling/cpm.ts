@@ -1,14 +1,18 @@
+import { assertAcyclicDependencies } from "./dependencies.ts";
 import type { Task } from "../types.ts";
 import { getTaskPredecessorIds } from "../types.ts";
 import {
   addWorkingHoursMs,
+  getWorkingHoursDiff,
   snapToWorkingDay,
   subWorkingHoursMs,
 } from "./calendar.ts";
+import { calculateProjectBufferHours, getFeedingChainDuration, getProjectBufferStatus } from "./buffers.ts";
 import { extractCriticalChain } from "./criticalChain.ts";
 import type { ScheduleInput } from "./types.ts";
 
 export const calculateSchedule = (input: ScheduleInput): Task[] => {
+  assertAcyclicDependencies(input.tasks);
   // Create fresh references for all tasks so React detects the update
   const tasks = input.tasks.map((t) => ({ ...t }));
   const parentTaskIds = new Set(
@@ -38,8 +42,13 @@ export const calculateSchedule = (input: ScheduleInput): Task[] => {
     if (!parentTaskIds.has(t.id)) visit(t.id);
   });
 
+  // 資源均し済みかどうかだけ引き継ぎ、古い駆動先行ID自体は信用しない。
+  const chainMode = input.tasks.some(t => t.drivingPredecessorId !== undefined);
+  const drivers = new Map<string, string | null>();
+
   // Forward pass (Early Start/Finish)
   sorted.forEach((task) => {
+    if (task.type === "project_buffer") return;
     let baseStart = task.manualStartDate
       ? task.manualStartDate.getTime()
       : input.projectStartDate.getTime();
@@ -64,6 +73,19 @@ export const calculateSchedule = (input: ScheduleInput): Task[] => {
       }
     });
 
+    // 現在の開始日を決めた先行だけを選ぶ。手動開始がそれより遅ければ経路を切る。
+    const drivingCandidates = getTaskPredecessorIds(task)
+      .map(id => tasks.find(t => t.id === id))
+      .filter((pred): pred is Task => !!pred?.earlyFinish &&
+        snapToWorkingDay(pred.earlyFinish.getTime()) === maxEarlyFinish);
+    drivingCandidates.sort((a, b) =>
+      b.earlyFinish!.getTime() - a.earlyFinish!.getTime() ||
+      Number(task.resourcePredecessors?.includes(b.id) ?? false) - Number(task.resourcePredecessors?.includes(a.id) ?? false) ||
+      a.id.localeCompare(b.id));
+    const driver = drivingCandidates[0]?.id ?? null;
+    drivers.set(task.id, driver);
+    if (chainMode) task.drivingPredecessorId = driver;
+
     const safeProgress = task.progress || 0;
     const actual =
       task.actualDuration !== undefined
@@ -80,14 +102,14 @@ export const calculateSchedule = (input: ScheduleInput): Task[] => {
         task.baselineEndOfFeedingBuffer = new Date(
           addWorkingHoursMs(
             maxBaselineEarlyFinish,
-            task.originalBufferDuration,
+            task.originalBufferDuration, input.workingHoursPerDay,
           ),
         );
       }
       const origDur = task.originalBufferDuration;
       const baselineEndMs = Number(
         task.baselineEndOfFeedingBuffer ||
-          addWorkingHoursMs(maxBaselineEarlyFinish, origDur),
+          addWorkingHoursMs(maxBaselineEarlyFinish, origDur, input.workingHoursPerDay),
       );
 
       task.earlyStart = new Date(maxEarlyFinish);
@@ -99,8 +121,7 @@ export const calculateSchedule = (input: ScheduleInput): Task[] => {
       if (bufferRemainingMs > 0) {
         task.duration = Math.max(
           0,
-          (bufferRemainingMs / (24 * 60 * 60 * 1000)) *
-            (input.workingHoursPerDay || 6),
+          getWorkingHoursDiff(maxEarlyFinish, baselineEndMs, input.workingHoursPerDay),
         );
         task.earlyFinish = new Date(baselineEndMs);
       } else {
@@ -118,7 +139,7 @@ export const calculateSchedule = (input: ScheduleInput): Task[] => {
         (r) => r.id === task.resourceId,
       );
       const resProductivity = resourceInfo?.productivity || 1.0;
-      const resCapacity = resourceInfo?.capacity;
+      const resCapacity = resourceInfo?.capacity || input.workingHoursPerDay;
 
       const requiredEffort = expectedDuration / resProductivity;
       const requiredBaselineEffort = task.duration / resProductivity;
@@ -143,153 +164,24 @@ export const calculateSchedule = (input: ScheduleInput): Task[] => {
     task.endDate = new Date(task.earlyFinish);
   });
 
-  // Update dynamic buffers inline based on store config
-  const config = input.bufferConfig;
-  let dynamicProjectBufferHours = 0;
-
-  const leafTasks = tasks.filter(
-    (t) => !tasks.some((p) => p.parentId === t.id),
-  );
-  const criticalTasks = leafTasks.filter(
-    (t) => t.isCritical && t.type === "regular",
-  );
-
-  if (config.type === "ratio") {
-    const totalPooledDuration = criticalTasks.reduce(
-      (acc, t) => acc + ((t.originalEstimate || t.duration) - t.duration),
-      0,
-    );
-    if (totalPooledDuration > 0) {
-      // CCPM: 削られた安全余裕（プール）の合計の ratio % をプロジェクトバッファとする
-      dynamicProjectBufferHours =
-        totalPooledDuration * (config.ratio / 100);
-    } else {
-      const totalCriticalDuration = criticalTasks.reduce(
-        (acc, t) => acc + t.duration,
-        0,
-      );
-      dynamicProjectBufferHours =
-        totalCriticalDuration * (config.ratio / 100);
+  const leafTasks = tasks.filter(t => !parentTaskIds.has(t.id));
+  const regularDriver = (task: Task): string | null => {
+    let id = drivers.get(task.id) ?? null;
+    const seen = new Set<string>();
+    while (id && !seen.has(id)) {
+      seen.add(id);
+      const pred = tasks.find(t => t.id === id);
+      if (pred?.type === "regular") return id;
+      id = drivers.get(id) ?? null;
     }
-  } else if (config.type === "hours") {
-    dynamicProjectBufferHours = config.hours;
-  } else if (config.type === "endDate" && config.endDate) {
-    let maxEarlyFinish = snapToWorkingDay(input.projectStartDate.getTime());
-    const validPrecedingTasks = leafTasks.filter(
-      (t) => t.type !== "project_buffer",
-    );
-    validPrecedingTasks.forEach((t) => {
-      if (t.baselineEarlyFinish) {
-        const finish = snapToWorkingDay(
-          t.baselineEarlyFinish.getTime(),
-        );
-        if (finish > maxEarlyFinish) {
-          maxEarlyFinish = finish;
-        }
-      }
-    });
-    const endMs = config.endDate.getTime();
-    const adjustedEndMs = endMs + 24 * 60 * 60 * 1000;
-    if (adjustedEndMs > maxEarlyFinish) {
-      const daysDiff =
-        (adjustedEndMs - maxEarlyFinish) / (24 * 60 * 60 * 1000);
-      dynamicProjectBufferHours = Math.max(
-        0,
-        daysDiff * (input.workingHoursPerDay || 6),
-      ); // Remove round so it's exact
-    }
-  }
-
-  let totalDelay = 0;
-  leafTasks.forEach((t) => {
-    if (t.type !== "project_buffer" && t.type !== "feeding_buffer") {
-      const safeProgress = t.progress || 0;
-      const actual =
-        t.actualDuration !== undefined
-          ? t.actualDuration
-          : t.duration * (safeProgress / 100);
-      const remaining =
-        t.remainingDuration !== undefined
-          ? t.remainingDuration
-          : Math.max(0, t.duration - actual);
-      const expectedTotal = actual + remaining;
-      const taskDelay = expectedTotal - t.duration;
-      totalDelay += taskDelay;
-    }
-  });
-
-  tasks.forEach((task) => {
-    if (task.type === "project_buffer") {
-      // Find max actual early finish to know where buffer STARTS
-      let maxActualEarlyFinish = input.projectStartDate.getTime();
-      let maxActualBaselineEarlyFinish = input.projectStartDate.getTime();
-
-      leafTasks.forEach((t) => {
-        if (t.type !== "project_buffer") {
-          if (
-            t.earlyFinish &&
-            t.earlyFinish.getTime() > maxActualEarlyFinish
-          ) {
-            maxActualEarlyFinish = t.earlyFinish.getTime();
-          }
-          if (
-            t.baselineEarlyFinish &&
-            t.baselineEarlyFinish.getTime() >
-              maxActualBaselineEarlyFinish
-          ) {
-            maxActualBaselineEarlyFinish = t.baselineEarlyFinish.getTime();
-          }
-        }
-      });
-
-      task.originalBufferDuration = dynamicProjectBufferHours; // new field to keep track
-      task.baselineEarlyStart = new Date(
-        maxActualBaselineEarlyFinish,
-      );
-
-      if (config.type === "endDate" && config.endDate) {
-        // In endDate mode, buffer ALWAYS finishes exactly at the config.endDate
-        task.earlyStart = new Date(maxActualEarlyFinish);
-        const endMs = config.endDate.getTime();
-        const adjustedEndMs = endMs + 24 * 60 * 60 * 1000;
-        task.earlyFinish = new Date(
-          Math.max(task.earlyStart.getTime(), adjustedEndMs),
-        );
-        const actualDiff = adjustedEndMs - maxActualEarlyFinish;
-        task.duration = Math.max(
-          0,
-          (actualDiff / (24 * 60 * 60 * 1000)) *
-            (input.workingHoursPerDay || 6), // Use dynamic adjustedEndMs here correctly
-        );
-      } else {
-        task.duration = Math.max(0, dynamicProjectBufferHours - totalDelay);
-        // In ratio/hours mode, the literal target end date shifts based on original baseline
-        task.earlyStart = new Date(maxActualEarlyFinish);
-        task.earlyFinish = new Date(
-          addWorkingHoursMs(task.earlyStart.getTime(), task.duration),
-        );
-      }
-      task.endDate = new Date(task.earlyFinish);
-    }
-  });
-
-  const hasDrivingPredecessor = leafTasks.some(
-    (task) => task.drivingPredecessorId != null,
-  );
-  const criticalChainTaskIds = hasDrivingPredecessor
-    ? new Set(
-        extractCriticalChain(
-          leafTasks
-            .filter((task) => task.type === "regular")
-            .map((task) => ({
-              id: task.id,
-              drivingPredecessorId: task.drivingPredecessorId,
-              finishTime: task.earlyFinish!.getTime(),
-              duration: task.duration,
-            })),
-        ),
-      )
-    : null;
+    return null;
+  };
+  const criticalChainTaskIds = chainMode ? new Set(extractCriticalChain(
+    leafTasks.filter(t => t.type === "regular").map(task => ({
+      id: task.id, drivingPredecessorId: regularDriver(task),
+      finishTime: task.earlyFinish!.getTime(), duration: task.duration,
+    })),
+  )) : null;
 
   // Backward pass (Late Start/Finish & Slack)
   let projectEndWithoutBuffer = input.projectStartDate.getTime();
@@ -304,13 +196,11 @@ export const calculateSchedule = (input: ScheduleInput): Task[] => {
   });
 
   [...sorted].reverse().forEach((task) => {
-    let minLateStart =
-      task.type === "project_buffer"
-        ? task.earlyFinish!.getTime()
-        : projectEndWithoutBuffer;
+    if (task.type === "project_buffer") return;
+    let minLateStart = projectEndWithoutBuffer;
     // find successors
     const successors = tasks.filter((t) =>
-      getTaskPredecessorIds(t).includes(task.id),
+      t.type !== "project_buffer" && getTaskPredecessorIds(t).includes(task.id),
     );
     successors.forEach((succ) => {
       if (succ.lateStart && succ.lateStart.getTime() < minLateStart) {
@@ -320,16 +210,16 @@ export const calculateSchedule = (input: ScheduleInput): Task[] => {
 
     task.lateFinish = new Date(minLateStart);
 
-    if (task.type === "project_buffer" || task.type === "feeding_buffer") {
+    if (task.type === "feeding_buffer") {
       task.lateStart = new Date(
-        subWorkingHoursMs(minLateStart, task.duration),
+        subWorkingHoursMs(minLateStart, task.duration, input.workingHoursPerDay),
       );
     } else {
       const resourceInfo = input.resources.find(
         (r) => r.id === task.resourceId,
       );
       const resProductivity = resourceInfo?.productivity || 1.0;
-      const resCapacity = resourceInfo?.capacity;
+      const resCapacity = resourceInfo?.capacity || input.workingHoursPerDay;
       const safeProgress = task.progress || 0;
       const actual =
         task.actualDuration !== undefined
@@ -347,11 +237,58 @@ export const calculateSchedule = (input: ScheduleInput): Task[] => {
     }
 
     task.slack =
-      (task.lateFinish.getTime() - task.earlyFinish!.getTime()) /
-      (24 * 60 * 60 * 1000);
+      getWorkingHoursDiff(task.earlyFinish!.getTime(), task.lateFinish.getTime(), input.workingHoursPerDay) /
+      input.workingHoursPerDay;
     task.isCritical = criticalChainTaskIds
       ? criticalChainTaskIds.has(task.id)
       : task.slack <= 0;
+  });
+
+  // 今回のクリティカル判定を確定した後にPBを算定する。
+  const config = input.bufferConfig;
+  const dynamicProjectBufferHours = calculateProjectBufferHours(
+    tasks, config, input.workingHoursPerDay, input.projectStartDate,
+  );
+  const bufferStatus = getProjectBufferStatus(tasks, dynamicProjectBufferHours, input.workingHoursPerDay, input.projectStartDate);
+  tasks.forEach((task) => {
+    if (task.type === "project_buffer") {
+      const maxActualEarlyFinish = bufferStatus.forecastFinish;
+      const maxActualBaselineEarlyFinish = bufferStatus.baselineFinish;
+
+      task.originalBufferDuration = dynamicProjectBufferHours; // new field to keep track
+      task.baselineEarlyStart = new Date(
+        maxActualBaselineEarlyFinish,
+      );
+
+      if (config.type === "endDate" && config.endDate) {
+        // In endDate mode, buffer ALWAYS finishes exactly at the config.endDate
+        task.earlyStart = new Date(maxActualEarlyFinish);
+        const adjustedEndMs = new Date(config.endDate.getFullYear(), config.endDate.getMonth(), config.endDate.getDate() + 1).getTime();
+        task.earlyFinish = new Date(
+          Math.max(task.earlyStart.getTime(), adjustedEndMs),
+        );
+        task.duration = Math.max(
+          0,
+          getWorkingHoursDiff(maxActualEarlyFinish, adjustedEndMs, input.workingHoursPerDay),
+        );
+      } else {
+        task.duration = Math.max(0, bufferStatus.remainingBuffer);
+        // In ratio/hours mode, the literal target end date shifts based on original baseline
+        task.earlyStart = new Date(maxActualEarlyFinish);
+        task.earlyFinish = new Date(
+          addWorkingHoursMs(task.earlyStart.getTime(), task.duration, input.workingHoursPerDay),
+        );
+      }
+      task.startDate = new Date(task.earlyStart);
+      task.endDate = new Date(task.earlyFinish);
+      task.baselineEarlyFinish = config.type === "endDate" && config.endDate
+        ? new Date(config.endDate.getFullYear(), config.endDate.getMonth(), config.endDate.getDate() + 1)
+        : new Date(addWorkingHoursMs(maxActualBaselineEarlyFinish, dynamicProjectBufferHours, input.workingHoursPerDay));
+      task.lateFinish = new Date(task.earlyFinish);
+      task.lateStart = new Date(subWorkingHoursMs(task.earlyFinish.getTime(), task.duration, input.workingHoursPerDay));
+      task.slack = 0;
+      task.isCritical = !chainMode;
+    }
   });
 
   // Calculate Parent Tasks bounds
@@ -438,25 +375,12 @@ export const calculateSchedule = (input: ScheduleInput): Task[] => {
       !parentTaskIds.has(task.id)
     ) {
       const successors = tasks.filter((t) =>
-        getTaskPredecessorIds(t).includes(task.id),
+        t.type !== "project_buffer" && getTaskPredecessorIds(t).includes(task.id),
       );
       const hasCriticalSuccessor = successors.some((t) => t.isCritical);
 
       if (hasCriticalSuccessor) {
-        // Calculate chain length
-        const visited = new Set<string>();
-        const walkBack = (tId: string): number => {
-          if (visited.has(tId)) return 0;
-          visited.add(tId);
-          const node = tasks.find((x) => x.id === tId);
-          if (!node || node.isCritical) return 0;
-          let maxP = 0;
-          getTaskPredecessorIds(node).forEach((pid) => {
-            maxP = Math.max(maxP, walkBack(pid));
-          });
-          return maxP + node.duration;
-        };
-        const chainLen = walkBack(task.id);
+        const chainLen = getFeedingChainDuration(tasks, task.id, true);
         // Limit buffer to slack hours
         task.calculatedFeedingBuffer = Math.min(
           chainLen * feedRatio,

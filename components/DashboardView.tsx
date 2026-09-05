@@ -1,12 +1,13 @@
 "use client";
 import { useStore, Task } from "@/lib/store";
 import { BarChart3, CheckCircle2, Clock, PlayCircle, Flame } from "lucide-react";
+import { getFeverMetrics } from "@/lib/scheduling/feverMetrics";
 import { useMemo } from "react";
 import { TASK_STATUS_BADGE_CLASS, TASK_STATUS_LABEL } from "@/lib/taskStatus";
 import { FEVER_ZONE_LABEL, resolveFeverZone } from "@/lib/feverZone";
 
 export default function DashboardView() {
-  const { tasks, resources, loadSampleData, workingHoursPerDay, feverZones } = useStore();
+  const { tasks, resources, loadSampleData, workingHoursPerDay, feverZones, bufferConfig, projectStartDate } = useStore();
 
   const metrics = useMemo(() => {
     const regularTasks = tasks.filter(
@@ -28,13 +29,6 @@ export default function DashboardView() {
     const leafTasks = tasks.filter(
       (t) => !tasks.some((p) => p.parentId === t.id),
     );
-    const criticalTasks = leafTasks.filter(
-      (t) => t.isCritical && t.type === "regular",
-    );
-
-    let completedCritical = 0;
-    let delay = 0;
-
     let totalEstimate = 0;
     let totalActual = 0;
     let totalRemaining = 0;
@@ -56,14 +50,6 @@ export default function DashboardView() {
         totalActual += actual;
         totalRemaining += remaining;
 
-        if (t.isCritical) {
-          completedCritical += t.duration * (t.progress / 100);
-        }
-
-        const expectedTotal = actual + remaining;
-        const taskDelay = expectedTotal - t.duration;
-
-        if (taskDelay > 0) delay += taskDelay;
       }
     });
 
@@ -71,33 +57,21 @@ export default function DashboardView() {
     const workProgress =
       workExpected > 0 ? Math.round((totalActual / workExpected) * 100) : 0;
 
-    const totalCriticalDuration = criticalTasks.reduce(
-      (acc, t) => acc + t.duration,
-      0,
-    );
-    const ccProgress =
-      totalCriticalDuration > 0
-        ? Math.round((completedCritical / totalCriticalDuration) * 100)
-        : 0;
-
-    const projectBuffer = useStore.getState().getProjectBufferHours();
-    const bufferConsumptionRaw =
-      projectBuffer > 0 ? (delay / projectBuffer) * 100 : 0;
-    const bufferConsumption = Math.round(bufferConsumptionRaw);
+    const { bufferConsumption, ccProgress: currentCcProgress } = getFeverMetrics({ tasks, resources, bufferConfig, projectStartDate, workingHoursPerDay });
 
     return {
       totalTasks,
       completedTasks,
       inProgressTasks,
       completionRate,
-      ccProgress,
+      ccProgress: currentCcProgress,
       bufferConsumption,
       workProgress,
       totalEstimateH: Math.round(totalEstimate * 10) / 10,
       totalActualH: Math.round(totalActual * 10) / 10,
       totalRemainingH: Math.round(totalRemaining * 10) / 10,
     };
-  }, [tasks]);
+  }, [tasks, resources, bufferConfig, projectStartDate, workingHoursPerDay]);
 
   const currentFeverZone = resolveFeverZone({
     ccProgress: metrics.ccProgress,
@@ -141,7 +115,7 @@ export default function DashboardView() {
           </div>
           <div className="flex items-end gap-2 mt-auto">
             <span className="text-3xl font-bold text-slate-800">
-              {metrics.ccProgress}%
+              {Math.round(metrics.ccProgress)}%
             </span>
             <span className="text-sm text-slate-500 mb-1">達成</span>
           </div>
@@ -341,7 +315,7 @@ export default function DashboardView() {
                     <span className="font-medium text-slate-700">
                       クリティカルチェーン進捗
                     </span>
-                    <span className="font-bold">{metrics.ccProgress}%</span>
+                    <span className="font-bold">{Math.round(metrics.ccProgress)}%</span>
                   </div>
                   <div className="w-full bg-slate-100 h-2.5 rounded-full overflow-hidden">
                     <div
@@ -357,16 +331,16 @@ export default function DashboardView() {
                       バッファ消費
                     </span>
                     <span
-                      className={`font-bold ${metrics.bufferConsumption > 100 ? "text-red-600" : metrics.bufferConsumption > 66 ? "text-amber-600" : "text-green-600"}`}
+                      className={`font-bold ${currentFeverZone === "danger" ? "text-red-600" : currentFeverZone === "warning" ? "text-amber-600" : "text-green-600"}`}
                     >
-                      {metrics.bufferConsumption}%
+                      {Math.round(metrics.bufferConsumption)}%
                     </span>
                   </div>
                   <div className="w-full bg-slate-100 h-2.5 rounded-full overflow-hidden flex relative">
                     <div className="absolute top-0 bottom-0 left-[33%] w-px bg-slate-300 z-10" />
                     <div className="absolute top-0 bottom-0 left-[66%] w-px bg-slate-300 z-10" />
                     <div
-                      className={`h-full transition-all ${metrics.bufferConsumption > 100 ? "bg-red-500" : metrics.bufferConsumption > 66 ? "bg-amber-500" : "bg-green-500"}`}
+                      className={`h-full transition-all ${currentFeverZone === "danger" ? "bg-red-500" : currentFeverZone === "warning" ? "bg-amber-500" : "bg-green-500"}`}
                       style={{
                         width: `${Math.min(100, metrics.bufferConsumption)}%`,
                       }}

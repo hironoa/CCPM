@@ -1,4 +1,5 @@
 "use client";
+import { assertAcyclicDependencies } from "@/lib/scheduling/dependencies";
 import React, { useState } from "react";
 import { useStore } from "@/lib/store";
 import { v4 as uuidv4 } from "uuid";
@@ -120,6 +121,8 @@ export default function ImportModal({
           resourceId: resId,
         });
       }
+
+      assertAcyclicDependencies(importMode === "replace" ? newTasks : [...tasks, ...newTasks]);
 
       // Storeへの反映
       if (importMode === "replace") {

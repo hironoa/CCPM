@@ -1,5 +1,6 @@
 "use client";
 import { useStore, isWorkingDay, getWorkingHoursDiff } from "@/lib/store";
+import { getFeverMetricsAtDate } from "@/lib/scheduling/feverMetrics";
 import { useMemo, useState } from "react";
 import * as JapaneseHolidays from "japanese-holidays";
 import {
@@ -16,7 +17,10 @@ import {
 } from "recharts";
 
 export default function EvmView() {
-  const { tasks, projectStartDate, feverHistory, dailyLogs, taskStatusLogs, resources } = useStore();
+  const { tasks, projectStartDate, feverHistory, dailyLogs, taskStatusLogs, resources, workingHoursPerDay, bufferConfig } = useStore();
+  const feverMetricsByDate = useMemo(() => new Map(feverHistory.map(h => [h.date,
+    getFeverMetricsAtDate({ tasks, resources, projectStartDate, workingHoursPerDay, bufferConfig }, dailyLogs, taskStatusLogs, h.date),
+  ])), [tasks, resources, projectStartDate, workingHoursPerDay, bufferConfig, dailyLogs, taskStatusLogs, feverHistory]);
   const [selectedResource, setSelectedResource] = useState<string>("all");
 
   const evmData = useMemo(() => {
@@ -570,7 +574,7 @@ export default function EvmView() {
                   .map((r, i) => {
                     const spi = r.pv ? (r.ev || 0) / r.pv : 0;
                     const cpi = r.ac ? (r.ev || 0) / r.ac : 0;
-                    const historyRecord = selectedResource === "all" ? feverHistory.find(h => h.date === r.day) : null;
+                    const historyRecord = selectedResource === "all" ? feverMetricsByDate.get(r.day) : null;
                     return (
                       <tr key={i} className="hover:bg-slate-50">
                         <td className="py-2 px-4 text-slate-700 font-mono text-xs">

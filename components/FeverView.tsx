@@ -1,4 +1,6 @@
 "use client";
+import { useMemo } from "react";
+import { getFeverMetrics, getFeverMetricsAtDate } from "@/lib/scheduling/feverMetrics";
 import { useStore } from "@/lib/store";
 import { FEVER_ZONE_LABEL, resolveFeverZone } from "@/lib/feverZone";
 import {
@@ -18,56 +20,14 @@ export default function FeverView() {
     tasks,
     bufferConfig,
     setBufferConfig,
-    getProjectBufferHours,
+    resources, projectStartDate, workingHoursPerDay, feverHistory,
     feverZones,
     setFeverZones,
     dailyLogs,
     taskStatusLogs,
   } = useStore();
 
-  const leafTasks = tasks.filter(
-    (t) => !tasks.some((p) => p.parentId === t.id),
-  );
-  const criticalTasks = leafTasks.filter(
-    (t) => t.isCritical && t.type === "regular",
-  );
-
-  // CCPM Project Buffer is based on configured ratio (default 50%)
-  const totalCriticalDuration = criticalTasks.reduce(
-    (acc, t) => acc + t.duration,
-    0,
-  );
-  const projectBuffer = getProjectBufferHours();
-
-  // Calculate Progress and Buffer Consumption
-  let completedCritical = 0;
-  let delay = 0;
-
-  leafTasks.forEach((t) => {
-    if (t.isCritical && t.type === "regular") {
-      completedCritical += t.duration * ((t.progress || 0) / 100);
-
-      const actual =
-        t.actualDuration !== undefined
-          ? t.actualDuration
-          : t.duration * ((t.progress || 0) / 100);
-      const remaining =
-        t.remainingDuration !== undefined
-          ? t.remainingDuration
-          : Math.max(0, t.duration - actual);
-      const expectedTotal = actual + remaining;
-      const taskDelay = expectedTotal - t.duration;
-
-      if (taskDelay > 0) delay += taskDelay;
-    }
-  });
-
-  const ccProgress =
-    totalCriticalDuration > 0
-      ? (completedCritical / totalCriticalDuration) * 100
-      : 0;
-  const bufferConsumption =
-    projectBuffer > 0 ? (delay / projectBuffer) * 100 : 0;
+  const { projectBuffer, ccProgress, bufferConsumption, remainingBuffer } = getFeverMetrics({ tasks, resources, projectStartDate, workingHoursPerDay, bufferConfig });
 
   const getYValues = (x: number) => {
     const f = x / 100;
@@ -92,68 +52,14 @@ export default function FeverView() {
     getYValues(100),
   ];
 
-  // Dynamically calculate history data per day based on historical logs
-  const allDates = Array.from(
-    new Set([
-      ...dailyLogs.map((l) => l.date),
-      ...taskStatusLogs.map((l) => l.date),
-    ]),
-  ).sort();
-
-  const historyData = allDates.map((dateStr) => {
-    let histCompletedCritical = 0;
-    let histDelay = 0;
-
-    leafTasks.forEach((t) => {
-      if (t.isCritical && t.type === "regular") {
-        const taskDailyLogs = dailyLogs.filter(
-          (l) => l.taskId === t.id && l.date <= dateStr,
-        );
-        const actual = taskDailyLogs.reduce((acc, l) => acc + l.hours, 0);
-
-        const pastStatusLogs = taskStatusLogs
-          .filter((l) => l.taskId === t.id && l.date <= dateStr)
-          .sort((a, b) => b.date.localeCompare(a.date));
-
-        let remaining = 0;
-        if (pastStatusLogs.length > 0) {
-          const latestStatusDate = pastStatusLogs[0].date;
-          const consumedAfterStatus = taskDailyLogs
-            .filter((l) => l.date > latestStatusDate)
-            .reduce((acc, l) => acc + l.hours, 0);
-          remaining = Math.max(
-            0,
-            pastStatusLogs[0].remainingDuration - consumedAfterStatus,
-          );
-        } else {
-          remaining = Math.max(0, t.duration - actual);
-        }
-
-        const expectedTotal = actual + remaining;
-        const progressPct = expectedTotal > 0 ? actual / expectedTotal : 0;
-
-        histCompletedCritical += t.duration * progressPct;
-
-        const taskDelay = expectedTotal - t.duration;
-        if (taskDelay > 0) histDelay += taskDelay;
-      }
+  const historyData = useMemo(() => {
+    const dates = Array.from(new Set([...dailyLogs.map(l => l.date), ...taskStatusLogs.map(l => l.date), ...feverHistory.map(h => h.date)])).sort();
+    return dates.map(date => {
+      const point = getFeverMetricsAtDate({ tasks, resources, projectStartDate, workingHoursPerDay, bufferConfig }, dailyLogs, taskStatusLogs, date);
+      return { x: point.ccProgress, y: point.bufferConsumption, date };
     });
+  }, [tasks, resources, projectStartDate, workingHoursPerDay, bufferConfig, dailyLogs, taskStatusLogs, feverHistory]);
 
-    const histCcProgress =
-      totalCriticalDuration > 0
-        ? (histCompletedCritical / totalCriticalDuration) * 100
-        : 0;
-    const histBufferConsumption =
-      projectBuffer > 0 ? (histDelay / projectBuffer) * 100 : 0;
-
-    return {
-      x: histCcProgress,
-      y: histBufferConsumption,
-      date: dateStr,
-    };
-  });
-
-  const remainingBuffer = projectBuffer - delay;
   const currentFeverZone = resolveFeverZone({
     ccProgress,
     bufferConsumption,
