@@ -165,10 +165,14 @@ export const levelResources = (
         }
       });
 
-      const ravail = resourceAvail.get(resKey) || projectStart;
+      const ravail = resKey === "unassigned"
+        ? projectStart
+        : resourceAvail.get(resKey) || projectStart;
       const estBeforeResource = est;
       est = Math.max(est, ravail);
-      const lastResourceTaskId = lastResourceTask.get(resKey);
+      const lastResourceTaskId = resKey === "unassigned"
+        ? undefined
+        : lastResourceTask.get(resKey);
       if (ravail > estBeforeResource) {
         drivingPredecessorId = lastResourceTaskId ?? null;
         drivingIsResourcePredecessor =
@@ -218,8 +222,8 @@ export const levelResources = (
       task.manualStartDate = new Date(est);
 
       finishTimes.set(curId, finishTime);
-      resourceAvail.set(resKey, finishTime);
       if (resKey !== "unassigned") {
+        resourceAvail.set(resKey, finishTime);
         lastResourceTask.set(resKey, curId);
       }
 

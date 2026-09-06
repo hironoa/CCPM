@@ -34,6 +34,30 @@ test("資源均し後の工数変更で駆動経路とPBを同じ再計算内で
   assert.deepEqual(calculateSchedule({ ...plan, tasks: result }), result);
 });
 
+test("未割当タスクは並列に配置し、論理依存の連鎖を切らない", () => {
+  // 未割当タスクまで共有の空き時間で直列化すると、隠れた資源依存が生じてCCが途中で切れる。
+  const plan = input([
+    task("A", 6),
+    task("B", 6),
+    task("C", 6, { predecessors: ["A"] }),
+  ]);
+
+  plan.tasks = calculateSchedule(plan);
+  plan.tasks = levelResources(plan);
+  plan.tasks = calculateSchedule(plan);
+
+  const a = plan.tasks.find((item) => item.id === "A")!;
+  const b = plan.tasks.find((item) => item.id === "B")!;
+  const c = plan.tasks.find((item) => item.id === "C")!;
+
+  assert.equal(b.earlyStart?.getTime(), a.earlyStart?.getTime());
+  assert.equal(c.earlyStart?.getTime(), a.earlyFinish?.getTime());
+  assert.equal(c.drivingPredecessorId, "A");
+  assert.equal(a.isCritical, true);
+  assert.equal(b.isCritical, false);
+  assert.equal(c.isCritical, true);
+});
+
 test("PBは初回から現在の経路で算定し、再計算だけでは変わらない", () => {
   const plan = input([task("X", 12), task("PB", 0, { type: "project_buffer" })]);
   const first = calculateSchedule(plan);
