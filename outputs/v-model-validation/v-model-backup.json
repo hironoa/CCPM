@@ -1,0 +1,951 @@
+{
+  "format": "ccpm-backup",
+  "version": 1,
+  "exportedAt": "2026-09-06T13:48:04.725Z",
+  "includesHistory": false,
+  "globalUsers": [],
+  "projects": [
+    {
+      "id": "v-model-ample",
+      "name": "Vモデル検証（ample）",
+      "data": {
+        "tasks": [
+          {
+            "id": "REQ-01",
+            "name": "要求定義：業務要求",
+            "duration": 8,
+            "status": "todo",
+            "type": "regular",
+            "predecessors": [],
+            "progress": 0,
+            "resourceId": "resource-1"
+          },
+          {
+            "id": "REQ-02",
+            "name": "要求定義：画面要求",
+            "duration": 8,
+            "status": "todo",
+            "type": "regular",
+            "predecessors": [],
+            "progress": 0,
+            "resourceId": "resource-2"
+          },
+          {
+            "id": "REQ-03",
+            "name": "要求定義：受入条件",
+            "duration": 8,
+            "status": "todo",
+            "type": "regular",
+            "predecessors": [],
+            "progress": 0,
+            "resourceId": "resource-3"
+          },
+          {
+            "id": "SYS-DES",
+            "name": "システム設計",
+            "duration": 16,
+            "status": "todo",
+            "type": "regular",
+            "predecessors": [
+              "REQ-01",
+              "REQ-02"
+            ],
+            "progress": 0,
+            "resourceId": "resource-4"
+          },
+          {
+            "id": "ARCH-01",
+            "name": "ソフトウェアアーキテクチャ設計",
+            "duration": 16,
+            "status": "todo",
+            "type": "regular",
+            "predecessors": [
+              "SYS-DES"
+            ],
+            "progress": 0,
+            "resourceId": "resource-5"
+          },
+          {
+            "id": "DES-UI",
+            "name": "コンポーネント詳細設計：UI",
+            "duration": 24,
+            "status": "todo",
+            "type": "regular",
+            "predecessors": [
+              "ARCH-01"
+            ],
+            "progress": 0,
+            "resourceId": "resource-6"
+          },
+          {
+            "id": "DES-API",
+            "name": "コンポーネント詳細設計：API",
+            "duration": 8,
+            "status": "todo",
+            "type": "regular",
+            "predecessors": [
+              "ARCH-01"
+            ],
+            "progress": 0,
+            "resourceId": "resource-1"
+          },
+          {
+            "id": "TEST-DES-UI",
+            "name": "単体テスト設計：UI",
+            "duration": 8,
+            "status": "todo",
+            "type": "regular",
+            "predecessors": [
+              "DES-UI"
+            ],
+            "progress": 0,
+            "resourceId": "resource-2"
+          },
+          {
+            "id": "TEST-DES-API",
+            "name": "単体テスト設計：API",
+            "duration": 8,
+            "status": "todo",
+            "type": "regular",
+            "predecessors": [
+              "DES-API"
+            ],
+            "progress": 0,
+            "resourceId": "resource-3"
+          },
+          {
+            "id": "IMP-UI",
+            "name": "コンポーネント実装：UI",
+            "duration": 24,
+            "status": "todo",
+            "type": "regular",
+            "predecessors": [
+              "DES-UI"
+            ],
+            "progress": 0,
+            "resourceId": "resource-4"
+          },
+          {
+            "id": "IMP-API",
+            "name": "コンポーネント実装：API",
+            "duration": 8,
+            "status": "todo",
+            "type": "regular",
+            "predecessors": [
+              "DES-API"
+            ],
+            "progress": 0,
+            "resourceId": "resource-5"
+          },
+          {
+            "id": "UNIT-UI",
+            "name": "単体テスト実行：UI",
+            "duration": 8,
+            "status": "todo",
+            "type": "regular",
+            "predecessors": [
+              "IMP-UI",
+              "TEST-DES-UI"
+            ],
+            "progress": 0,
+            "resourceId": "resource-6"
+          },
+          {
+            "id": "UNIT-API",
+            "name": "単体テスト実行：API",
+            "duration": 8,
+            "status": "todo",
+            "type": "regular",
+            "predecessors": [
+              "IMP-API",
+              "TEST-DES-API"
+            ],
+            "progress": 0,
+            "resourceId": "resource-1"
+          },
+          {
+            "id": "INT-DES",
+            "name": "結合テスト設計",
+            "duration": 16,
+            "status": "todo",
+            "type": "regular",
+            "predecessors": [
+              "ARCH-01",
+              "DES-UI",
+              "DES-API"
+            ],
+            "progress": 0,
+            "resourceId": "resource-2"
+          },
+          {
+            "id": "INT-IMP",
+            "name": "結合実装",
+            "duration": 16,
+            "status": "todo",
+            "type": "regular",
+            "predecessors": [
+              "INT-DES",
+              "IMP-UI",
+              "IMP-API"
+            ],
+            "progress": 0,
+            "resourceId": "resource-3"
+          },
+          {
+            "id": "INT-TEST",
+            "name": "結合テスト実行",
+            "duration": 8,
+            "status": "todo",
+            "type": "regular",
+            "predecessors": [
+              "INT-IMP",
+              "UNIT-UI",
+              "UNIT-API"
+            ],
+            "progress": 0,
+            "resourceId": "resource-4"
+          },
+          {
+            "id": "SYS-TEST-DES",
+            "name": "システムテスト設計",
+            "duration": 8,
+            "status": "todo",
+            "type": "regular",
+            "predecessors": [
+              "SYS-DES"
+            ],
+            "progress": 0,
+            "resourceId": "resource-5"
+          },
+          {
+            "id": "SYS-TEST",
+            "name": "システムテスト実行",
+            "duration": 16,
+            "status": "todo",
+            "type": "regular",
+            "predecessors": [
+              "INT-TEST",
+              "SYS-TEST-DES"
+            ],
+            "progress": 0,
+            "resourceId": "resource-6"
+          },
+          {
+            "id": "ACC-PLAN",
+            "name": "受入テスト計画",
+            "duration": 8,
+            "status": "todo",
+            "type": "regular",
+            "predecessors": [
+              "REQ-03"
+            ],
+            "progress": 0,
+            "resourceId": "resource-1"
+          },
+          {
+            "id": "ACC-TEST-DES",
+            "name": "受入テスト設計",
+            "duration": 8,
+            "status": "todo",
+            "type": "regular",
+            "predecessors": [
+              "ACC-PLAN"
+            ],
+            "progress": 0,
+            "resourceId": "resource-2"
+          },
+          {
+            "id": "ACC-TEST",
+            "name": "受入テスト実行",
+            "duration": 8,
+            "status": "todo",
+            "type": "regular",
+            "predecessors": [
+              "SYS-TEST",
+              "ACC-TEST-DES"
+            ],
+            "progress": 0,
+            "resourceId": "resource-3"
+          },
+          {
+            "id": "RELEASE",
+            "name": "リリース判定",
+            "duration": 8,
+            "status": "todo",
+            "type": "regular",
+            "predecessors": [
+              "ACC-TEST"
+            ],
+            "progress": 0,
+            "resourceId": "resource-4"
+          }
+        ],
+        "resources": [
+          {
+            "id": "resource-1",
+            "name": "Resource 1",
+            "capacity": 8
+          },
+          {
+            "id": "resource-2",
+            "name": "Resource 2",
+            "capacity": 8
+          },
+          {
+            "id": "resource-3",
+            "name": "Resource 3",
+            "capacity": 8
+          },
+          {
+            "id": "resource-4",
+            "name": "Resource 4",
+            "capacity": 8
+          },
+          {
+            "id": "resource-5",
+            "name": "Resource 5",
+            "capacity": 8
+          },
+          {
+            "id": "resource-6",
+            "name": "Resource 6",
+            "capacity": 8
+          }
+        ],
+        "dailyLogs": [],
+        "taskStatusLogs": [],
+        "dailyScrumRecords": {},
+        "feverHistory": [],
+        "feverZones": {
+          "startRed": 10,
+          "startYellow": 5,
+          "endRed": 80,
+          "endYellow": 60
+        },
+        "bufferConfig": {
+          "type": "ratio",
+          "ratio": 50,
+          "hours": 0,
+          "endDate": null,
+          "feedingBufferRatio": 50,
+          "feedingBufferMode": "task"
+        },
+        "projectStartDate": "2026-09-06T15:00:00.000Z",
+        "workingHoursPerDay": 8
+      }
+    },
+    {
+      "id": "v-model-constrained",
+      "name": "Vモデル検証（constrained）",
+      "data": {
+        "tasks": [
+          {
+            "id": "REQ-01",
+            "name": "要求定義：業務要求",
+            "duration": 8,
+            "status": "todo",
+            "type": "regular",
+            "predecessors": [],
+            "progress": 0,
+            "resourceId": "resource-1"
+          },
+          {
+            "id": "REQ-02",
+            "name": "要求定義：画面要求",
+            "duration": 8,
+            "status": "todo",
+            "type": "regular",
+            "predecessors": [],
+            "progress": 0,
+            "resourceId": "resource-2"
+          },
+          {
+            "id": "REQ-03",
+            "name": "要求定義：受入条件",
+            "duration": 8,
+            "status": "todo",
+            "type": "regular",
+            "predecessors": [],
+            "progress": 0,
+            "resourceId": "resource-1"
+          },
+          {
+            "id": "SYS-DES",
+            "name": "システム設計",
+            "duration": 16,
+            "status": "todo",
+            "type": "regular",
+            "predecessors": [
+              "REQ-01",
+              "REQ-02"
+            ],
+            "progress": 0,
+            "resourceId": "resource-2"
+          },
+          {
+            "id": "ARCH-01",
+            "name": "ソフトウェアアーキテクチャ設計",
+            "duration": 16,
+            "status": "todo",
+            "type": "regular",
+            "predecessors": [
+              "SYS-DES"
+            ],
+            "progress": 0,
+            "resourceId": "resource-1"
+          },
+          {
+            "id": "DES-UI",
+            "name": "コンポーネント詳細設計：UI",
+            "duration": 24,
+            "status": "todo",
+            "type": "regular",
+            "predecessors": [
+              "ARCH-01"
+            ],
+            "progress": 0,
+            "resourceId": "resource-2"
+          },
+          {
+            "id": "DES-API",
+            "name": "コンポーネント詳細設計：API",
+            "duration": 8,
+            "status": "todo",
+            "type": "regular",
+            "predecessors": [
+              "ARCH-01"
+            ],
+            "progress": 0,
+            "resourceId": "resource-1"
+          },
+          {
+            "id": "TEST-DES-UI",
+            "name": "単体テスト設計：UI",
+            "duration": 8,
+            "status": "todo",
+            "type": "regular",
+            "predecessors": [
+              "DES-UI"
+            ],
+            "progress": 0,
+            "resourceId": "resource-2"
+          },
+          {
+            "id": "TEST-DES-API",
+            "name": "単体テスト設計：API",
+            "duration": 8,
+            "status": "todo",
+            "type": "regular",
+            "predecessors": [
+              "DES-API"
+            ],
+            "progress": 0,
+            "resourceId": "resource-1"
+          },
+          {
+            "id": "IMP-UI",
+            "name": "コンポーネント実装：UI",
+            "duration": 24,
+            "status": "todo",
+            "type": "regular",
+            "predecessors": [
+              "DES-UI"
+            ],
+            "progress": 0,
+            "resourceId": "resource-2"
+          },
+          {
+            "id": "IMP-API",
+            "name": "コンポーネント実装：API",
+            "duration": 8,
+            "status": "todo",
+            "type": "regular",
+            "predecessors": [
+              "DES-API"
+            ],
+            "progress": 0,
+            "resourceId": "resource-1"
+          },
+          {
+            "id": "UNIT-UI",
+            "name": "単体テスト実行：UI",
+            "duration": 8,
+            "status": "todo",
+            "type": "regular",
+            "predecessors": [
+              "IMP-UI",
+              "TEST-DES-UI"
+            ],
+            "progress": 0,
+            "resourceId": "resource-2"
+          },
+          {
+            "id": "UNIT-API",
+            "name": "単体テスト実行：API",
+            "duration": 8,
+            "status": "todo",
+            "type": "regular",
+            "predecessors": [
+              "IMP-API",
+              "TEST-DES-API"
+            ],
+            "progress": 0,
+            "resourceId": "resource-1"
+          },
+          {
+            "id": "INT-DES",
+            "name": "結合テスト設計",
+            "duration": 16,
+            "status": "todo",
+            "type": "regular",
+            "predecessors": [
+              "ARCH-01",
+              "DES-UI",
+              "DES-API"
+            ],
+            "progress": 0,
+            "resourceId": "resource-2"
+          },
+          {
+            "id": "INT-IMP",
+            "name": "結合実装",
+            "duration": 16,
+            "status": "todo",
+            "type": "regular",
+            "predecessors": [
+              "INT-DES",
+              "IMP-UI",
+              "IMP-API"
+            ],
+            "progress": 0,
+            "resourceId": "resource-1"
+          },
+          {
+            "id": "INT-TEST",
+            "name": "結合テスト実行",
+            "duration": 8,
+            "status": "todo",
+            "type": "regular",
+            "predecessors": [
+              "INT-IMP",
+              "UNIT-UI",
+              "UNIT-API"
+            ],
+            "progress": 0,
+            "resourceId": "resource-2"
+          },
+          {
+            "id": "SYS-TEST-DES",
+            "name": "システムテスト設計",
+            "duration": 8,
+            "status": "todo",
+            "type": "regular",
+            "predecessors": [
+              "SYS-DES"
+            ],
+            "progress": 0,
+            "resourceId": "resource-1"
+          },
+          {
+            "id": "SYS-TEST",
+            "name": "システムテスト実行",
+            "duration": 16,
+            "status": "todo",
+            "type": "regular",
+            "predecessors": [
+              "INT-TEST",
+              "SYS-TEST-DES"
+            ],
+            "progress": 0,
+            "resourceId": "resource-2"
+          },
+          {
+            "id": "ACC-PLAN",
+            "name": "受入テスト計画",
+            "duration": 8,
+            "status": "todo",
+            "type": "regular",
+            "predecessors": [
+              "REQ-03"
+            ],
+            "progress": 0,
+            "resourceId": "resource-1"
+          },
+          {
+            "id": "ACC-TEST-DES",
+            "name": "受入テスト設計",
+            "duration": 8,
+            "status": "todo",
+            "type": "regular",
+            "predecessors": [
+              "ACC-PLAN"
+            ],
+            "progress": 0,
+            "resourceId": "resource-2"
+          },
+          {
+            "id": "ACC-TEST",
+            "name": "受入テスト実行",
+            "duration": 8,
+            "status": "todo",
+            "type": "regular",
+            "predecessors": [
+              "SYS-TEST",
+              "ACC-TEST-DES"
+            ],
+            "progress": 0,
+            "resourceId": "resource-1"
+          },
+          {
+            "id": "RELEASE",
+            "name": "リリース判定",
+            "duration": 8,
+            "status": "todo",
+            "type": "regular",
+            "predecessors": [
+              "ACC-TEST"
+            ],
+            "progress": 0,
+            "resourceId": "resource-2"
+          }
+        ],
+        "resources": [
+          {
+            "id": "resource-1",
+            "name": "Resource 1",
+            "capacity": 8
+          },
+          {
+            "id": "resource-2",
+            "name": "Resource 2",
+            "capacity": 8
+          }
+        ],
+        "dailyLogs": [],
+        "taskStatusLogs": [],
+        "dailyScrumRecords": {},
+        "feverHistory": [],
+        "feverZones": {
+          "startRed": 10,
+          "startYellow": 5,
+          "endRed": 80,
+          "endYellow": 60
+        },
+        "bufferConfig": {
+          "type": "ratio",
+          "ratio": 50,
+          "hours": 0,
+          "endDate": null,
+          "feedingBufferRatio": 50,
+          "feedingBufferMode": "task"
+        },
+        "projectStartDate": "2026-09-06T15:00:00.000Z",
+        "workingHoursPerDay": 8
+      }
+    },
+    {
+      "id": "v-model-serial",
+      "name": "Vモデル検証（serial）",
+      "data": {
+        "tasks": [
+          {
+            "id": "REQ-01",
+            "name": "要求定義：業務要求",
+            "duration": 8,
+            "status": "todo",
+            "type": "regular",
+            "predecessors": [],
+            "progress": 0,
+            "resourceId": "resource-1"
+          },
+          {
+            "id": "REQ-02",
+            "name": "要求定義：画面要求",
+            "duration": 8,
+            "status": "todo",
+            "type": "regular",
+            "predecessors": [],
+            "progress": 0,
+            "resourceId": "resource-1"
+          },
+          {
+            "id": "REQ-03",
+            "name": "要求定義：受入条件",
+            "duration": 8,
+            "status": "todo",
+            "type": "regular",
+            "predecessors": [],
+            "progress": 0,
+            "resourceId": "resource-1"
+          },
+          {
+            "id": "SYS-DES",
+            "name": "システム設計",
+            "duration": 16,
+            "status": "todo",
+            "type": "regular",
+            "predecessors": [
+              "REQ-01",
+              "REQ-02"
+            ],
+            "progress": 0,
+            "resourceId": "resource-1"
+          },
+          {
+            "id": "ARCH-01",
+            "name": "ソフトウェアアーキテクチャ設計",
+            "duration": 16,
+            "status": "todo",
+            "type": "regular",
+            "predecessors": [
+              "SYS-DES"
+            ],
+            "progress": 0,
+            "resourceId": "resource-1"
+          },
+          {
+            "id": "DES-UI",
+            "name": "コンポーネント詳細設計：UI",
+            "duration": 24,
+            "status": "todo",
+            "type": "regular",
+            "predecessors": [
+              "ARCH-01"
+            ],
+            "progress": 0,
+            "resourceId": "resource-1"
+          },
+          {
+            "id": "DES-API",
+            "name": "コンポーネント詳細設計：API",
+            "duration": 8,
+            "status": "todo",
+            "type": "regular",
+            "predecessors": [
+              "ARCH-01"
+            ],
+            "progress": 0,
+            "resourceId": "resource-1"
+          },
+          {
+            "id": "TEST-DES-UI",
+            "name": "単体テスト設計：UI",
+            "duration": 8,
+            "status": "todo",
+            "type": "regular",
+            "predecessors": [
+              "DES-UI"
+            ],
+            "progress": 0,
+            "resourceId": "resource-1"
+          },
+          {
+            "id": "TEST-DES-API",
+            "name": "単体テスト設計：API",
+            "duration": 8,
+            "status": "todo",
+            "type": "regular",
+            "predecessors": [
+              "DES-API"
+            ],
+            "progress": 0,
+            "resourceId": "resource-1"
+          },
+          {
+            "id": "IMP-UI",
+            "name": "コンポーネント実装：UI",
+            "duration": 24,
+            "status": "todo",
+            "type": "regular",
+            "predecessors": [
+              "DES-UI"
+            ],
+            "progress": 0,
+            "resourceId": "resource-1"
+          },
+          {
+            "id": "IMP-API",
+            "name": "コンポーネント実装：API",
+            "duration": 8,
+            "status": "todo",
+            "type": "regular",
+            "predecessors": [
+              "DES-API"
+            ],
+            "progress": 0,
+            "resourceId": "resource-1"
+          },
+          {
+            "id": "UNIT-UI",
+            "name": "単体テスト実行：UI",
+            "duration": 8,
+            "status": "todo",
+            "type": "regular",
+            "predecessors": [
+              "IMP-UI",
+              "TEST-DES-UI"
+            ],
+            "progress": 0,
+            "resourceId": "resource-1"
+          },
+          {
+            "id": "UNIT-API",
+            "name": "単体テスト実行：API",
+            "duration": 8,
+            "status": "todo",
+            "type": "regular",
+            "predecessors": [
+              "IMP-API",
+              "TEST-DES-API"
+            ],
+            "progress": 0,
+            "resourceId": "resource-1"
+          },
+          {
+            "id": "INT-DES",
+            "name": "結合テスト設計",
+            "duration": 16,
+            "status": "todo",
+            "type": "regular",
+            "predecessors": [
+              "ARCH-01",
+              "DES-UI",
+              "DES-API"
+            ],
+            "progress": 0,
+            "resourceId": "resource-1"
+          },
+          {
+            "id": "INT-IMP",
+            "name": "結合実装",
+            "duration": 16,
+            "status": "todo",
+            "type": "regular",
+            "predecessors": [
+              "INT-DES",
+              "IMP-UI",
+              "IMP-API"
+            ],
+            "progress": 0,
+            "resourceId": "resource-1"
+          },
+          {
+            "id": "INT-TEST",
+            "name": "結合テスト実行",
+            "duration": 8,
+            "status": "todo",
+            "type": "regular",
+            "predecessors": [
+              "INT-IMP",
+              "UNIT-UI",
+              "UNIT-API"
+            ],
+            "progress": 0,
+            "resourceId": "resource-1"
+          },
+          {
+            "id": "SYS-TEST-DES",
+            "name": "システムテスト設計",
+            "duration": 8,
+            "status": "todo",
+            "type": "regular",
+            "predecessors": [
+              "SYS-DES"
+            ],
+            "progress": 0,
+            "resourceId": "resource-1"
+          },
+          {
+            "id": "SYS-TEST",
+            "name": "システムテスト実行",
+            "duration": 16,
+            "status": "todo",
+            "type": "regular",
+            "predecessors": [
+              "INT-TEST",
+              "SYS-TEST-DES"
+            ],
+            "progress": 0,
+            "resourceId": "resource-1"
+          },
+          {
+            "id": "ACC-PLAN",
+            "name": "受入テスト計画",
+            "duration": 8,
+            "status": "todo",
+            "type": "regular",
+            "predecessors": [
+              "REQ-03"
+            ],
+            "progress": 0,
+            "resourceId": "resource-1"
+          },
+          {
+            "id": "ACC-TEST-DES",
+            "name": "受入テスト設計",
+            "duration": 8,
+            "status": "todo",
+            "type": "regular",
+            "predecessors": [
+              "ACC-PLAN"
+            ],
+            "progress": 0,
+            "resourceId": "resource-1"
+          },
+          {
+            "id": "ACC-TEST",
+            "name": "受入テスト実行",
+            "duration": 8,
+            "status": "todo",
+            "type": "regular",
+            "predecessors": [
+              "SYS-TEST",
+              "ACC-TEST-DES"
+            ],
+            "progress": 0,
+            "resourceId": "resource-1"
+          },
+          {
+            "id": "RELEASE",
+            "name": "リリース判定",
+            "duration": 8,
+            "status": "todo",
+            "type": "regular",
+            "predecessors": [
+              "ACC-TEST"
+            ],
+            "progress": 0,
+            "resourceId": "resource-1"
+          }
+        ],
+        "resources": [
+          {
+            "id": "resource-1",
+            "name": "Resource 1",
+            "capacity": 8
+          }
+        ],
+        "dailyLogs": [],
+        "taskStatusLogs": [],
+        "dailyScrumRecords": {},
+        "feverHistory": [],
+        "feverZones": {
+          "startRed": 10,
+          "startYellow": 5,
+          "endRed": 80,
+          "endYellow": 60
+        },
+        "bufferConfig": {
+          "type": "ratio",
+          "ratio": 50,
+          "hours": 0,
+          "endDate": null,
+          "feedingBufferRatio": 50,
+          "feedingBufferMode": "task"
+        },
+        "projectStartDate": "2026-09-06T15:00:00.000Z",
+        "workingHoursPerDay": 8
+      }
+    }
+  ]
+}
