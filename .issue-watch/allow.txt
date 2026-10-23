@@ -1,0 +1,10 @@
+# issue-watch が Claude に追加で許可するコマンド（1 行 1 つ。{{ISSUE}} {{REPO_DIR}} は置き換えられる）
+# 依存関係: メインのチェックアウトの node_modules を worktree から使う
+Bash(ln -s {{REPO_DIR}}/node_modules {{REPO_DIR}}/.claude/worktrees/issue-{{ISSUE}}/node_modules)
+# 静的検査・型検査・テスト・ビルド（AGENTS.md の「テストコマンド」）
+Bash(npm run lint)
+Bash(npm run typecheck)
+Bash(npm test)
+Bash(npm run test:html)
+Bash(npm run build)
+Bash(npm run build:html)
