@@ -17,8 +17,13 @@ AGENTS.md の「テストコマンド」と「完了基準」に従う。worktre
 - `npm test`（実行件数が 0 件なら失敗として扱う）
 - `npm run test:html`
 - `npm run build`
+- `npm run build:html`（アプリのソースを変えたときは必ず実行する）
 - `git diff --check`
+
+ルートの `index.html` はビルドの生成物だが、リポジトリにコミットされている。CI は `npm run build:html` で作り直し、
+コミット済みのものと違えば失敗する（`.github/workflows/ci.yml`）。アプリのソースを変えたときは、`npm run build:html` で
+作り直した `index.html` も同じコミットに含める。作り直したあと `git status` で `index.html` の変更を確かめる。
 
 開発サーバー（`npm run dev`）は使えない（許可していない）。ブラウザーでの操作確認と、保存後の再読み込みの確認は、
 この自動実行ではできないので、PR の本文に「ブラウザーでの操作確認は未実施」と書き、利用者に確認を頼む。
-画面の見た目に関わる変更は、`npm run build:html` で作った単一の HTML（worktree の中）を撮影して確かめてもよい。
+画面の見た目に関わる変更は、`npm run build:html` で作り直したルートの `index.html`（worktree の中）を撮影して確かめる。
