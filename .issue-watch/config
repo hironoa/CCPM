@@ -1,0 +1,9 @@
+# issue-watch（https://github.com/hironoa/issue-watch）がこのリポジトリの Issue に対応するときの設定
+# PR を作ったら Codex のレビューに対応する
+codex_review=true
+# 画面の撮影を許す追加のフォルダ（: 区切り）。worktree の中の HTML は常に撮影できるので、追加はなし
+shot_dirs=
+# Claude の起動前に、worktree から共有して使うメインのチェックアウトの node_modules を最新にする。
+# package-lock.json が前回の成功時から変わったときだけ実行する
+prepare=npm ci
+prepare_when=package-lock.json

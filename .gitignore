@@ -1,5 +1,5 @@
 # dependencies
-node_modules/
+node_modules
 
 # next.js
 .next/
@@ -44,3 +44,6 @@ Thumbs.db
 
 # antigravity system files
 .antigravity/
+
+# issue-watch などが作る作業用の worktree
+.claude/worktrees/
