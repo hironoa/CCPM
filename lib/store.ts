@@ -2377,7 +2377,8 @@ export const useStore = create<State>((set, get) => ({
       ) => {
         const idx = newTasks.findIndex((t) => t.id === tId);
         if (idx !== -1) {
-          extracted.push(newTasks.splice(idx, 1)[0]);
+          // 後段で parentId を書き換える。検証で中止したときに元の状態を変えないよう複製する。
+          extracted.push({ ...newTasks.splice(idx, 1)[0] });
           const children = newTasks
             .filter((t) => t.parentId === tId)
             .map((t) => t.id);
