@@ -1,10 +1,25 @@
 "use client";
 import { assertAcyclicDependencies } from "@/lib/scheduling/dependencies";
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { useStore } from "@/lib/store";
 import { v4 as uuidv4 } from "uuid";
 import { Upload, Info } from "lucide-react";
 import { Dialog } from "@/components/Dialog";
+import { cn } from "@/lib/utils";
+import {
+  TASK_IMPORT_FIELDS,
+  parseTaskImportTsv,
+  type TaskImportParseResult,
+} from "@/lib/taskImport";
+
+// 列番号（0始まり）をExcelの列名（A, B, ... Z, AA）にする
+const columnLetter = (index: number): string => {
+  let letters = "";
+  for (let n = index + 1; n > 0; n = Math.floor((n - 1) / 26)) {
+    letters = String.fromCharCode(65 + ((n - 1) % 26)) + letters;
+  }
+  return letters;
+};
 
 export default function ImportModal({
   isOpen,
@@ -18,6 +33,19 @@ export default function ImportModal({
   const { tasks, resources, recalculateSchedule } = useStore();
   const [error, setError] = useState<string | null>(null);
 
+  // 貼り付けた内容がどの項目として読まれるかを、実行前に確認できるようにする
+  const preview = useMemo<TaskImportParseResult | null>(() => {
+    if (!text.trim()) return null;
+    try {
+      return parseTaskImportTsv(text);
+    } catch {
+      return null; // エラー内容は実行時に表示する
+    }
+  }, [text]);
+  const inferredCount = preview
+    ? preview.rows.filter((row) => row.parentInferred).length
+    : 0;
+
   const handleImport = () => {
     try {
       if (!text.trim()) {
@@ -25,25 +53,23 @@ export default function ImportModal({
         return;
       }
 
-      const lines = text.split("\n").filter((l) => l.trim() !== "");
-      // 「No」か「タスク名」を含んでいればヘッダー行と判定
-      const hasHeader =
-        lines[0].includes("No") || lines[0].includes("タスク名");
-      const dataLines = hasHeader ? lines.slice(1) : lines;
+      const { rows } = parseTaskImportTsv(text);
+      if (rows.length === 0) {
+        setError("取り込めるタスクの行がありません。");
+        return;
+      }
 
       const newTasks: any[] = [];
       const newResources: any[] = [];
       const idMap = new Map<string, string>(); // No -> UUID
 
       // パス1: UUIDの割り当てと担当者の抽出
-      for (let i = 0; i < dataLines.length; i++) {
-        const cols = dataLines[i].split("\t").map((c) => c.trim());
-        const no = cols[0] || `row-${i}`;
-        if (!idMap.has(no)) {
-          idMap.set(no, uuidv4());
+      for (const row of rows) {
+        if (!idMap.has(row.no)) {
+          idMap.set(row.no, uuidv4());
         }
 
-        const resourceName = cols[6];
+        const resourceName = row.resourceName;
         if (
           resourceName &&
           !newResources.find((r) => r.name === resourceName) &&
@@ -60,38 +86,28 @@ export default function ImportModal({
 
       // パス2: タスクの生成
       const usedIds = new Set<string>();
-      for (let i = 0; i < dataLines.length; i++) {
-        const cols = dataLines[i].split("\t").map((c) => c.trim());
-        const no = cols[0] || `row-${i}`;
-        let id = idMap.get(no)!;
+      for (const row of rows) {
+        let id = idMap.get(row.no)!;
         if (usedIds.has(id)) {
           id = uuidv4(); // 重複するNoがあった場合は新しいIDを割り振る
         }
         usedIds.add(id);
 
-        const name = cols[1] || `名称未設定タスク ${i + 1}`;
-        const duration = parseFloat(cols[2]) || 8; // デフォルト8時間（1日）
-        const actualDuration = parseFloat(cols[3]) || 0;
-        const parentNo = cols[4];
-        const predNos = cols[5]
-          ? cols[5]
-              .split(",")
-              .map((s) => s.trim())
-              .filter(Boolean)
-          : [];
-        const resourceName = cols[6];
-
-        const parentId =
-          parentNo && idMap.has(parentNo) ? idMap.get(parentNo) : undefined;
+        const { name, duration, actualDuration, resourceName } = row;
+        // 親は「親No」列の指定、無ければNoの階層（1.1 → 1）から決まる
+        const parentId = row.parentNo ? idMap.get(row.parentNo) : undefined;
         // 先行タスク（既存のタスクのNoであればそれを検索、なければ今回割り当てたUUID）
-        const predecessors = predNos
-          .map(
-            (pn) =>
+        const predecessors = row.predecessorNos
+          .map((pn, index) => {
+            // 既存タスクは入力そのままの文字列で探す（Noの正規化で名前が変わるため）
+            const label = row.predecessorLabels[index];
+            return (
               idMap.get(pn) ||
               (importMode === "append" &&
-                tasks.find((t) => t.id === pn || t.name === pn)?.id) ||
-              null,
-          )
+                tasks.find((t) => t.id === label || t.name === label)?.id) ||
+              null
+            );
+          })
           .filter(Boolean) as string[];
 
         const resId = resourceName
@@ -121,6 +137,12 @@ export default function ImportModal({
           resourceId: resId,
         });
       }
+
+      // 取り込んだ階層がWBSですぐ見えるよう、子を持つタスクは展開しておく
+      const parentIds = new Set(newTasks.map((t) => t.parentId).filter(Boolean));
+      newTasks.forEach((t) => {
+        if (parentIds.has(t.id)) t.isExpanded = true;
+      });
 
       assertAcyclicDependencies(importMode === "replace" ? newTasks : [...tasks, ...newTasks]);
 
@@ -198,8 +220,14 @@ export default function ImportModal({
             </div>
             <ul className="list-disc list-inside mt-3 space-y-1 text-slate-600">
               <li>
-                <strong className="text-slate-800">無限階層</strong>:
-                「親No」に別のタスクのNoを指定することで、何階層でもネスト構造を作れます。
+                <strong className="text-slate-800">項目との紐づけ</strong>:
+                1行目が見出しなら、列の並び順に関係なく見出しの名前で対応づけます（WBSの列名「見積(h)」「先行タスク」「担当」も可）。見出しが無ければ、上の例と同じ並び順で読み取ります。
+              </li>
+              <li>
+                <strong className="text-slate-800">自動ネスト</strong>:
+                「No」を <code>1</code>, <code>1.1</code>, <code>1.1.1</code>{" "}
+                のようにドット区切りにすると、「親No」が空でも自動的に階層になります（<code>1.1.1</code>{" "}
+                は <code>1.1</code> の子）。「親No」を入力した行はそちらを優先します。
               </li>
               <li>
                 <strong className="text-slate-800">複数リンク</strong>:
@@ -207,8 +235,8 @@ export default function ImportModal({
                 ）で入力すると複数タスクを連結できます。
               </li>
               <li>
-                「No」は任意の文字列や数字（WBSコード等）が使えます（A-1, 1.1.1
-                など）。
+                Excelで <code>1.10</code> が <code>1.1</code>{" "}
+                に変わらないよう、「No」列は書式を「文字列」にしてください。
               </li>
             </ul>
           </div>
@@ -226,6 +254,45 @@ export default function ImportModal({
               placeholder="ここにコピーしたデータを貼り付けてください"
               className="w-full h-48 p-3 text-sm font-mono border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none resize-y"
             />
+            {preview && (
+              <div className="text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-lg p-3 space-y-2">
+                <p>
+                  <strong className="text-slate-800">読み取り結果</strong>:{" "}
+                  {preview.rows.length}件のタスク
+                  {inferredCount > 0 &&
+                    `（うち${inferredCount}件はNoから親を自動設定）`}
+                  ・
+                  {preview.mappedByHeader
+                    ? "見出しの名前で対応づけ"
+                    : "列の並び順で対応づけ"}
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {TASK_IMPORT_FIELDS.map(({ field, label }) => {
+                    const index = preview.columns[field];
+                    const header =
+                      index !== undefined && preview.mappedByHeader
+                        ? preview.headerCells[index]
+                        : undefined;
+                    return (
+                      <span
+                        key={field}
+                        className={cn(
+                          "px-2 py-0.5 rounded border",
+                          index === undefined
+                            ? "bg-amber-50 border-amber-200 text-amber-700"
+                            : "bg-white border-slate-200",
+                        )}
+                      >
+                        {label} ←{" "}
+                        {index === undefined
+                          ? "列なし"
+                          : `${columnLetter(index)}列${header ? `「${header}」` : ""}`}
+                      </span>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="flex items-center gap-6">

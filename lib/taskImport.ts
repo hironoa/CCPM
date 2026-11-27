@@ -1,0 +1,231 @@
+/**
+ * 貼り付けたTSV（Excelのセル範囲など）をタスク取り込み用の行へ変換する。
+ * 画面とテストの両方から使うため、ストアやReactには依存させない。
+ */
+
+export type TaskImportField =
+  | "no"
+  | "name"
+  | "duration"
+  | "actualDuration"
+  | "parentNo"
+  | "predecessorNos"
+  | "resourceName";
+
+/**
+ * 取り込める項目。並び順は、見出し行が無いときの列の順番でもある。
+ * aliases は見出しとして受け付ける別名で、WBS画面の列名（見積(h)・先行タスク・担当）も含む。
+ * 比較は normalizeHeader 後の文字列で行うため、単位の括弧・空白・大文字小文字・全角半角は区別しない。
+ */
+export const TASK_IMPORT_FIELDS: ReadonlyArray<{
+  field: TaskImportField;
+  label: string;
+  aliases: readonly string[];
+}> = [
+  {
+    field: "no",
+    label: "No",
+    aliases: ["no", "№", "#", "番号", "wbs", "wbsno", "wbs番号", "wbsコード", "id"],
+  },
+  {
+    field: "name",
+    label: "タスク名",
+    aliases: ["タスク名", "タスク", "名称", "作業名", "項目", "項目名", "name", "task"],
+  },
+  {
+    field: "duration",
+    label: "予定(h)",
+    aliases: ["予定", "予定工数", "見積", "見積り", "見積もり", "見積工数", "工数"],
+  },
+  {
+    field: "actualDuration",
+    label: "実績(h)",
+    aliases: ["実績", "実績工数"],
+  },
+  {
+    field: "parentNo",
+    label: "親No",
+    aliases: ["親no", "親", "親番号", "親タスク", "parent"],
+  },
+  {
+    field: "predecessorNos",
+    label: "先行No",
+    aliases: ["先行no", "先行", "先行番号", "先行タスク", "predecessors"],
+  },
+  {
+    field: "resourceName",
+    label: "担当者",
+    aliases: ["担当者", "担当", "リソース", "assignee"],
+  },
+];
+
+export interface TaskImportRow {
+  no: string;
+  name: string;
+  duration: number;
+  actualDuration: number;
+  /** 親のNo。「親No」列の指定を優先し、空ならNoの階層から補う。 */
+  parentNo?: string;
+  /** parentNo を No の階層（1.1 → 1）から補ったとき true。 */
+  parentInferred: boolean;
+  predecessorNos: string[];
+  /** predecessorNos と同じ並びの入力そのままの文字列。既存タスク名との照合に使う。 */
+  predecessorLabels: string[];
+  resourceName: string;
+}
+
+export interface TaskImportParseResult {
+  hasHeader: boolean;
+  /** 見出しの項目名で列を対応づけたとき true。false は列の並び順で対応づけている。 */
+  mappedByHeader: boolean;
+  /** 見出し行のセル。見出しが無ければ空配列。 */
+  headerCells: string[];
+  /** 各項目を読み取る列（0始まり）。対応する列が無い項目は undefined。 */
+  columns: Record<TaskImportField, number | undefined>;
+  rows: TaskImportRow[];
+}
+
+const normalizeHeader = (value: string): string =>
+  value
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/\(.*?\)|\[.*?\]/g, "")
+    .replace(/[\s._:]/g, "");
+
+/** No は全角・前後の空白・末尾のドット（「1.」）の違いを吸収して突き合わせる。 */
+export const normalizeTaskNo = (value: string): string =>
+  value.normalize("NFKC").trim().replace(/\.+$/, "");
+
+const findFieldByHeader = (cell: string): TaskImportField | undefined => {
+  const normalized = normalizeHeader(cell);
+  if (!normalized) return undefined;
+  return TASK_IMPORT_FIELDS.find(({ aliases }) => aliases.includes(normalized))
+    ?.field;
+};
+
+/**
+ * 「1.2.3」の親を「1.2」とみなす。「1.2」の行が無ければ「1」まで遡る。
+ * ドット区切りでないNo（「3」「A-1」など）は階層を持たないものとして扱う。
+ */
+export const inferParentNo = (
+  no: string,
+  knownNos: ReadonlySet<string>,
+): string | undefined => {
+  const segments = no.split(".");
+  if (segments.length < 2 || segments.some((segment) => segment === "")) {
+    return undefined;
+  }
+  for (let depth = segments.length - 1; depth >= 1; depth--) {
+    const candidate = segments.slice(0, depth).join(".");
+    if (knownNos.has(candidate)) return candidate;
+  }
+  return undefined;
+};
+
+const assertAcyclicParents = (rows: TaskImportRow[]): void => {
+  const parentByNo = new Map<string, string | undefined>();
+  rows.forEach((row) => {
+    if (!parentByNo.has(row.no)) parentByNo.set(row.no, row.parentNo);
+  });
+  for (const start of parentByNo.keys()) {
+    const path = [start];
+    let current = parentByNo.get(start);
+    while (current !== undefined && parentByNo.has(current)) {
+      if (path.includes(current)) {
+        throw new Error(
+          `親子関係が循環しています: ${[...path.slice(path.indexOf(current)), current].join(" → ")}`,
+        );
+      }
+      path.push(current);
+      current = parentByNo.get(current);
+    }
+  }
+};
+
+export const parseTaskImportTsv = (text: string): TaskImportParseResult => {
+  const lines = text.split(/\r?\n/).filter((line) => line.trim() !== "");
+  const splitCells = (line: string) =>
+    line.split("\t").map((cell) => cell.trim());
+
+  const columns = Object.fromEntries(
+    TASK_IMPORT_FIELDS.map(({ field }) => [field, undefined]),
+  ) as Record<TaskImportField, number | undefined>;
+
+  const firstCells = lines.length > 0 ? splitCells(lines[0]) : [];
+  // 見出し行に数値のセルは無い。Noや工数を持つデータ行を見出しと取り違えないための条件。
+  const canBeHeader =
+    firstCells.length > 0 &&
+    !firstCells.some((cell) => cell !== "" && !Number.isNaN(Number(cell)));
+  const headerMatches: Array<[TaskImportField, number]> = [];
+  if (canBeHeader) {
+    firstCells.forEach((cell, index) => {
+      const field = findFieldByHeader(cell);
+      if (field && !headerMatches.some(([matched]) => matched === field)) {
+        headerMatches.push([field, index]);
+      }
+    });
+  }
+  // タスク名が「見積」「タスク」などの別名と同じデータ行を見出しにしないよう、2項目以上の一致を求める。
+  const mappedByHeader = headerMatches.length >= 2;
+  // 別名に一致しなくても「No」「タスク名」を含む行は従来どおり見出しとして読み飛ばす。
+  const hasHeader =
+    mappedByHeader ||
+    (canBeHeader &&
+      (lines[0].includes("No") || lines[0].includes("タスク名")));
+
+  if (mappedByHeader) {
+    headerMatches.forEach(([field, index]) => {
+      columns[field] = index;
+    });
+  } else {
+    TASK_IMPORT_FIELDS.forEach(({ field }, index) => {
+      columns[field] = index;
+    });
+  }
+
+  const dataLines = hasHeader ? lines.slice(1) : lines;
+  const cellsByRow = dataLines.map(splitCells);
+  const read = (cells: string[], field: TaskImportField): string => {
+    const index = columns[field];
+    return index === undefined ? "" : (cells[index] ?? "");
+  };
+
+  const nos = cellsByRow.map(
+    (cells, i) => normalizeTaskNo(read(cells, "no")) || `row-${i}`,
+  );
+  const knownNos = new Set(nos);
+
+  const rows = cellsByRow.map((cells, i): TaskImportRow => {
+    const no = nos[i];
+    const predecessorLabels = read(cells, "predecessorNos")
+      .split(/[,、，]/)
+      .map((label) => label.trim())
+      .filter((label) => normalizeTaskNo(label) !== "");
+    const explicitParentNo = normalizeTaskNo(read(cells, "parentNo"));
+    const inferredParentNo = explicitParentNo
+      ? undefined
+      : inferParentNo(no, knownNos);
+
+    return {
+      no,
+      name: read(cells, "name") || `名称未設定タスク ${i + 1}`,
+      duration: parseFloat(read(cells, "duration")) || 8, // デフォルト8時間（1日）
+      actualDuration: parseFloat(read(cells, "actualDuration")) || 0,
+      parentNo: explicitParentNo || inferredParentNo,
+      parentInferred: inferredParentNo !== undefined,
+      predecessorNos: predecessorLabels.map(normalizeTaskNo),
+      predecessorLabels,
+      resourceName: read(cells, "resourceName"),
+    };
+  });
+
+  assertAcyclicParents(rows);
+
+  return {
+    hasHeader,
+    mappedByHeader,
+    headerCells: hasHeader ? firstCells : [],
+    columns,
+    rows,
+  };
+};
