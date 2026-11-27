@@ -69,6 +69,8 @@ export interface TaskImportRow {
   /** parentNo を No の階層（1.1 → 1）から補ったとき true。 */
   parentInferred: boolean;
   predecessorNos: string[];
+  /** predecessorNos と同じ並びの入力そのままの文字列。既存タスク名との照合に使う。 */
+  predecessorLabels: string[];
   resourceName: string;
 }
 
@@ -150,20 +152,32 @@ export const parseTaskImportTsv = (text: string): TaskImportParseResult => {
   ) as Record<TaskImportField, number | undefined>;
 
   const firstCells = lines.length > 0 ? splitCells(lines[0]) : [];
-  firstCells.forEach((cell, index) => {
-    const field = findFieldByHeader(cell);
-    if (field && columns[field] === undefined) columns[field] = index;
-  });
-  const mappedByHeader = Object.values(columns).some(
-    (index) => index !== undefined,
-  );
+  // 見出し行に数値のセルは無い。Noや工数を持つデータ行を見出しと取り違えないための条件。
+  const canBeHeader =
+    firstCells.length > 0 &&
+    !firstCells.some((cell) => cell !== "" && !Number.isNaN(Number(cell)));
+  const headerMatches: Array<[TaskImportField, number]> = [];
+  if (canBeHeader) {
+    firstCells.forEach((cell, index) => {
+      const field = findFieldByHeader(cell);
+      if (field && !headerMatches.some(([matched]) => matched === field)) {
+        headerMatches.push([field, index]);
+      }
+    });
+  }
+  // タスク名が「見積」「タスク」などの別名と同じデータ行を見出しにしないよう、2項目以上の一致を求める。
+  const mappedByHeader = headerMatches.length >= 2;
   // 別名に一致しなくても「No」「タスク名」を含む行は従来どおり見出しとして読み飛ばす。
   const hasHeader =
     mappedByHeader ||
-    (lines.length > 0 &&
+    (canBeHeader &&
       (lines[0].includes("No") || lines[0].includes("タスク名")));
 
-  if (!mappedByHeader) {
+  if (mappedByHeader) {
+    headerMatches.forEach(([field, index]) => {
+      columns[field] = index;
+    });
+  } else {
     TASK_IMPORT_FIELDS.forEach(({ field }, index) => {
       columns[field] = index;
     });
@@ -183,6 +197,10 @@ export const parseTaskImportTsv = (text: string): TaskImportParseResult => {
 
   const rows = cellsByRow.map((cells, i): TaskImportRow => {
     const no = nos[i];
+    const predecessorLabels = read(cells, "predecessorNos")
+      .split(/[,、，]/)
+      .map((label) => label.trim())
+      .filter((label) => normalizeTaskNo(label) !== "");
     const explicitParentNo = normalizeTaskNo(read(cells, "parentNo"));
     const inferredParentNo = explicitParentNo
       ? undefined
@@ -195,10 +213,8 @@ export const parseTaskImportTsv = (text: string): TaskImportParseResult => {
       actualDuration: parseFloat(read(cells, "actualDuration")) || 0,
       parentNo: explicitParentNo || inferredParentNo,
       parentInferred: inferredParentNo !== undefined,
-      predecessorNos: read(cells, "predecessorNos")
-        .split(/[,、，]/)
-        .map(normalizeTaskNo)
-        .filter(Boolean),
+      predecessorNos: predecessorLabels.map(normalizeTaskNo),
+      predecessorLabels,
       resourceName: read(cells, "resourceName"),
     };
   });

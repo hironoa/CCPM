@@ -85,6 +85,7 @@ test("見出しの名前で列を対応づけ、並び順やWBSの列名の違�
     parentNo: undefined,
     parentInferred: false,
     predecessorNos: ["1", "1.1"],
+    predecessorLabels: ["1", "1.1"],
     resourceName: "Bob",
   });
 });
@@ -105,6 +106,7 @@ test("見出しが無ければ既定の並び順で読み取る", () => {
       parentNo: undefined,
       parentInferred: false,
       predecessorNos: [],
+      predecessorLabels: [],
       resourceName: "Alice",
     },
     {
@@ -115,6 +117,7 @@ test("見出しが無ければ既定の並び順で読み取る", () => {
       parentNo: "1",
       parentInferred: false,
       predecessorNos: ["1"],
+      predecessorLabels: ["1"],
       resourceName: "",
     },
   ]);
@@ -125,4 +128,31 @@ test("親子関係が循環する入力は拒否する", () => {
     () => parseTaskImportTsv(tsv(["1", "a", "", "", "1.1"], ["1.1", "b"])),
     /親子関係が循環しています/,
   );
+});
+
+test("タスク名が項目の別名と同じでもデータ行を見出しにしない", () => {
+  for (const name of ["見積", "実績", "タスク", "担当"]) {
+    const result = parseTaskImportTsv(
+      tsv(["1", name, "16", "0", "", "", "Alice"], ["1.1", "担当", "8"]),
+    );
+
+    assert.equal(result.hasHeader, false, name);
+    assert.deepEqual(
+      result.rows.map((row) => [row.no, row.name, row.duration]),
+      [
+        ["1", name, 16],
+        ["1.1", "担当", 8],
+      ],
+      name,
+    );
+  }
+});
+
+test("先行指定は正規化したNoと入力そのままの文字列の両方を保持する", () => {
+  const [row] = parseTaskImportTsv(
+    tsv(["2", "実装", "8", "0", "", "Ａ工程， 1.", ""]),
+  ).rows;
+
+  assert.deepEqual(row.predecessorNos, ["A工程", "1"]);
+  assert.deepEqual(row.predecessorLabels, ["Ａ工程", "1."]);
 });

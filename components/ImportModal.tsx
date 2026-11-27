@@ -54,6 +54,10 @@ export default function ImportModal({
       }
 
       const { rows } = parseTaskImportTsv(text);
+      if (rows.length === 0) {
+        setError("取り込めるタスクの行がありません。");
+        return;
+      }
 
       const newTasks: any[] = [];
       const newResources: any[] = [];
@@ -94,13 +98,18 @@ export default function ImportModal({
         const parentId = row.parentNo ? idMap.get(row.parentNo) : undefined;
         // 先行タスク（既存のタスクのNoであればそれを検索、なければ今回割り当てたUUID）
         const predecessors = row.predecessorNos
-          .map(
-            (pn) =>
+          .map((pn, index) => {
+            // 既存タスクは入力そのままの文字列でも探す（Noの正規化で名前が変わるため）
+            const label = row.predecessorLabels[index];
+            return (
               idMap.get(pn) ||
               (importMode === "append" &&
-                tasks.find((t) => t.id === pn || t.name === pn)?.id) ||
-              null,
-          )
+                tasks.find(
+                  (t) => t.id === label || t.name === label || t.name === pn,
+                )?.id) ||
+              null
+            );
+          })
           .filter(Boolean) as string[];
 
         const resId = resourceName
