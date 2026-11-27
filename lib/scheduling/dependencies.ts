@@ -113,4 +113,3 @@ export const assertSchedulableDependencies = (tasks: Task[]): void => {
   });
   assertAcyclicLeafDependencies(tasks);
 };
-
