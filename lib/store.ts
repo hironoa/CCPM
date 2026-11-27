@@ -53,7 +53,7 @@ import {
   getWorkingHoursDiff,
   setWorkingHoursPerDayProvider,
 } from "./scheduling/calendar.ts";
-import { assertAcyclicDependencies } from "./scheduling/dependencies.ts";
+import { assertSchedulableDependencies } from "./scheduling/dependencies.ts";
 import { getFeverMetricsAtDate } from "./scheduling/feverMetrics.ts";
 import { calculateSchedule } from "./scheduling/cpm.ts";
 import { levelResources } from "./scheduling/levelResources.ts";
@@ -2119,7 +2119,7 @@ export const useStore = create<State>((set, get) => ({
     // WBS・PERT・ガントなど、どの編集経路でも変更前に循環を拒否する。
     if (updates.predecessors || updates.resourcePredecessors) {
       try {
-        assertAcyclicDependencies(get().tasks.map(t => t.id === id ? { ...t, ...updates } : t));
+        assertSchedulableDependencies(get().tasks.map(t => t.id === id ? { ...t, ...updates } : t));
       } catch (error) {
         notify({ tone: "error", message: describeError(error) });
         return;

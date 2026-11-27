@@ -9,6 +9,7 @@
 import { v4 as uuidv4 } from "uuid";
 
 import { getWorkingHoursDiff } from "./calendar.ts";
+import { resolveLeafPredecessors } from "./dependencies.ts";
 import type { BufferConfig, Task } from "../types.ts";
 
 export const calculateProjectBufferHours = (
@@ -210,6 +211,7 @@ export const getFeedingChainDuration = (
 ): number => {
   const byId = new Map(tasks.map(t => [t.id, t]));
   const parentIds = new Set(tasks.map(t => t.parentId).filter(Boolean));
+  const leafPredecessors = resolveLeafPredecessors(tasks);
   const distances = new Map<string, number>();
   const visiting = new Set<string>();
   const visit = (id: string): number => {
@@ -218,8 +220,9 @@ export const getFeedingChainDuration = (
     const node = byId.get(id);
     if (!node || node.isCritical || node.type !== "regular" || parentIds.has(id) || visiting.has(id)) return 0;
     visiting.add(id);
+    const logicalPredecessors = leafPredecessors.get(id) ?? [];
     const predecessors = includeResourcePredecessors
-      ? [...node.predecessors, ...(node.resourcePredecessors ?? [])] : node.predecessors;
+      ? [...logicalPredecessors, ...(node.resourcePredecessors ?? [])] : logicalPredecessors;
     const duration = node.duration + Math.max(0, ...predecessors.map(visit));
     visiting.delete(id);
     distances.set(id, duration);

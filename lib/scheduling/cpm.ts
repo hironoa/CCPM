@@ -1,6 +1,5 @@
-import { assertAcyclicDependencies } from "./dependencies.ts";
+import { assertAcyclicDependencies, resolveLeafPredecessors } from "./dependencies.ts";
 import type { Task } from "../types.ts";
-import { getTaskPredecessorIds } from "../types.ts";
 import {
   addWorkingHoursMs,
   getWorkingHoursDiff,
@@ -18,6 +17,19 @@ export const calculateSchedule = (input: ScheduleInput): Task[] => {
   const parentTaskIds = new Set(
     tasks.map((t) => t.parentId).filter(Boolean),
   );
+
+  // 親タスクが絡む先行は、子を持たないタスクどうしの関係に直してから計算する。
+  const leafPredecessors = resolveLeafPredecessors(tasks);
+  const getTaskPredecessorIds = (task: Task): string[] => [
+    ...(leafPredecessors.get(task.id) ?? []),
+    ...(task.resourcePredecessors ?? []),
+  ];
+  // 前回の計算結果を先行の完了日として読まないよう、今回計算する値は先に消しておく。
+  tasks.forEach((task) => {
+    if (parentTaskIds.has(task.id) || task.type === "project_buffer") return;
+    task.earlyFinish = undefined;
+    task.baselineEarlyFinish = undefined;
+  });
 
   // Topological sort (naive) - only for leaf tasks or tasks without children
   const sorted: Task[] = [];
