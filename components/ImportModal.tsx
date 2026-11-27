@@ -99,14 +99,12 @@ export default function ImportModal({
         // 先行タスク（既存のタスクのNoであればそれを検索、なければ今回割り当てたUUID）
         const predecessors = row.predecessorNos
           .map((pn, index) => {
-            // 既存タスクは入力そのままの文字列でも探す（Noの正規化で名前が変わるため）
+            // 既存タスクは入力そのままの文字列で探す（Noの正規化で名前が変わるため）
             const label = row.predecessorLabels[index];
             return (
               idMap.get(pn) ||
               (importMode === "append" &&
-                tasks.find(
-                  (t) => t.id === label || t.name === label || t.name === pn,
-                )?.id) ||
+                tasks.find((t) => t.id === label || t.name === label)?.id) ||
               null
             );
           })
