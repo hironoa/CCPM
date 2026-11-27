@@ -1,4 +1,4 @@
-import { assertAcyclicDependencies, resolveLeafPredecessors } from "./dependencies.ts";
+import { assertAcyclicDependencies, assertAcyclicLeafDependencies, resolveLeafPredecessors } from "./dependencies.ts";
 import type { Task } from "../types.ts";
 import {
   addWorkingHoursMs,
@@ -12,6 +12,8 @@ import type { ScheduleInput } from "./types.ts";
 
 export const calculateSchedule = (input: ScheduleInput): Task[] => {
   assertAcyclicDependencies(input.tasks);
+  // 親タスク経由の読み替えで初めて循環する指定も、順序を決められないので計算しない。
+  assertAcyclicLeafDependencies(input.tasks);
   // Create fresh references for all tasks so React detects the update
   const tasks = input.tasks.map((t) => ({ ...t }));
   const parentTaskIds = new Set(

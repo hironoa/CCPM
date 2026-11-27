@@ -149,3 +149,22 @@ test("編集・取り込みでは親タスク経由の循環を拒否する", ()
     ]),
   );
 });
+
+test("親タスク経由で循環する既存データは、順序を決められないので計算を拒否する", () => {
+  assert.throws(
+    () =>
+      calculateSchedule({
+        tasks: [
+          task("P", { predecessors: ["Q"] }),
+          task("P1", { parentId: "P" }),
+          task("Q"),
+          task("Q1", { parentId: "Q", predecessors: ["P1"] }),
+        ],
+        resources: [],
+        projectStartDate: new Date(2026, 10, 27),
+        workingHoursPerDay: 6,
+        bufferConfig,
+      }),
+    /先行関係が循環しています/,
+  );
+});

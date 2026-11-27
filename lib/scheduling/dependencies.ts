@@ -83,8 +83,23 @@ export const resolveLeafPredecessors = (tasks: Task[]): Map<string, string[]> =>
 };
 
 /**
- * 編集・取り込みの前に使う検証。循環に加えて、日程計算で成立しない親タスク絡みの指定も拒否する。
- * 既存データを読み込めなくしないよう、calculateSchedule 自体はここまで厳しくしない。
+ * 読み替え後（子を持たないタスクどうし）の先行関係に循環が無いことを確かめる。
+ * 「Pの先行がQ」「Qの子の先行がPの子」のように、元の指定では循環していなくても
+ * 読み替えると循環する組み合わせがあり、それは日程を決められない。
+ */
+export const assertAcyclicLeafDependencies = (tasks: Task[]): void => {
+  const leafPredecessors = resolveLeafPredecessors(tasks);
+  assertAcyclicDependencies(
+    tasks
+      .filter(task => leafPredecessors.has(task.id))
+      .map(task => ({ ...task, predecessors: leafPredecessors.get(task.id)! })),
+  );
+};
+
+/**
+ * 先行の編集・取り込みの前に使う検証。循環に加えて、祖先・子孫どうしの先行指定も拒否する。
+ * 階層変更で祖先・子孫どうしになった既存の指定まで止めないよう、calculateSchedule は
+ * 循環だけを拒否し、祖先・子孫どうしの指定は無視する。
  */
 export const assertSchedulableDependencies = (tasks: Task[]): void => {
   assertAcyclicDependencies(tasks);
@@ -96,10 +111,6 @@ export const assertSchedulableDependencies = (tasks: Task[]): void => {
       }
     });
   });
-  const leafPredecessors = resolveLeafPredecessors(tasks);
-  assertAcyclicDependencies(
-    tasks
-      .filter(task => leafPredecessors.has(task.id))
-      .map(task => ({ ...task, predecessors: leafPredecessors.get(task.id)! })),
-  );
+  assertAcyclicLeafDependencies(tasks);
 };
+
