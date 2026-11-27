@@ -1,5 +1,5 @@
 "use client";
-import { assertAcyclicDependencies } from "@/lib/scheduling/dependencies";
+import { assertSchedulableDependencies } from "@/lib/scheduling/dependencies";
 import React, { useMemo, useState } from "react";
 import { useStore } from "@/lib/store";
 import { v4 as uuidv4 } from "uuid";
@@ -144,7 +144,7 @@ export default function ImportModal({
         if (parentIds.has(t.id)) t.isExpanded = true;
       });
 
-      assertAcyclicDependencies(importMode === "replace" ? newTasks : [...tasks, ...newTasks]);
+      assertSchedulableDependencies(importMode === "replace" ? newTasks : [...tasks, ...newTasks]);
 
       // Storeへの反映
       if (importMode === "replace") {

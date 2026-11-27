@@ -8,7 +8,8 @@
  * 呼び出し順に意味がある。`autoSchedule` は前回結果を捨ててから初回CPMで slack を求め、
  * その slack を割り当ての優先順位に使う。順序を入れ替えると結果が変わる。
  */
-import { getTaskPredecessorIds, type Task } from "../types.ts";
+import { resolveLeafPredecessors } from "./dependencies.ts";
+import type { Task } from "../types.ts";
 import { addWorkingHoursMs, snapToWorkingDay } from "./calendar.ts";
 import type { ScheduleInput } from "./types.ts";
 
@@ -78,6 +79,13 @@ export const levelResources = (
       (t) => t.type === "regular" && !parentTaskIds.has(t.id),
     );
     const taskMap = new Map(tasks.map((t) => [t.id, t]));
+
+    // 親タスクが絡む先行は calculateSchedule と同じ読み替えで扱う。資源都合の依存は処理中に増える。
+    const leafPredecessors = resolveLeafPredecessors(tasks);
+    const getTaskPredecessorIds = (task: Task): string[] => [
+      ...(leafPredecessors.get(task.id) ?? []),
+      ...(task.resourcePredecessors ?? []),
+    ];
 
     const inDegree = new Map<string, number>();
     const adj = new Map<string, string[]>(); // u -> list of v

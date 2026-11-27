@@ -53,7 +53,10 @@ import {
   getWorkingHoursDiff,
   setWorkingHoursPerDayProvider,
 } from "./scheduling/calendar.ts";
-import { assertAcyclicDependencies } from "./scheduling/dependencies.ts";
+import {
+  assertAcyclicLeafDependencies,
+  assertSchedulableDependencies,
+} from "./scheduling/dependencies.ts";
 import { getFeverMetricsAtDate } from "./scheduling/feverMetrics.ts";
 import { calculateSchedule } from "./scheduling/cpm.ts";
 import { levelResources } from "./scheduling/levelResources.ts";
@@ -2110,6 +2113,12 @@ export const useStore = create<State>((set, get) => ({
       manualStartDate: task.manualStartDate,
       manualEndDate: task.manualEndDate,
     }));
+    try {
+      assertAcyclicLeafDependencies([...get().tasks, ...mappedTasks]);
+    } catch (error) {
+      notify({ tone: "error", message: describeError(error) });
+      return;
+    }
     set((state) => ({ tasks: [...state.tasks, ...mappedTasks] }));
     get().recalculateSchedule(get().projectStartDate);
     get().saveData();
@@ -2119,7 +2128,15 @@ export const useStore = create<State>((set, get) => ({
     // WBS・PERT・ガントなど、どの編集経路でも変更前に循環を拒否する。
     if (updates.predecessors || updates.resourcePredecessors) {
       try {
-        assertAcyclicDependencies(get().tasks.map(t => t.id === id ? { ...t, ...updates } : t));
+        assertSchedulableDependencies(get().tasks.map(t => t.id === id ? { ...t, ...updates } : t));
+      } catch (error) {
+        notify({ tone: "error", message: describeError(error) });
+        return;
+      }
+    } else if ("parentId" in updates) {
+      // インデントなどの階層変更で、親タスク経由の循環ができないようにする。
+      try {
+        assertAcyclicLeafDependencies(get().tasks.map(t => t.id === id ? { ...t, ...updates } : t));
       } catch (error) {
         notify({ tone: "error", message: describeError(error) });
         return;
@@ -2271,6 +2288,7 @@ export const useStore = create<State>((set, get) => ({
   },
 
   reorderTask: (sourceId, targetId, position) => {
+    let dependencyError: unknown;
     set((state) => {
       const sourceIndex = state.tasks.findIndex((t) => t.id === sourceId);
       if (sourceIndex === -1 || sourceId === targetId) return state;
@@ -2324,14 +2342,27 @@ export const useStore = create<State>((set, get) => ({
 
       newTasks.splice(insertIndex, 0, newSourceTask);
 
+      // 移動先の階層で、親タスク経由の循環ができる移動は行わない。
+      try {
+        assertAcyclicLeafDependencies(newTasks);
+      } catch (error) {
+        dependencyError = error;
+        return state;
+      }
+
       return { tasks: newTasks };
     });
+    if (dependencyError) {
+      notify({ tone: "error", message: describeError(dependencyError) });
+      return;
+    }
     get().recalculateSchedule(get().projectStartDate);
     get().saveUserPreferences();
     get().saveData();
   },
 
   reorderTasksMulti: (sourceIds, targetId, position) => {
+    let dependencyError: unknown;
     set((state) => {
       if (sourceIds.includes(targetId)) return state;
 
@@ -2346,7 +2377,8 @@ export const useStore = create<State>((set, get) => ({
       ) => {
         const idx = newTasks.findIndex((t) => t.id === tId);
         if (idx !== -1) {
-          extracted.push(newTasks.splice(idx, 1)[0]);
+          // 後段で parentId を書き換える。検証で中止したときに元の状態を変えないよう複製する。
+          extracted.push({ ...newTasks.splice(idx, 1)[0] });
           const children = newTasks
             .filter((t) => t.parentId === tId)
             .map((t) => t.id);
@@ -2426,8 +2458,19 @@ export const useStore = create<State>((set, get) => ({
 
       newTasks.splice(insertIndex, 0, ...allExtractedTasks);
 
+      try {
+        assertAcyclicLeafDependencies(newTasks);
+      } catch (error) {
+        dependencyError = error;
+        return state;
+      }
+
       return { tasks: newTasks };
     });
+    if (dependencyError) {
+      notify({ tone: "error", message: describeError(dependencyError) });
+      return;
+    }
     get().recalculateSchedule(get().projectStartDate);
     get().saveUserPreferences();
     get().saveData();
@@ -2988,14 +3031,26 @@ export const useStore = create<State>((set, get) => ({
     get().saveData();
   },
 
-  recalculateSchedule: (projectStartDate) =>
-    set((state) => ({
-      tasks: calculateSchedule({
+  recalculateSchedule: (projectStartDate) => {
+    const state = get();
+    let tasks: Task[];
+    try {
+      tasks = calculateSchedule({
         tasks: state.tasks,
         resources: state.resources,
         projectStartDate,
         workingHoursPerDay: state.workingHoursPerDay,
-        bufferConfig: get().bufferConfig,
-      }),
-    })),
+        bufferConfig: state.bufferConfig,
+      });
+    } catch (error) {
+      // 循環する先行関係を含む既存データでも、読み込みや操作を止めずに原因を伝える。
+      notify({
+        tone: "error",
+        message: "スケジュールを再計算できません",
+        detail: describeError(error),
+      });
+      return;
+    }
+    set({ tasks });
+  },
 }));
