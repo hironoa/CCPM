@@ -164,3 +164,22 @@ test("共同編集の取り込みで記録と上限を更新・削除できる",
     assert.deepEqual(useStore.getState().resources, after.resources);
   }
 });
+
+test("作業以外の時間だけ、対策だけを変えた保存でも版が作られる", async (t) => {
+  const adapter = await fileAdapter();
+  t.mock.method(storageManager, "getAdapter", () => adapter);
+  useStore.setState({ saveData: initial.saveData });
+  await useStore.getState().saveData();
+  await useStore.getState().saveDataNow();
+  const count = useStore.getState().versions.length;
+  useStore.getState().setNonTaskHours("r", date, 3.5);
+  await useStore.getState().saveDataNow();
+  assert.equal(useStore.getState().versions.length, count + 1);
+  assert.deepEqual(useStore.getState().versions.at(-1)?.data.nonTaskLogs, [{ id: `nontask:r:${date}`, resourceId: "r", date, hours: 3.5 }]);
+  useStore.getState().addCountermeasure({ action: "予約を前倒しする", owner: "佐藤", createdDate: date });
+  await useStore.getState().saveDataNow();
+  assert.equal(useStore.getState().versions.length, count + 2);
+  // 何も変えていない保存では、版を増やさない。
+  await useStore.getState().saveDataNow();
+  assert.equal(useStore.getState().versions.length, count + 2);
+});

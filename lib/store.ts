@@ -456,6 +456,14 @@ function generateDiffMessage(oldData: any, newData: any): string {
   if (removedRes > 0) changes.push(`リソース削除(${removedRes})`);
   if (updatedRes > 0) changes.push(`リソース更新(${updatedRes})`);
 
+  // 対策と作業以外の時間だけを変えた保存も、版として残す。
+  // 残さないと、あとで古い版を復元したときに黙って失われる。
+  for (const [field, label] of [["countermeasures", "対策"], ["nonTaskLogs", "作業以外の時間"]] as const) {
+    const before = JSON.stringify(oldData[field] ?? []);
+    const after = JSON.stringify(newData[field] ?? []);
+    if (before !== after) changes.push(`${label}変更`);
+  }
+
   if (oldData.projectStartDate !== newData.projectStartDate) {
     changes.push(`開始日変更`);
   }
