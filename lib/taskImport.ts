@@ -3,6 +3,8 @@
  * 画面とテストの両方から使うため、ストアやReactには依存させない。
  */
 
+import { parseDurationInput } from "./durationInput.ts";
+
 export type TaskImportField =
   | "no"
   | "name"
@@ -142,7 +144,7 @@ const assertAcyclicParents = (rows: TaskImportRow[]): void => {
   }
 };
 
-export const parseTaskImportTsv = (text: string): TaskImportParseResult => {
+export const parseTaskImportTsv = (text: string, hoursPerDay = 8): TaskImportParseResult => {
   const lines = text.split(/\r?\n/).filter((line) => line.trim() !== "");
   const splitCells = (line: string) =>
     line.split("\t").map((cell) => cell.trim());
@@ -209,7 +211,7 @@ export const parseTaskImportTsv = (text: string): TaskImportParseResult => {
     return {
       no,
       name: read(cells, "name") || `名称未設定タスク ${i + 1}`,
-      duration: parseFloat(read(cells, "duration")) || 8, // デフォルト8時間（1日）
+      duration: parseDurationInput(read(cells, "duration"), hoursPerDay) ?? 8, // デフォルト8時間（1日）
       actualDuration: parseFloat(read(cells, "actualDuration")) || 0,
       parentNo: explicitParentNo || inferredParentNo,
       parentInferred: inferredParentNo !== undefined,

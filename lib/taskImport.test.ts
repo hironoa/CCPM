@@ -156,3 +156,14 @@ test("先行指定は正規化したNoと入力そのままの文字列の両方
   assert.deepEqual(row.predecessorNos, ["A工程", "1"]);
   assert.deepEqual(row.predecessorLabels, ["Ａ工程", "1."]);
 });
+
+for (const hoursPerDay of [6, 8]) {
+  test(`予定工数の単位を${hoursPerDay}時間/日で換算する`, () => {
+    const text = tsv(["No", "タスク名", "予定工数"], ["1", "設計", "2d"], ["2", "実装", "0.5人日"]);
+    assert.deepEqual(parseTaskImportTsv(text, hoursPerDay).rows.map((row) => row.duration), [2 * hoursPerDay, 0.5 * hoursPerDay]);
+  });
+}
+test("日当たり時間を省略すると8時間/日、読み取れない工数は8時間", () => {
+  const text = tsv(["1", "設計", "2d"], ["2", "実装", "0.5人日"], ["3", "確認", "不明"], ["4", "試験", "8"]);
+  assert.deepEqual(parseTaskImportTsv(text).rows.map((row) => row.duration), [16, 4, 8, 8]);
+});

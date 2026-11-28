@@ -30,18 +30,18 @@ export default function ImportModal({
 }) {
   const [text, setText] = useState("");
   const [importMode, setImportMode] = useState<"replace" | "append">("replace");
-  const { tasks, resources, recalculateSchedule } = useStore();
+  const { tasks, resources, recalculateSchedule, workingHoursPerDay } = useStore();
   const [error, setError] = useState<string | null>(null);
 
   // 貼り付けた内容がどの項目として読まれるかを、実行前に確認できるようにする
   const preview = useMemo<TaskImportParseResult | null>(() => {
     if (!text.trim()) return null;
     try {
-      return parseTaskImportTsv(text);
+      return parseTaskImportTsv(text, workingHoursPerDay);
     } catch {
       return null; // エラー内容は実行時に表示する
     }
-  }, [text]);
+  }, [text, workingHoursPerDay]);
   const inferredCount = preview
     ? preview.rows.filter((row) => row.parentInferred).length
     : 0;
@@ -53,7 +53,7 @@ export default function ImportModal({
         return;
       }
 
-      const { rows } = parseTaskImportTsv(text);
+      const { rows } = parseTaskImportTsv(text, workingHoursPerDay);
       if (rows.length === 0) {
         setError("取り込めるタスクの行がありません。");
         return;
