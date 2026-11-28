@@ -767,6 +767,8 @@ export default function WbsView() {
       if (e.key === "Enter" || e.key === "Tab") {
         if (e.nativeEvent.isComposing) return;
         e.preventDefault();
+        // blurで確定する欄を、アンマウントする前に保存する。
+        if (target instanceof HTMLInputElement || target instanceof HTMLSelectElement) target.blur();
         setEditingCell(null);
         const nextRow = e.key === "Enter" ? row + 1 : row;
         const nextCol = e.key === "Tab" ? Math.max(0, col + (e.shiftKey ? -1 : 1)) : col;
@@ -797,7 +799,10 @@ export default function WbsView() {
           }
         }, 0);
       } else if (e.key === "Escape") {
+        if (e.nativeEvent.isComposing) return;
         e.preventDefault();
+        target.dataset.discardDraft = "true";
+        if (target instanceof HTMLInputElement || target instanceof HTMLSelectElement) target.blur();
         setEditingCell(null);
         setTimeout(() => {
           const el = document.querySelector(
@@ -1260,7 +1265,7 @@ export default function WbsView() {
       onMouseDownCapture={(e) => {
         // セルのmousedownが編集欄を取り除く前に下書きを確定する。
         const active = document.activeElement;
-        if (active instanceof HTMLInputElement && active.hasAttribute("data-duration-editor") && active !== e.target) active.blur();
+        if (active instanceof HTMLInputElement && (active.hasAttribute("data-duration-editor") || active.hasAttribute("data-blur-editor")) && active !== e.target) active.blur();
       }}
     >
       <div
@@ -1936,11 +1941,7 @@ export default function WbsView() {
                                     autoFocus
                                     className="bg-white ring-1 ring-blue-500 outline-none w-full h-full min-h-[30px] px-2 py-1 text-slate-800 text-[11px] font-mono text-left"
                                     defaultValue={predsStr}
-                                    onKeyDown={(e) => {
-                                      if (e.key === "Enter") {
-                                        e.currentTarget.blur();
-                                      }
-                                    }}
+                                    data-blur-editor
                                     onBlur={(e) => {
                                       setEditingCell(null);
                                       if (e.currentTarget.dataset.discardDraft === "true") return;
@@ -2469,7 +2470,12 @@ export default function WbsView() {
                               setSelectionEnd(null);
                             }}
                             onKeyDown={(e) => {
-                              if (e.key === "Enter") {
+                              if (e.nativeEvent.isComposing) return;
+                              if (e.key === "Escape") {
+                                e.preventDefault();
+                                e.currentTarget.dataset.discardDraft = "true";
+                                e.currentTarget.blur();
+                              } else if (e.key === "Enter") {
                                 const val = e.currentTarget.value;
                                 if (val.trim()) {
                                   addTask({
