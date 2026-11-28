@@ -269,7 +269,7 @@ let baseStart = task.manualStartDate ? task.manualStartDate.getTime() : projectS
 
 | ID | 項目 | 規模 | 状態 |
 |---|---|---|---|
-| A-1 | Undo（`Ctrl+Z`）と削除確認。`components/WbsView.tsx:2296` は確認なしで即削除。救済はプロジェクト全体復元のみ。PR #8 で入れた `lib/notifications.ts` を「元に戻す」トーストに使える | M | ⬜ |
+| A-1 | Undo（`Ctrl+Z`）と削除確認。`components/WbsView.tsx:2296` は確認なしで即削除。救済はプロジェクト全体復元のみ。PR #8 で入れた `lib/notifications.ts` を「元に戻す」トーストに使える。**Undo / Redo は実装済み**（履歴はメモリ上のみ、最大50回、他メンバーの変更を取り込むと消える）。削除確認と「元に戻す」付きトーストは未着手 | M | 🔶 #52 |
 | E-1 / E-2 | 日本語フォントスタックの指定 | S |✅ #30 |
 | D-2 / D-3 | ステータス色とラベルの共通定義 | S |✅ #31 |
 | H-1 | ベースラインの型定義。`baselineEarlyStart` 等の3フィールドを `Task` へ宣言し、19箇所の `(t as any)` を解消した | XS |✅ #33 |
