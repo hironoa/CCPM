@@ -786,7 +786,8 @@ function finalizeQuantityUpdate(state: State, changes: Partial<State>, intent: Q
       const derived = derive ? deriveQuantityStatus(task.quantityDone ?? 0, task.quantityTotal, task.actualDuration ?? 0, task.duration) : null;
       const remaining = derived?.remainingDuration ?? task.remainingDuration ?? task.duration;
       const progress = remaining <= 0 ? 99 : Math.min(99, Math.max(0, derived?.progress ?? task.progress));
-      const status = explicitStatus === "on_hold" || task.status === "on_hold" ? "on_hold"
+      const status = explicitStatus === "on_hold" || task.status === "on_hold"
+        || !restoring && explicitStatus === undefined && previous?.status === "on_hold" ? "on_hold"
         : derive || remaining <= 0 || task.status === "done" ? progress > 0 ? "in_progress" : "todo" : task.status;
       next = { ...task, progress, remainingDuration: Math.max(0.01, remaining), status };
     }
@@ -795,7 +796,10 @@ function finalizeQuantityUpdate(state: State, changes: Partial<State>, intent: Q
     if (!historical && (derive || metricsChanged || datedInput)) {
       const latest = logs.filter(log => log.taskId === task.id).sort((a, b) => b.date.localeCompare(a.date))[0];
       const actualDate = dailyLogs.filter(log => log.taskId === task.id).map(log => log.date).sort().at(-1);
-      const date = datedInput ? intent.date! : [latest?.date, actualDate].filter((value): value is string => value !== undefined).sort().at(-1) ?? toLocalDateStr(new Date());
+      // 実績更新・復元は従来の日付を使い、日付指定のない設定変更は今日に記録する。
+      const date = datedInput ? intent.date! : restoring || changedLogTasks.has(task.id) || !derive
+        ? [latest?.date, actualDate].filter((value): value is string => value !== undefined).sort().at(-1) ?? toLocalDateStr(new Date())
+        : toLocalDateStr(new Date());
       const current = logs.find(log => log.taskId === task.id && log.date === date);
       const metrics = { progress: next.progress, remainingDuration: next.remainingDuration! };
       if (current) logs = logs.map(log => log === current ? { ...log, ...metrics } : log);
