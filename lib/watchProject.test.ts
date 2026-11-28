@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buildProjectWatch, hydrateWatchProject, sortWatchRows, type WatchProject, type WatchRow } from "./watchProject.ts";
+import { buildProjectWatch, hydrateWatchProject, loadWatchProjectData, sortWatchRows, type WatchProject, type WatchRow } from "./watchProject.ts";
 import { buildWatchStatus } from "./watchStatus.ts";
 
 const date = "2026-12-01";
@@ -95,4 +95,28 @@ test("進捗・状態・種類・先行の無い古い作業は既定値で補�
     [["", 0, "todo", "regular", [], []]]);
   assert.equal(hydrateWatchProject({ projectStartDate: "2026-11-02T00:00:00.000Z", tasks: [{ id: "a" }] }), null);
   assert.equal(hydrateWatchProject({ projectStartDate: "2026-11-02T00:00:00.000Z", tasks: [{ id: "a", duration: 8, status: "unknown" }] }), null);
+});
+
+test("共同編集の保存先では、スナップショット以後の変更ログを適用して読む。書き込みはしない", async () => {
+  const { CollaborativeFileStorageAdapter } = await import("./storage/collaborative-file-adapter.ts");
+  const { diffProjectData } = await import("./collaboration/shared-change.ts");
+  const files = new Map<string, string>();
+  const store = { read: async (path: string) => files.get(path) ?? null, write: async (path: string, text: string) => { files.set(path, text); },
+    list: async (prefix: string) => [...files.keys()].filter(path => path.startsWith(prefix)), remove: async (path: string) => { files.delete(path); } };
+  const saved = json({ ...project(), countermeasures: [] }) as Record<string, unknown>;
+  const base = { loadProject: async () => structuredClone(saved) } as unknown as ConstructorParameters<typeof CollaborativeFileStorageAdapter>[0];
+  const adapter = new CollaborativeFileStorageAdapter(base, store, "d1");
+  assert.deepEqual(hydrateWatchProject(await loadWatchProjectData(adapter, "p"))?.countermeasures, []);
+  // ほかの端末が「上に相談する」を保存した。スナップショットはまだ作り直されていない。
+  let sequence = 0;
+  const after = { ...saved, countermeasures: json(project().countermeasures) };
+  const operations = diffProjectData({ actorId: "u", deviceId: "d2", projectId: "p", revision: {}, nextSequence: () => ++sequence }, saved, after);
+  await new CollaborativeFileStorageAdapter(base, store, "d2").appendOperations({ kind: "project", projectId: "p" }, operations);
+  const before = new Map(files);
+  const loaded = hydrateWatchProject(await loadWatchProjectData(adapter, "p"));
+  assert.deepEqual(loaded?.countermeasures, project().countermeasures);
+  assert.equal(loaded && buildProjectWatch(loaded, date).needsAttention, true);
+  assert.deepEqual(files, before);
+  // 共同編集でない保存先は、loadProject の結果をそのまま返す。
+  assert.deepEqual(await loadWatchProjectData({ loadProject: async () => saved } as unknown as Parameters<typeof loadWatchProjectData>[0], "p"), saved);
 });

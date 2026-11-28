@@ -12,9 +12,19 @@ import {
 } from "@/lib/watchStatus";
 
 import { storageManager } from "@/lib/storage";
-import { buildProjectWatch, hydrateWatchProject, sortWatchRows, type WatchProject, type WatchRow } from "@/lib/watchProject";
+import { buildProjectWatch, hydrateWatchProject, loadWatchProjectData, sortWatchRows, type ProjectWatchStatus, type WatchProject, type WatchRow } from "@/lib/watchProject";
 
 const signalClass: Record<FeverZone, string> = { safe: "text-emerald-700", warning: "text-amber-600", danger: "text-red-600" };
+
+// 先行関係が循環しているなど、集計できない保存データがありうる。その1件だけを
+// 「読み込めませんでした」にして、ほかのプロジェクトは出し続ける。
+const watchOrNull = (project: WatchProject, date: string): ProjectWatchStatus | null => {
+  try {
+    return buildProjectWatch(project, date);
+  } catch {
+    return null;
+  }
+};
 
 function ProjectWatch({ row, current }: { row: WatchRow; current: boolean }) {
   const { status } = row;
@@ -60,7 +70,7 @@ export default function WatchView() {
     const adapter = storageManager.getAdapter();
     void Promise.all(ids.filter(id => id !== currentProjectId).map(async id => {
       try {
-        return [id, hydrateWatchProject(await adapter.loadProject(id))] as const;
+        return [id, hydrateWatchProject(await loadWatchProjectData(adapter, id))] as const;
       } catch {
         return [id, null] as const;
       }
@@ -70,20 +80,23 @@ export default function WatchView() {
     return () => { cancelled = true; };
   }, [projectIds, currentProjectId, loadKey]);
 
-  const current = useMemo(() => ({ tasks, status: buildProjectWatch({ tasks, resources, dailyLogs, taskStatusLogs, countermeasures,
+  const current = useMemo(() => ({ tasks, status: watchOrNull({ tasks, resources, dailyLogs, taskStatusLogs, countermeasures,
     projectStartDate, workingHoursPerDay, bufferConfig, feverZones }, date) }),
   [date, tasks, resources, dailyLogs, taskStatusLogs, countermeasures, projectStartDate, workingHoursPerDay, bufferConfig, feverZones]);
   const rows = useMemo(() => {
     const list = projects.some(project => project.id === currentProjectId) || !currentProjectId ? projects
       : [...projects, { id: currentProjectId, name: currentProjectName ?? "" }];
     return sortWatchRows(list.map((project): WatchRow => {
-      if (project.id === currentProjectId) return { ...project, state: current.tasks.some(task => task.type === "regular") ? "ready" : "empty",
-        status: current.tasks.some(task => task.type === "regular") ? current.status : null };
+      if (project.id === currentProjectId) {
+        if (!current.tasks.some(task => task.type === "regular")) return { ...project, state: "empty", status: null };
+        return { ...project, state: current.status ? "ready" : "error", status: current.status };
+      }
       if (loaded?.key !== loadKey) return { ...project, state: "loading", status: null };
       const data = loaded.projects[project.id];
       if (!data) return { ...project, state: "error", status: null };
       if (!data.tasks.some(task => task.type === "regular")) return { ...project, state: "empty", status: null };
-      return { ...project, state: "ready", status: buildProjectWatch(data, date) };
+      const status = watchOrNull(data, date);
+      return { ...project, state: status ? "ready" : "error", status };
     }));
   }, [projects, currentProjectId, currentProjectName, current, loaded, loadKey, date]);
   const attention = rows.filter(row => row.status?.needsAttention);

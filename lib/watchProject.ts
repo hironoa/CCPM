@@ -3,6 +3,9 @@ import { resolveFeverZone, type FeverZoneThresholds } from "./feverZone.ts";
 import { getFeverMetricsAtDate } from "./scheduling/feverMetrics.ts";
 import { toLocalDateStr } from "./todayTasks.ts";
 import { buildWatchStatus, recentWorkingDates, WATCH_RULES } from "./watchStatus.ts";
+import { applyProjectOperations } from "./collaboration/shared-change.ts";
+import { isCollaborativeAdapter } from "./storage/collaborative-types.ts";
+import type { PersistenceAdapter } from "./storage/types.ts";
 
 export interface WatchProject {
   tasks: Task[];
@@ -58,6 +61,19 @@ const countermeasure = (value: unknown): value is Countermeasure => record(value
 const optionalArray = <T>(value: unknown, guard: (item: unknown) => item is T): T[] | null => {
   if (value == null) return [];
   return Array.isArray(value) && value.every(guard) ? value : null;
+};
+
+/**
+ * 開いていないプロジェクトの保存データを、読むだけで取り出す。
+ * 共同編集の保存先では、loadProject が返すのはスナップショットまでで、そのあとの変更は
+ * 変更ログにある。開いたときと同じように変更ログを適用しないと、ほかの人が保存した
+ * 「上に相談する」や進捗を見落とす。書き込みはしない。
+ */
+export const loadWatchProjectData = async (adapter: PersistenceAdapter, id: string): Promise<unknown> => {
+  const data: unknown = await adapter.loadProject(id);
+  if (!isCollaborativeAdapter(adapter) || !record(data)) return data;
+  const operations = await adapter.readOperations({ kind: "project", projectId: id }, {});
+  return operations.length ? applyProjectOperations(data, operations).data : data;
 };
 
 export const hydrateWatchProject = (data: unknown): WatchProject | null => {
