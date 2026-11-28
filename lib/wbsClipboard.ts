@@ -55,3 +55,30 @@ export const getWbsClearUpdates = (
   }
   return updates;
 };
+
+/** 通常貼り付けの空行は元の行番号を保って省く。範囲への単一値貼り付けは空値も写す。 */
+export const buildWbsPasteCells = (
+  text: string,
+  startRow: number,
+  startCol: number,
+  selection?: { top: number; bottom: number; left: number; right: number } | null,
+): { cells: { row: number; col: number; value: string }[]; allowNewRows: boolean } => {
+  const rows = text.split("\n").map((row) => row.split("\t"));
+  const last = rows.at(-1);
+  if (last?.length === 1 && last[0] === "") rows.pop();
+
+  const cells: { row: number; col: number; value: string }[] = [];
+  if (rows.length === 1 && rows[0].length === 1 && selection &&
+    (selection.bottom > selection.top || selection.right > selection.left)) {
+    for (let row = selection.top; row <= selection.bottom; row++) {
+      for (let col = selection.left; col <= selection.right; col++) cells.push({ row, col, value: rows[0][0] });
+    }
+    return { cells, allowNewRows: false };
+  }
+
+  rows.forEach((cols, rowIndex) => {
+    if (cols.length === 0 || (cols.length === 1 && cols[0].trim() === "")) return;
+    cols.forEach((value, colIndex) => cells.push({ row: startRow + rowIndex, col: startCol + colIndex, value }));
+  });
+  return { cells, allowNewRows: true };
+};

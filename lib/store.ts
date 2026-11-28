@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { normalizeAssigneeName, resolveAssigneeDraft } from "./assigneeInput.ts";
 import { UndoHistory } from "./undoHistory.ts";
 import { v4 as uuidv4 } from "uuid";
 // ドメイン型とカレンダー計算は lib/types.ts と lib/scheduling/calendar.ts へ移した。
@@ -247,6 +248,7 @@ export interface State {
   ) => void;
   deleteTask: (id: string) => void;
   autoSchedule: (options?: { reduceEstimateRatio?: number }) => void;
+  applyWbsUpdates: (entries: { taskId?: string; updates: Partial<Task>; assigneeName?: string }[]) => Promise<number>;
   addResource: (resource: Partial<Resource>) => void;
   updateResource: (id: string, updates: Partial<Resource>) => void;
   deleteResource: (id: string) => void;
@@ -2664,6 +2666,76 @@ export const useStore = create<State>((set, get) => ({
     get().recalculateSchedule(get().projectStartDate);
     get().saveUserPreferences();
     get().saveData();
+  },
+
+  applyWbsUpdates: async (entries) => {
+    const projectId = get().currentProjectId;
+    // 更新値と解決結果を先に固定し、親の再計算を次の行へ持ち込まない。
+    const planned = entries.map((entry) => {
+      const task = get().tasks.find((item) => item.id === entry.taskId);
+      const fields = new Set(Object.keys(entry.updates) as (keyof Task)[]);
+      if (entry.assigneeName !== undefined) fields.add("resourceId");
+      return { ...entry, updates: { ...entry.updates },
+        originalValues: task ? [...fields].map((field) => [field, JSON.stringify(task[field])] as const) : null,
+        resolution: entry.assigneeName === undefined ? undefined
+          : resolveAssigneeDraft(entry.assigneeName, get().resources, task?.resourceId, null, { exactOnly: true }),
+      };
+    });
+    let waitedForUser = false;
+    const users = new Map<string, GlobalUser>();
+    for (const entry of planned) {
+      if (entry.resolution?.kind !== "create") continue;
+      const name = entry.resolution.name;
+      const key = normalizeAssigneeName(name);
+      if (users.has(key)) continue;
+      let user = get().globalUsers.find((item) => normalizeAssigneeName(item.name) === key);
+      if (!user) {
+        waitedForUser = true;
+        user = await get().addGlobalUser({ name, defaultCapacity: get().workingHoursPerDay });
+      }
+      users.set(key, user);
+    }
+    if (get().currentProjectId !== projectId) throw new Error("担当者の追加中にプロジェクトが切り替わりました");
+    flushUndoSnapshot();
+    endUndoGroup();
+    let added = 0;
+    // await はここから先に置かない。リソース追加と全行の変更を1つの履歴にする。
+    for (const entry of planned) {
+      const result = entry.resolution;
+      if (result?.kind === "create") {
+        const key = normalizeAssigneeName(result.name);
+        let resource = get().resources.find((item) => normalizeAssigneeName(item.name) === key);
+        if (!resource) {
+          const user = users.get(key)!;
+          get().addResource({ name: result.name, globalUserId: user.id,
+            capacity: user.defaultCapacity ?? get().workingHoursPerDay, productivity: 1.0 });
+          resource = get().resources.at(-1)!;
+          added++;
+        }
+        entry.updates.resourceId = resource.id;
+      } else if (result?.kind === "assign") entry.updates.resourceId = result.resourceId;
+    }
+    const before = get().tasks;
+    const newTasks: Partial<Task>[] = [];
+    const changes = planned.map((entry) => {
+      const task = before.find((item) => item.id === entry.taskId);
+      if (!entry.taskId) { newTasks.push(entry.updates); return null; }
+      if (!task) return null;
+      // 登録待ちの間に同じフィールドへ入った変更は、エントリ全体を落として優先する。
+      if (waitedForUser && (entry.originalValues === null || entry.originalValues.some(([field, value]) =>
+        JSON.stringify(task[field]) !== value))) return null;
+      const hasChanges = Object.entries(entry.updates).some(([key, value]) =>
+        JSON.stringify(task[key as keyof Task]) !== JSON.stringify(value));
+      // フィールドの有無で連動計算が変わるため、差分がある行は全フィールドを渡す。
+      return hasChanges ? { id: task.id, updates: entry.updates } : null;
+    });
+    for (const change of changes) {
+      if (change && Object.keys(change.updates).length) get().updateTask(change.id, change.updates);
+    }
+    if (newTasks.length) get().addTasks(newTasks);
+    flushUndoSnapshot();
+    endUndoGroup();
+    return added;
   },
 
   addResource: (res) => {
