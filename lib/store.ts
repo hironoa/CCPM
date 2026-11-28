@@ -1,5 +1,5 @@
 import { toLocalDateStr } from "./todayTasks.ts";
-import { QUANTITY_FIELDS, synchronizeQuantityDone, quantityProgressUpdates, laterQuantityConflict } from "./quantityProgress.ts";
+import { QUANTITY_FIELDS, synchronizeQuantityDone, quantityProgressUpdates, laterQuantityConflict, deriveQuantityStatus, quantityStatusForDate } from "./quantityProgress.ts";
 import { removeParentEstimateFlags } from "./estimateStatus.ts";
 import { create } from "zustand";
 import { normalizeAssigneeName, resolveAssigneeDraft } from "./assigneeInput.ts";
@@ -2352,9 +2352,11 @@ export const useStore = create<State>((rawSet, get): State => {
         // 過去日の件数だけを直す。現在の時間・進捗・状態と過去の時間記録は保つ。
         set(state => {
           const existing = state.taskStatusLogs.find(log => log.taskId === id && log.date === date);
+          const historical = existing ?? quantityStatusForDate(task, updates.quantityDone!, date, state.dailyLogs, state.taskStatusLogs);
+          if (!historical) return state;
           const logs = existing ? state.taskStatusLogs.map(log => log === existing ? { ...log, quantityDone: updates.quantityDone } : log)
-            : [...state.taskStatusLogs, { id: uuidv4(), taskId: id, date, progress: task.progress,
-              remainingDuration: task.remainingDuration ?? task.duration, quantityDone: updates.quantityDone }];
+            : [...state.taskStatusLogs, { id: uuidv4(), taskId: id, date, progress: historical.progress,
+              remainingDuration: historical.remainingDuration, quantityDone: updates.quantityDone }];
           return { taskStatusLogs: logs };
         });
         get().saveData();
@@ -2475,6 +2477,15 @@ export const useStore = create<State>((rawSet, get): State => {
               // 実績0・残り0の従来挙動は維持し、件数を全て終えた報告だけ完了にする。
               newProgress = updates.quantityDone !== undefined && t.quantityTotal !== undefined
                 && updates.quantityDone >= t.quantityTotal ? 100 : 0;
+            }
+          }
+
+          // 件数から残りを導いた報告だけ、丸めの両端を補正する。
+          if (updates.quantityDone !== undefined && t.quantityTotal !== undefined) {
+            const quantityStatus = deriveQuantityStatus(updates.quantityDone, t.quantityTotal, newActualDuration, newDuration);
+            if (quantityStatus) {
+              newProgress = quantityStatus.progress;
+              newRemainingDuration = quantityStatus.remainingDuration;
             }
           }
 

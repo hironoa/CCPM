@@ -22,9 +22,9 @@ for (const actual of [0, 4]) test(`件数・残り・状態ログを一度で更
   const after = useStore.getState();
   assert.equal(after.tasks[0].quantityDone, 24);
   assert.equal(after.tasks[0].remainingDuration, 6);
-  assert.equal(after.tasks[0].progress, actual ? 40 : 0);
-  assert.equal(after.tasks[0].status, actual ? "in_progress" : "todo");
-  assert.deepEqual(after.taskStatusLogs.map(({ id, ...log }) => log), [{ taskId: "a", date: "2026-01-06", progress: actual ? 40 : 0, remainingDuration: 6, quantityDone: 24 }]);
+  assert.equal(after.tasks[0].progress, actual ? 40 : 1);
+  assert.equal(after.tasks[0].status, "in_progress");
+  assert.deepEqual(after.taskStatusLogs.map(({ id, ...log }) => log), [{ taskId: "a", date: "2026-01-06", progress: actual ? 40 : 1, remainingDuration: 6, quantityDone: 24 }]);
   useStore.getState().undo();
   assert.deepEqual(useStore.getState().tasks[0], before);
   assert.deepEqual(useStore.getState().taskStatusLogs, []);

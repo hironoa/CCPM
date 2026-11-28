@@ -1,4 +1,4 @@
-import type { Task, TaskStatusLog } from "./types.ts";
+import type { DailyLog, Task, TaskStatusLog } from "./types.ts";
 
 export const QUANTITY_FIELDS = ["quantityTotal", "quantityUnit", "quantityDone"] as const;
 
@@ -7,7 +7,25 @@ export const deriveQuantityRemaining = (done: number, total: number, actual: num
   if (!Number.isSafeInteger(total) || total <= 0 || !Number.isSafeInteger(done) || done < 0
     || !Number.isFinite(actual) || actual < 0 || !Number.isFinite(duration) || duration < 0) return null;
   if (done >= total) return 0;
-  return Math.round((done > 0 && actual > 0 ? (total - done) * actual / done : duration * (total - done) / total) * 100) / 100;
+  return Math.max(0.01, Math.round((done > 0 && actual > 0 ? (total - done) * actual / done : duration * (total - done) / total) * 100) / 100);
+};
+
+/** 件数報告の丸めで完了・未着手へ逆戻りしない。手動の時間・状態変更には適用しない。 */
+export const deriveQuantityStatus = (done: number, total: number, actual: number, duration: number): Pick<TaskStatusLog, "progress" | "remainingDuration"> | null => {
+  const remainingDuration = deriveQuantityRemaining(done, total, actual, duration);
+  if (remainingDuration === null) return null;
+  const progress = done >= total ? 100
+    : Math.min(99, Math.max(done > 0 ? 1 : 0, Math.round(actual / (actual + remainingDuration) * 100)));
+  return { progress, remainingDuration };
+};
+
+/** 過去日の新規ログは直前の履歴を引き継ぐ。履歴がなければその日までの実績と件数で導く。 */
+export const quantityStatusForDate = (task: Task, done: number, date: string, dailyLogs: DailyLog[], logs: TaskStatusLog[]): Pick<TaskStatusLog, "progress" | "remainingDuration"> | null => {
+  const previous = logs.filter(log => log.taskId === task.id && log.date < date)
+    .sort((a, b) => b.date.localeCompare(a.date))[0];
+  if (previous) return { progress: previous.progress, remainingDuration: previous.remainingDuration };
+  const actual = dailyLogs.filter(log => log.taskId === task.id && log.date <= date).reduce((sum, log) => sum + log.hours, 0);
+  return deriveQuantityStatus(done, task.quantityTotal ?? 0, actual, task.duration);
 };
 
 /** 記録日の間隔を含む1日あたりの増分。入力は一作業分の履歴。今日には依存しない。 */
