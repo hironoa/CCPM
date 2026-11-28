@@ -121,7 +121,7 @@ function TaskEditor({ task, date, resourceId, waiting, primary, onNotice, onComp
   const previousDone = quantityHistory.filter(log => log.date < date && log.quantityDone !== undefined)
     .sort((a, b) => b.date.localeCompare(a.date))[0]?.quantityDone ?? 0;
   const pace = quantityPace(quantityHistory);
-  const actual = dailyLogs.filter(log => log.taskId === task.id && log.date <= date).reduce((sum, log) => sum + log.hours, 0);
+  const actual = task.actualDuration ?? 0;
   const derived = deriveQuantityRemaining(done, task.quantityTotal ?? 0, actual, task.duration);
   const unit = task.quantityUnit || "件";
   const isDone = task.status === "done";
@@ -132,7 +132,8 @@ function TaskEditor({ task, date, resourceId, waiting, primary, onNotice, onComp
     const latest = useStore.getState();
     const updatedTask = latest.tasks.find(item => item.id === task.id);
     if (!updatedTask) return;
-    const actual = latest.dailyLogs.filter(log => log.taskId === task.id && log.date <= date).reduce((sum, log) => sum + log.hours, 0);
+    const actual = updatedTask.quantityTotal !== undefined ? updatedTask.actualDuration ?? 0
+      : latest.dailyLogs.filter(log => log.taskId === task.id && log.date <= date).reduce((sum, log) => sum + log.hours, 0);
     const remaining = remainingForDate(updatedTask, date, latest.dailyLogs, latest.taskStatusLogs);
     const pace = quantityPace(latest.taskStatusLogs.filter(log => log.taskId === task.id && log.date <= date));
     onNotice(updatedTask.quantityTotal !== undefined && pace !== null && pace > 0
@@ -179,8 +180,7 @@ function TaskEditor({ task, date, resourceId, waiting, primary, onNotice, onComp
           const latest = useStore.getState();
           const current = latest.tasks.find(item => item.id === task.id);
           if (!current) return;
-          const actual = latest.dailyLogs.filter(log => log.taskId === task.id && log.date <= date).reduce((sum, log) => sum + log.hours, 0);
-          const updates = quantityProgressUpdates(current, value, actual, date);
+          const updates = quantityProgressUpdates(current, value, date, latest.taskStatusLogs);
           if (updates) { latest.updateTask(task.id, updates); reportProgress(); }
         }} />
       <p className="text-xs text-slate-500">きのうまで {previousDone} {unit}</p>

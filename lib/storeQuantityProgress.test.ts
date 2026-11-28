@@ -15,7 +15,7 @@ afterEach(() => useStore.setState(initial));
 for (const actual of [0, 4]) test(`件数・残り・状態ログを一度で更新してUndoする（実績${actual}）`, async () => {
   const before = task(actual);
   useStore.setState({ tasks: [before], currentProjectId: `quantity-ready-${sequence}` });
-  const updates = quantityProgressUpdates(before, 24, actual, "2026-01-06")!;
+  const updates = quantityProgressUpdates(before, 24, "2026-01-06", [])!;
   assert.deepEqual(updates, { quantityDone: 24, remainingDuration: 6, asOfDate: "2026-01-06" });
   useStore.getState().updateTask("a", updates);
   await Promise.resolve(); endUndoGroup();
@@ -33,7 +33,7 @@ for (const actual of [0, 4]) test(`件数・残り・状態ログを一度で更
 });
 for (const actual of [0, 4]) test(`全体以上で完了（実績${actual}）と時間の手直しは件数を保持`, () => {
   useStore.setState({ tasks: [task(actual)] });
-  useStore.getState().updateTask("a", quantityProgressUpdates(task(actual), 61, actual, "2026-01-06")!);
+  useStore.getState().updateTask("a", quantityProgressUpdates(task(actual), 61, "2026-01-06", [])!);
   assert.equal(useStore.getState().tasks[0].status, "done");
   assert.equal(useStore.getState().tasks[0].progress, 100);
   assert.equal(useStore.getState().taskStatusLogs[0].quantityDone, 61);
@@ -44,7 +44,7 @@ for (const actual of [0, 4]) test(`全体以上で完了（実績${actual}）と
 });
 test("量の入力・削除は時間・状態に触れず、3項目を項目ごと削除してUndoできる", async () => {
   const before = { ...task(), quantityDone: 24, quantityUnit: "項目" };
-  useStore.setState({ tasks: [before], currentProjectId: `quantity-ready-${sequence}` });
+  useStore.setState({ tasks: [before], taskStatusLogs: [{ id: "s", taskId: "a", date: "2026-01-06", progress: 0, remainingDuration: 10, quantityDone: 24 }], currentProjectId: `quantity-ready-${sequence}` });
   await useStore.getState().applyWbsUpdates([{ taskId: "a", updates: getWbsClearUpdates(["quantity"], before) }]);
   for (const field of QUANTITY_FIELDS) assert.equal(Object.hasOwn(useStore.getState().tasks[0], field), false);
   assert.equal(useStore.getState().tasks[0].remainingDuration, 10);

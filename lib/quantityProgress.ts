@@ -39,14 +39,42 @@ export const parseQuantityInput = (text: string): Partial<Task> | null => {
 export const quantityInputText = (task: Pick<Task, "quantityTotal" | "quantityUnit">): string =>
   task.quantityTotal === undefined ? "" : `${task.quantityTotal}${task.quantityUnit ?? ""}`;
 
-export const quantityDoneForDate = (task: Task, date: string, logs: TaskStatusLog[]): number => {
-  const history = logs.filter(log => log.taskId === task.id && log.date <= date && log.quantityDone !== undefined)
-    .sort((a, b) => b.date.localeCompare(a.date));
-  if (history.length) return history[0].quantityDone!;
-  return logs.some(log => log.taskId === task.id && log.quantityDone !== undefined) ? 0 : task.quantityDone ?? 0;
+const latestQuantityLogs = (logs: TaskStatusLog[], date?: string): Map<string, TaskStatusLog> => {
+  const latest = new Map<string, TaskStatusLog>();
+  for (const log of logs) {
+    if (log.quantityDone === undefined || date !== undefined && log.date > date) continue;
+    if (!latest.has(log.taskId) || latest.get(log.taskId)!.date <= log.date) latest.set(log.taskId, log);
+  }
+  return latest;
 };
 
-export const quantityProgressUpdates = (task: Task, done: number, actual: number, date: string): (Partial<Task> & { asOfDate: string }) | null => {
-  const remaining = deriveQuantityRemaining(done, task.quantityTotal ?? 0, actual, task.duration);
+/** 選択日までの記録がなければ、タスクのキャッシュにかかわらず0件。 */
+export const quantityDoneForDate = (task: Task, date: string, logs: TaskStatusLog[]): number =>
+  latestQuantityLogs(logs, date).get(task.id)?.quantityDone ?? 0;
+
+/** 状態ログを唯一の正とする。記録がなければキャッシュ項目を持たない。 */
+export const synchronizeQuantityDone = (tasks: Task[], logs: TaskStatusLog[]): Task[] => {
+  const latest = latestQuantityLogs(logs);
+  let changed = false;
+  const result = tasks.map(task => {
+    const done = task.quantityTotal === undefined ? undefined : latest.get(task.id)?.quantityDone;
+    if (task.quantityDone === done && (done !== undefined || !Object.hasOwn(task, "quantityDone"))) return task;
+    changed = true;
+    const next = { ...task };
+    if (done === undefined) delete next.quantityDone;
+    else next.quantityDone = done;
+    return next;
+  });
+  return changed ? result : tasks;
+};
+
+export const laterQuantityConflict = (taskId: string, date: string, done: number, logs: TaskStatusLog[]): TaskStatusLog | undefined =>
+  logs.filter(log => log.taskId === taskId && log.date > date && log.quantityDone !== undefined && log.quantityDone < done)
+    .sort((a, b) => a.date.localeCompare(b.date))[0];
+
+export const quantityProgressUpdates = (task: Task, done: number, date: string, logs: TaskStatusLog[]): (Partial<Task> & { asOfDate: string }) | null => {
+  if (!Number.isSafeInteger(done) || done < 0 || task.quantityTotal === undefined) return null;
+  if (logs.some(log => log.taskId === task.id && log.date > date && log.quantityDone !== undefined)) return { quantityDone: done, asOfDate: date };
+  const remaining = deriveQuantityRemaining(done, task.quantityTotal, task.actualDuration ?? 0, task.duration);
   return remaining === null ? null : { quantityDone: done, remainingDuration: remaining, asOfDate: date };
 };

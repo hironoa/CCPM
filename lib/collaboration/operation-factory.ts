@@ -1,4 +1,4 @@
-import { OPTIONAL_TASK_FIELDS } from "./optional-fields.ts";
+import { optionalFieldsForEntity } from "./optional-fields.ts";
 import type {
   CollaborationOperation,
   CollaborationScope,
@@ -74,7 +74,7 @@ export function createUpdateOperation(
     if (EXCLUDED_FIELDS.has(field) || equal(before[field], value)) continue;
     changes[field] = SET_FIELDS.has(field) ? setDelta(before[field], value) : value;
   }
-  if (entityType === "task") for (const field of OPTIONAL_TASK_FIELDS) {
+  for (const field of optionalFieldsForEntity(entityType)) {
     if (before[field] !== undefined && (after[field] === undefined || field === "isUnestimated" && after[field] !== true)) changes[field] = null;
   }
   return createOperation(context, entityType, entityId, "update", changes);

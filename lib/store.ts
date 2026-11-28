@@ -1,4 +1,5 @@
-import { QUANTITY_FIELDS } from "./quantityProgress.ts";
+import { toLocalDateStr } from "./todayTasks.ts";
+import { QUANTITY_FIELDS, synchronizeQuantityDone, quantityProgressUpdates, laterQuantityConflict } from "./quantityProgress.ts";
 import { removeParentEstimateFlags } from "./estimateStatus.ts";
 import { create } from "zustand";
 import { normalizeAssigneeName, resolveAssigneeDraft } from "./assigneeInput.ts";
@@ -706,7 +707,7 @@ function restoreUndoSnapshot(snapshot: UndoSnapshot): void {
   const currentTasks = new Map(current.tasks.map(task => [task.id, task]));
   withoutUndoRecording(() => useStore.setState({
     ...snapshot,
-    tasks: snapshot.tasks.map(task => {
+    tasks: synchronizeQuantityDone(snapshot.tasks.map(task => {
       const currentTask = currentTasks.get(task.id);
       if (!currentTask) return task;
       const restored = { ...task };
@@ -716,7 +717,7 @@ function restoreUndoSnapshot(snapshot: UndoSnapshot): void {
         delete restored.isExpanded;
       }
       return restored;
-    }),
+    }), snapshot.taskStatusLogs),
     undoRevision: current.undoRevision + 1,
   }));
 }
@@ -730,7 +731,17 @@ function withoutRemoteUndo(action: () => void): void {
   }
 }
 
-export const useStore = create<State>((set, get) => ({
+export const useStore = create<State>((rawSet, get): State => {
+  // 全ての内部更新（読込・同期・状態ログ・版復元を含む）でログからキャッシュを導く。
+  const set = (partial: Partial<State> | ((state: State) => Partial<State>)) => rawSet(state => {
+    const changes = typeof partial === "function" ? partial(state) : partial;
+    if (!("tasks" in changes) && !("taskStatusLogs" in changes)) return changes;
+    const tasks = changes.tasks ?? state.tasks;
+    const logs = changes.taskStatusLogs ?? state.taskStatusLogs;
+    const normalized = synchronizeQuantityDone(tasks, logs);
+    return normalized === tasks ? changes : { ...changes, tasks: normalized };
+  });
+  return ({
   canUndo: false,
   canRedo: false,
   undoRevision: 0,
@@ -2325,6 +2336,38 @@ export const useStore = create<State>((set, get) => ({
       get().saveData();
       return;
     }
+    if (updates.quantityDone !== undefined) {
+      const state = get();
+      const task = state.tasks.find(item => item.id === id);
+      if (!task) return;
+      const date = updates.asOfDate || toLocalDateStr(new Date());
+      const derived = quantityProgressUpdates(task, updates.quantityDone, date, state.taskStatusLogs);
+      if (!derived) return;
+      const conflict = laterQuantityConflict(id, date, updates.quantityDone, state.taskStatusLogs);
+      if (conflict) {
+        const [, month, day] = conflict.date.split("-").map(Number);
+        notify({ tone: "warning", message: `あとの日（${month}月${day}日）の件数より多くなっています` });
+      }
+      if (derived.remainingDuration === undefined) {
+        // 過去日の件数だけを直す。現在の時間・進捗・状態と過去の時間記録は保つ。
+        set(state => {
+          const existing = state.taskStatusLogs.find(log => log.taskId === id && log.date === date);
+          const logs = existing ? state.taskStatusLogs.map(log => log === existing ? { ...log, quantityDone: updates.quantityDone } : log)
+            : [...state.taskStatusLogs, { id: uuidv4(), taskId: id, date, progress: task.progress,
+              remainingDuration: task.remainingDuration ?? task.duration, quantityDone: updates.quantityDone }];
+          return { taskStatusLogs: logs };
+        });
+        get().saveData();
+        return;
+      }
+      updates = { ...updates, ...derived };
+    }
+    const before = get().tasks.find(task => task.id === id);
+    const removing = "quantityTotal" in updates && updates.quantityTotal === undefined;
+    if (!removing && before?.quantityTotal !== undefined && "quantityUnit" in updates
+      && (before.quantityUnit || "件") !== (updates.quantityUnit || "件")) {
+      notify({ tone: "info", message: `単位を変えました。終わった件数（${before.quantityDone ?? 0}）はそのまま引き継ぎます。` });
+    }
     // 全体の件数・単位の編集と削除は時間の連動を起こさない。
     if (Object.keys(updates).length > 0 && Object.keys(updates).every(key => QUANTITY_FIELDS.some(field => field === key))) {
       set(state => ({ tasks: state.tasks.map(task => {
@@ -2332,7 +2375,10 @@ export const useStore = create<State>((set, get) => ({
         const next = { ...task, ...updates };
         for (const field of QUANTITY_FIELDS) if (next[field] === undefined) delete next[field];
         return next;
-      }) }));
+      }), ...(removing ? { taskStatusLogs: state.taskStatusLogs.map(log => {
+        if (log.taskId !== id || !Object.hasOwn(log, "quantityDone")) return log;
+        const next = { ...log }; delete next.quantityDone; return next;
+      }) } : {}) }));
       get().saveData();
       return;
     }
@@ -2492,6 +2538,10 @@ export const useStore = create<State>((set, get) => ({
         return t;
       });
 
+      if ("quantityTotal" in updates && updates.quantityTotal === undefined) newTaskStatusLogs = newTaskStatusLogs.map(log => {
+        if (log.taskId !== id) return log;
+        const next = { ...log }; delete next.quantityDone; return next;
+      });
       return { tasks: newTasks, taskStatusLogs: newTaskStatusLogs };
     });
 
@@ -3417,7 +3467,8 @@ export const useStore = create<State>((set, get) => ({
     // 親の見積は子から導出するため、親自身の印は保存しない。数値計算は変更しない。
     set({ tasks: removeParentEstimateFlags(tasks) });
   },
-}));
+  });
+});
 
 
 useStore.subscribe((state, prev) => {
