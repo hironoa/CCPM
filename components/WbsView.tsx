@@ -33,6 +33,7 @@ import {
 
 import { parseDurationInput, resolveDurationDraft } from "@/lib/durationInput";
 import { notify } from "@/lib/notifications";
+import { selectTopmostTasks } from "@/lib/wbsSelection";
 
 const formatDate = (date?: Date) => {
   if (!date) return "";
@@ -823,10 +824,17 @@ export default function WbsView() {
       return;
     }
 
+    // 行追加欄など、editingCellを持たない入力要素の標準キー操作も保つ。
+    if (target.closest("input, textarea, select") || target.isContentEditable) return;
+
     // 行操作はセル自体にフォーカスがあるときだけ処理する。
     if (target === closest && !e.nativeEvent.isComposing) {
       const selectedRows = visibleTasks.filter(({ index }) =>
         index >= (activeRect?.top ?? row) && index <= (activeRect?.bottom ?? row));
+      const selectedTopmostTasks = selectTopmostTasks(
+        useStore.getState().tasks,
+        selectedRows.map(({ task }) => task.id),
+      );
       if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key === "Enter") {
         e.preventDefault();
         const current = visibleTasks[row]?.task;
@@ -847,7 +855,7 @@ export default function WbsView() {
       }
       if (e.altKey && e.shiftKey && (e.key === "ArrowRight" || e.key === "ArrowLeft")) {
         e.preventDefault();
-        selectedRows.forEach(({ task }) => {
+        selectedTopmostTasks.forEach((task) => {
           const current = useStore.getState().tasks.find((item) => item.id === task.id);
           if (current) {
             if (e.key === "ArrowRight") handleIndent(current);
