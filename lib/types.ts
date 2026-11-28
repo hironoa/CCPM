@@ -116,6 +116,22 @@ export interface TaskStatusLog {
   date: string;
   progress: number;
   remainingDuration: number;
+  /** 残りが前の日より増えたときに、担当者が選んだ理由。朝会で読む。 */
+  remainingIncreaseReason?: string;
+}
+
+/** 朝会で決めた対策。誰が・何を・いつまでに、と済んだ日を残す。日付は YYYY-MM-DD。 */
+export interface Countermeasure {
+  id: string;
+  /** 対策の対象の作業。作業に結びつかない対策では省略。 */
+  taskId?: string;
+  action: string;
+  owner: string;
+  dueDate?: string;
+  /** 決めた日。翌日以降の朝会の最初に「済んだか」を確かめる。 */
+  createdDate: string;
+  /** 済んだ日。省略はまだ済んでいない。 */
+  doneDate?: string;
 }
 
 export interface DailyScrumRecord {

@@ -27,6 +27,7 @@ const COLLECTIONS: Array<{ field: string; entityType: string; key: string }> = [
   { field: "resources", entityType: "resource", key: "id" },
   { field: "dailyLogs", entityType: "dailyLog", key: "id" },
   { field: "taskStatusLogs", entityType: "taskStatusLog", key: "id" },
+  { field: "countermeasures", entityType: "countermeasure", key: "id" },
   { field: "feverHistory", entityType: "feverSnapshot", key: "date" },
 ];
 

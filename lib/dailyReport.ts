@@ -55,6 +55,11 @@ export const buildDailyReport = (input: DailyReportInput): string => {
     ...commentsForDate(own, date).map(comment => `・${comment.taskName}：${comment.text}`),
     ...blocked.map(task => `・${task.name}（保留）：${task.onHoldReason?.trim() || "理由は未入力"}`),
   ];
+  // 残りが増えた理由は、遅れへの対策を考える材料として日報にも残す。
+  for (const task of own) {
+    const reason = taskStatusLogs.find(log => log.taskId === task.id && log.date === date)?.remainingIncreaseReason;
+    if (reason) notes.push(`・${task.name}（残りが増えた）：${reason}`);
+  }
   const section = (lines: string[]) => lines.length ? lines.join("\n") : "・なし";
   return [
     `【日報】${day.getMonth() + 1}/${day.getDate()}（${["日", "月", "火", "水", "木", "金", "土"][day.getDay()]}）${resourceName}`,

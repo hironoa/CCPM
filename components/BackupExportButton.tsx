@@ -17,6 +17,7 @@ export function BackupExportButton({ className = defaultClassName }: { className
   const dailyLogs = useStore((state) => state.dailyLogs);
   const taskStatusLogs = useStore((state) => state.taskStatusLogs);
   const dailyScrumRecords = useStore((state) => state.dailyScrumRecords);
+  const countermeasures = useStore((state) => state.countermeasures);
   const feverHistory = useStore((state) => state.feverHistory);
   const feverZones = useStore((state) => state.feverZones);
   const bufferConfig = useStore((state) => state.bufferConfig);
@@ -42,6 +43,7 @@ export function BackupExportButton({ className = defaultClassName }: { className
         dailyLogs,
         taskStatusLogs,
         dailyScrumRecords,
+        countermeasures,
         feverHistory,
         feverZones,
         bufferConfig,

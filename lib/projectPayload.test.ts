@@ -9,6 +9,7 @@ test("workingHoursPerDayを含む共有payloadを生成する", () => {
     dailyLogs: [],
     taskStatusLogs: [],
     dailyScrumRecords: {},
+    countermeasures: [],
     feverHistory: [],
     feverZones: {
       startRed: 10,
