@@ -1,9 +1,12 @@
+import { monthlyWorkSummary, workedHoursOn } from "./workHours.ts";
 import { remainingIncreaseOn } from "./meetingAgenda.ts";
 import { quantityDoneForDate } from "./quantityProgress.ts";
-import type { DailyLog, DailyScrumRecord, Task, TaskStatusLog } from "./types.ts";
+import type { DailyLog, DailyScrumRecord, NonTaskLog, Resource, Task, TaskStatusLog } from "./types.ts";
 import { ownLeafTasks, parseLocalDate, remainingForDate, selectTodayTasks, toLocalDateStr } from "./todayTasks.ts";
 
 export interface DailyReportInput {
+  nonTaskLogs?: NonTaskLog[];
+  resources?: Resource[];
   date: string;
   resourceId: string;
   resourceName: string;
@@ -62,11 +65,19 @@ export const buildDailyReport = (input: DailyReportInput): string => {
     const reason = remainingIncreaseOn(task, date, dailyLogs, taskStatusLogs)?.reason;
     if (reason) notes.push(`・${task.name}（残りが増えた）：${reason}`);
   }
+  const nonTaskLogs = input.nonTaskLogs ?? [];
+  const nonTaskHours = nonTaskLogs.filter(log => log.resourceId === resourceId && log.date === date).reduce((sum, log) => sum + log.hours, 0);
+  const totalHours = workedHoursOn(resourceId, date, tasks, dailyLogs, nonTaskLogs);
+  const resource = input.resources?.find(item => item.id === resourceId);
+  const summary = resource ? monthlyWorkSummary({ resource, date, tasks, dailyLogs, nonTaskLogs }) : null;
+  const attendance = nonTaskHours > 0
+    ? `・稼働 ${totalHours.toFixed(1)} 時間（作業 ${(totalHours - nonTaskHours).toFixed(1)}、作業以外 ${nonTaskHours.toFixed(1)}）`
+    : `・作業時間 ${totalHours.toFixed(1)} 時間`;
   const section = (lines: string[]) => lines.length ? lines.join("\n") : "・なし";
   return [
     `【日報】${day.getMonth() + 1}/${day.getDate()}（${["日", "月", "火", "水", "木", "金", "土"][day.getDay()]}）${resourceName}`,
     "■ きょうの作業", section(workLines), "■ あしたの予定", section(nextLines),
     "■ 困りごと・コメント", section(notes), "■ 勤怠",
-    `・作業時間 ${logs.reduce((sum, log) => sum + log.hours, 0).toFixed(1)} 時間`,
+    attendance + (summary ? `（今月 ${summary.worked.toFixed(1)} / ${summary.limit} 時間）` : ""),
   ].join("\n");
 };

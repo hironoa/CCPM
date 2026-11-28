@@ -9,6 +9,7 @@ import { resolveDurationDraft } from "@/lib/durationInput";
 import { buildDailyReport, commentsForDate } from "@/lib/dailyReport";
 import { changeTodayTaskStatus, updateTodayDailyLog } from "@/lib/todayActions";
 import { formatWorkAmount, REMAINING_INCREASE_REASONS, remainingIncreaseOn } from "@/lib/meetingAgenda";
+import { monthlyWorkSummary, formatTodayWorkHours } from "@/lib/workHours";
 import { ownLeafTasks, parseLocalDate, progressMessage, remainingForDate, selectCompletedTodayTasks, selectTodayTasks, toLocalDateStr } from "@/lib/todayTasks";
 
 const inputClass = "w-full min-w-0 border-b border-slate-300 bg-transparent py-2 text-slate-800 outline-none focus:border-blue-600";
@@ -281,9 +282,31 @@ function TaskEditor({ task, date, resourceId, waiting, primary, onNotice, onComp
   </div>;
 }
 
+function NonTaskHoursField({ resourceId, date }: { resourceId: string; date: string }) {
+  const logs = useStore(state => state.nonTaskLogs);
+  const setNonTaskHours = useStore(state => state.setNonTaskHours);
+  const value = logs.find(log => log.resourceId === resourceId && log.date === date)?.hours;
+  const [draft, setDraft] = useState<string | null>(null);
+  const cancelled = useRef(false);
+  return <label className="block text-sm text-slate-700">会議やレビューなど、作業以外にかけた時間は
+    <input type="number" min={0} step="0.01" aria-label="作業以外の時間"
+      className={cn(inputClass, "mx-2 w-20")} value={draft ?? (value === undefined ? "" : String(value))}
+      onChange={event => { cancelled.current = false; setDraft(event.target.value); }}
+      onBlur={() => {
+        if (!cancelled.current && draft !== null) setNonTaskHours(resourceId, date, draft.trim() ? Number(draft) : null);
+        setDraft(null);
+      }}
+      onKeyDown={event => {
+        if (event.nativeEvent.isComposing) return;
+        if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); }
+        if (event.key === "Escape") { cancelled.current = true; setDraft(null); event.currentTarget.blur(); }
+      }} />時間
+  </label>;
+}
+
 function TodayWorkspace({ resourceId, onSwitchPerson }: { resourceId: string; onSwitchPerson: () => void }) {
   const store = useStore();
-  const { tasks, resources, dailyLogs, taskStatusLogs, dailyScrumRecords, undoRevision } = store;
+  const { tasks, resources, dailyLogs, taskStatusLogs, dailyScrumRecords, nonTaskLogs, undoRevision } = store;
   const [date, setDate] = useState(() => toLocalDateStr(new Date()));
   const [expanded, setExpanded] = useState<string | null>(null);
   const [showAllNext, setShowAllNext] = useState(false);
@@ -300,7 +323,9 @@ function TodayWorkspace({ resourceId, onSwitchPerson }: { resourceId: string; on
   const expandedTask = [...visibleNext, ...blocked].find(task => task.id === expanded);
   const primaryTaskId = expandedTask?.id ?? current?.id ?? blocked[0]?.id;
   const comments = commentsForDate(ownLeafTasks(tasks, resourceId), date);
-  const report = buildDailyReport({ date, resourceId, resourceName: resources.find(resource => resource.id === resourceId)?.name ?? "", tasks, dailyLogs, taskStatusLogs, dailyScrumRecords });
+  const report = buildDailyReport({ date, resourceId, resourceName: resources.find(resource => resource.id === resourceId)?.name ?? "", tasks, dailyLogs, taskStatusLogs, dailyScrumRecords, nonTaskLogs, resources });
+  const resource = resources.find(item => item.id === resourceId);
+  const summary = resource ? monthlyWorkSummary({ resource, date, tasks, dailyLogs, nonTaskLogs }) : null;
   const moveDate = (direction: number) => {
     const nextDate = parseLocalDate(date);
     nextDate.setDate(nextDate.getDate() + direction);
@@ -363,6 +388,12 @@ function TodayWorkspace({ resourceId, onSwitchPerson }: { resourceId: string; on
             {expanded === task.id && editor(task)}
           </li>)}</ul>
         </section>}
+        <section className="space-y-3 border-t border-slate-200 pt-5">
+          <NonTaskHoursField key={`${resourceId}:${date}:${undoRevision}`} resourceId={resourceId} date={date} />
+          {summary && <p className={cn("text-sm text-slate-700", summary.atRisk && "text-amber-600", summary.exceeded && "text-red-600")}>
+            {formatTodayWorkHours(summary)}
+          </p>}
+        </section>
         <section className="border-t border-slate-200 pt-5">
           <h2 className="mb-3 font-medium">この日に書いたひとこと</h2>
           {comments.length ? <ul className="space-y-3 text-sm">{comments.map(comment => <li className="whitespace-pre-wrap break-words" key={comment.id}>{comment.taskName}：{comment.text}</li>)}</ul>

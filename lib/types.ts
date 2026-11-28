@@ -82,7 +82,15 @@ export const getTaskPredecessorIds = (
   task: Pick<Task, "predecessors" | "resourcePredecessors">,
 ) => [...task.predecessors, ...(task.resourcePredecessors ?? [])];
 
+export interface NonTaskLog {
+  id: string;
+  resourceId: string;
+  date: string; // YYYY-MM-DD
+  hours: number;
+}
+
 export interface Resource {
+  monthlyHourLimit?: number;
   id: string;
   globalUserId?: string;
   name: string;

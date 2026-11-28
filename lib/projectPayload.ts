@@ -8,6 +8,7 @@ export type ProjectPayloadInput = Pick<
   | "taskStatusLogs"
   | "dailyScrumRecords"
   | "countermeasures"
+  | "nonTaskLogs"
   | "feverHistory"
   | "feverZones"
   | "bufferConfig"
@@ -23,6 +24,7 @@ export const buildProjectPayload = (input: ProjectPayloadInput) => ({
   taskStatusLogs: input.taskStatusLogs,
   dailyScrumRecords: input.dailyScrumRecords,
   countermeasures: input.countermeasures,
+  nonTaskLogs: input.nonTaskLogs,
   feverHistory: input.feverHistory,
   feverZones: input.feverZones,
   bufferConfig: input.bufferConfig,
