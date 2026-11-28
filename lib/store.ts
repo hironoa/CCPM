@@ -738,6 +738,7 @@ interface QuantityUpdateIntent {
   historical?: boolean;
   restore?: boolean;
   replay?: boolean;
+  remainingSpecified?: boolean;
 }
 
 /** 件数を持つ末端の状態を確定する唯一の入口。完了・再開は明示した status だけで決める。 */
@@ -780,18 +781,28 @@ function finalizeQuantityUpdate(state: State, changes: Partial<State>, intent: Q
     const overrideCleared = previous?.remainingOverridden === true && task.remainingOverridden !== true;
     const derive = !completed && !historical && !intent.replay && task.remainingOverridden !== true
       && (actualChanged || totalChanged || durationChanged || quantityChanged || resumed || overrideCleared || restoring);
+    const retainRemaining = !restoring && explicitStatus === undefined
+      && !(intent.taskId === task.id && intent.remainingSpecified === true)
+      && previous?.remainingOverridden === true && task.remainingOverridden === true
+      && previous.remainingDuration !== undefined;
     let next: Task = task;
     if (completed) next = { ...task, status: "done", progress: 100, remainingDuration: 0 };
     else {
       const derived = derive ? deriveQuantityStatus(task.quantityDone ?? 0, task.quantityTotal, task.actualDuration ?? 0, task.duration) : null;
-      const remaining = derived?.remainingDuration ?? task.remainingDuration ?? task.duration;
-      const progress = remaining <= 0 ? 99 : Math.min(99, Math.max(0, derived?.progress ?? task.progress));
+      const remaining = retainRemaining ? previous.remainingDuration! : derived?.remainingDuration ?? task.remainingDuration ?? task.duration;
+      // 設定変更では手動値と進捗を保持し、実績変更時だけ保持した残りで進捗を同期する。
+      const retainedProgress = retainRemaining && previous.actualDuration !== task.actualDuration
+        ? Math.round((task.actualDuration ?? 0) / ((task.actualDuration ?? 0) + remaining) * 100) : previous?.progress;
+      const progress = remaining <= 0 ? 99 : Math.min(99, Math.max(0,
+        retainRemaining ? retainedProgress! : derived?.progress ?? task.progress));
       const status = explicitStatus === "on_hold" || task.status === "on_hold"
         || !restoring && explicitStatus === undefined && previous?.status === "on_hold" ? "on_hold"
         : derive || remaining <= 0 || task.status === "done" ? progress > 0 ? "in_progress" : "todo" : task.status;
       next = { ...task, progress, remainingDuration: Math.max(0.01, remaining), status };
     }
-    const metricsChanged = next.progress !== task.progress || next.remainingDuration !== task.remainingDuration || next.status !== task.status;
+    // 先行する連動計算を取り消しただけなら、状態ログへの追加・過去ログの更新は不要。
+    const metricsBefore = retainRemaining ? previous : task;
+    const metricsChanged = next.progress !== metricsBefore.progress || next.remainingDuration !== metricsBefore.remainingDuration || next.status !== metricsBefore.status;
     const datedInput = intent.taskId === task.id && intent.date !== undefined;
     if (!historical && (derive || metricsChanged || datedInput)) {
       const latest = logs.filter(log => log.taskId === task.id).sort((a, b) => b.date.localeCompare(a.date))[0];
@@ -2639,7 +2650,7 @@ export const useStore = create<State>((rawSet, get): State => {
         const next = { ...log }; delete next.quantityDone; return next;
       });
       return { tasks: newTasks, taskStatusLogs: newTaskStatusLogs };
-    }, { taskId: id, status: updates.status,
+    }, { taskId: id, status: updates.status, remainingSpecified: updates.remainingDuration !== undefined && updates.quantityDone === undefined,
       date: updates.progress !== undefined || updates.remainingDuration !== undefined || updates.actualDuration !== undefined || updates.status !== undefined
         ? updates.asOfDate || toLocalDateStr(new Date()) : undefined });
 
@@ -3376,7 +3387,7 @@ export const useStore = create<State>((rawSet, get): State => {
         return t;
       });
       return { taskStatusLogs: newLogs, tasks: newTasks };
-    });
+    }, { taskId, remainingSpecified: true });
     get().recalculateSchedule(get().projectStartDate);
     // Trigger snapshot for the updated date
     get().recordFeverSnapshot(false, date);
