@@ -92,6 +92,15 @@ test("日報の困りごとに、残りが増えた理由が入る", () => {
   assert.ok(report.includes("・割り込み処理の確認（残りが増えた）：割り込みが入った"));
 });
 
+test("理由を選んだあとで残りを前の日以下に直したら、日報に「残りが増えた」を出さない", () => {
+  useStore.getState().setRemainingIncreaseReason("a", date, "割り込みが入った");
+  const task = useStore.getState().tasks.find(item => item.id === "a")!;
+  useStore.getState().updateTask("a", { remainingDuration: task.duration / 2, asOfDate: date });
+  const state = useStore.getState();
+  const report = buildDailyReport({ ...state, date, resourceId: "r", resourceName: "鈴木" });
+  assert.ok(!report.includes("残りが増えた"), report);
+});
+
 const fileAdapter = async () => {
   const files = new Map<string, string>([["workspace_meta.json", '{"projects":[]}']]);
   const handle = { name: "workspace", queryPermission: async () => "granted", getFileHandle: async (name: string) => ({
