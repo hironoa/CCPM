@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  getWbsClearUpdates,
   resolveAssigneePaste,
   resolveProgressForStatus,
   resolveStatusPaste,
@@ -64,4 +65,43 @@ test("ステータスラベルは貼り付け解決で往復する", () => {
   for (const status of statuses) {
     assert.equal(resolveStatusPaste(TASK_STATUS_LABEL[status]), status);
   }
+});
+
+test("Deleteは解除できる列だけを更新し、残工数は見積から実績を引いた数値へ戻す", () => {
+  const task = { duration: 16, actualDuration: 6 };
+  assert.deepEqual(getWbsClearUpdates(["predecessors", "assignee", "startDate", "endDate", "remainingDuration"], task), {
+    predecessors: [], resourceId: undefined, manualStartDate: undefined,
+    manualEndDate: undefined, remainingDuration: 10,
+  });
+  assert.deepEqual(task, { duration: 16, actualDuration: 6 });
+});
+test("実績が未設定なら残工数を見積へ戻す", () => {
+  assert.deepEqual(getWbsClearUpdates(["remainingDuration"], { duration: 8 }), { remainingDuration: 8 });
+});
+test("実績が見積を超えている場合は残工数を0へ戻す", () => {
+  assert.deepEqual(getWbsClearUpdates(["remainingDuration"], { duration: 8, actualDuration: 10 }), { remainingDuration: 0 });
+});
+test("名前・見積・実績・進捗・状態・操作はDeleteで変更しない", () => {
+  assert.deepEqual(getWbsClearUpdates(["name", "duration", "actualDuration", "progress", "status", "actions"], { duration: 8 }), {});
+  assert.deepEqual(getWbsClearUpdates([], { duration: 8 }), {});
+  assert.deepEqual(getWbsClearUpdates(["duration", "assignee"], { duration: 8 }), { resourceId: undefined });
+});
+
+for (const [overrides, expected] of [
+  [{ duration: 16, actualDuration: 4 }, 12],
+  [{ duration: 16 }, 14],
+  [{ actualDuration: 20 }, 0],
+] as const) {
+  test(`残工数リセットは今回の更新${JSON.stringify(overrides)}を重ねて${expected}にする`, () => {
+    const task = { duration: 8, actualDuration: 2 };
+    assert.deepEqual(getWbsClearUpdates(["remainingDuration"], task, overrides), { remainingDuration: expected });
+    assert.deepEqual(task, { duration: 8, actualDuration: 2 });
+  });
+}
+test("残工数リセットは更新値の列順に依存せず、明示的な実績0も使う", () => {
+  const task = { duration: 8, actualDuration: 2 };
+  const forward = { duration: 16, actualDuration: 4 };
+  const reverse = { actualDuration: 4, duration: 16 };
+  assert.deepEqual(getWbsClearUpdates(["remainingDuration"], task, forward), getWbsClearUpdates(["remainingDuration"], task, reverse));
+  assert.deepEqual(getWbsClearUpdates(["remainingDuration"], task, { actualDuration: 0 }), { remainingDuration: 8 });
 });

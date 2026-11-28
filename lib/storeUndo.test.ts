@@ -3,6 +3,7 @@ import { afterEach, beforeEach, test } from "node:test";
 import { endUndoGroup, setUndoGroupKeyProvider, useStore } from "./store.ts";
 import type { Task } from "./types.ts";
 import type { CollaborationOperation } from "./collaboration/types.ts";
+import { getWbsClearUpdates } from "./wbsClipboard.ts";
 import { clearNotifications, getNotifications } from "./notifications.ts";
 
 const initialState = useStore.getState();
@@ -340,4 +341,32 @@ test("undoで消えた自動スクラム記録を既存の初期化経路で再�
   assert.equal(useStore.getState().dailyScrumRecords[date], record);
   await Promise.resolve();
   assert.equal(useStore.getState().canUndo, false);
+});
+
+test("複数行の残工数リセットは状態ログも数値で更新し、1回のundoで戻る", () => {
+  useStore.setState({ tasks: useStore.getState().tasks.map(task => ({ ...task, remainingDuration: 20 })) });
+  useStore.setState({ currentProjectId: "remaining-reset" });
+  const before = structuredClone(useStore.getState().tasks);
+  const beforeLogs = structuredClone(useStore.getState().taskStatusLogs);
+  for (const id of ["a", "b"]) {
+    const task = useStore.getState().tasks.find(task => task.id === id)!;
+    useStore.getState().updateTask(id, getWbsClearUpdates(["remainingDuration", "assignee", "startDate", "endDate", "predecessors"], task));
+  }
+  for (const id of ["a", "b"]) {
+    assert.equal(useStore.getState().tasks.find(task => task.id === id)?.remainingDuration, 8);
+    assert.equal(useStore.getState().taskStatusLogs.find(log => log.taskId === id)?.remainingDuration, 8);
+  }
+  useStore.getState().undo();
+  assert.deepEqual(useStore.getState().tasks, before);
+  assert.deepEqual(useStore.getState().taskStatusLogs, beforeLogs);
+});
+test("同階層の行追加と並べ替えを1回のundoで戻せる", () => {
+  const before = structuredClone(useStore.getState().tasks);
+  useStore.getState().addTask({ name: "新しいタスク", duration: 8, parentId: before[0].parentId });
+  const added = useStore.getState().tasks.find(task => !before.some(old => old.id === task.id))!;
+  useStore.getState().reorderTask(added.id, "a", "after");
+  assert.deepEqual(useStore.getState().tasks.map(task => task.id), ["a", added.id, "b", "c"]);
+  assert.equal(useStore.getState().tasks[1].duration, 8);
+  useStore.getState().undo();
+  assert.deepEqual(useStore.getState().tasks, before);
 });

@@ -25,10 +25,15 @@ import { ConflictIndicator } from "@/components/ConflictIndicator";
 import { taskFieldsForEditor } from "@/lib/collaboration/editing-guard";
 import { TASK_STATUS_LABEL, TASK_STATUS_TEXT_CLASS } from "@/lib/taskStatus";
 import {
+  getWbsClearUpdates,
   resolveAssigneePaste,
   resolveProgressForStatus,
   resolveStatusPaste,
 } from "@/lib/wbsClipboard";
+
+import { parseDurationInput, resolveDurationDraft } from "@/lib/durationInput";
+import { notify } from "@/lib/notifications";
+import { selectTopmostTasks } from "@/lib/wbsSelection";
 
 const formatDate = (date?: Date) => {
   if (!date) return "";
@@ -97,8 +102,60 @@ const defaultColumns: ColumnDef[] = [
   { id: "actions", label: "操作", width: 100, visible: true },
 ];
 
+function DurationEditor({ task, field, row, col, hoursPerDay, initialText, onCommit, onFinish }: {
+  task: Task;
+  field: "duration" | "remainingDuration";
+  row: number;
+  col: number;
+  hoursPerDay: number;
+  initialText: string | null;
+  onCommit: (id: string, updates: Partial<Task>) => void;
+  onFinish: () => void;
+}) {
+  const [draft, setDraft] = useState(initialText ?? String(task[field] ?? Math.max(0, task.duration - (task.actualDuration || 0))));
+  const finished = useRef(false);
+  const edited = useRef(initialText !== null);
+  const commit = () => {
+    if (finished.current) return;
+    finished.current = true;
+    const resetValue = getWbsClearUpdates(["remainingDuration"], task).remainingDuration!;
+    const result = resolveDurationDraft(draft, task[field] ?? resetValue, hoursPerDay, {
+      allowZero: field === "remainingDuration",
+      resetValue,
+      edited: edited.current,
+    });
+    if (result.kind === "invalid") {
+      notify({ tone: "warning", message: "時間として読み取れませんでした", detail: "例: 8、8h、2d、0.5人日" });
+    } else if (result.kind === "update") {
+      onCommit(task.id, { [field]: result.value });
+    }
+  };
+  return <input
+    type="text"
+    inputMode="decimal"
+    data-duration-editor
+    data-row={row}
+    data-col={col}
+    autoFocus
+    onFocus={(e) => { if (initialText === null) e.target.select(); }}
+    className="w-full h-full min-h-[30px] bg-white ring-1 ring-blue-500 outline-none px-2 py-1 text-right font-mono text-sm text-slate-600"
+    value={draft}
+    onChange={(e) => { edited.current = true; setDraft(e.target.value); }}
+    onPaste={(e) => {
+      // 表側で貼り付けを適用する場合、blurやアンマウント後に下書きを送らない。
+      if (/[\t\r\n]/.test(e.clipboardData.getData("text"))) finished.current = true;
+    }}
+    onBlur={() => { commit(); onFinish(); }}
+    onKeyDown={(e) => {
+      if (e.nativeEvent.isComposing) return;
+      if (e.key === "Escape") finished.current = true;
+      else if (e.key === "Enter" || e.key === "Tab") commit();
+    }}
+  />;
+}
+
 export default function WbsView() {
-  const { tasks, resources, addTask, addTasks, updateTask, deleteTask } =
+  const { tasks, resources, addTask, addTasks, updateTask, deleteTask, workingHoursPerDay } =
     useStore();
 
   const [columns, setColumns] = useState<ColumnDef[]>(() => {
@@ -630,7 +687,7 @@ export default function WbsView() {
   );
 
   const handleIndent = (task: Task) => {
-    const siblings = tasks.filter((t) => t.parentId === task.parentId);
+    const siblings = useStore.getState().tasks.filter((t) => t.parentId === task.parentId);
     const myIndex = siblings.findIndex((t) => t.id === task.id);
     if (myIndex > 0) {
       const prevSibling = siblings[myIndex - 1];
@@ -641,7 +698,7 @@ export default function WbsView() {
 
   const handleOutdent = (task: Task) => {
     if (task.parentId) {
-      const parent = tasks.find((t) => t.id === task.parentId);
+      const parent = useStore.getState().tasks.find((t) => t.id === task.parentId);
       if (parent) {
         updateTask(task.id, { parentId: parent.parentId });
       }
@@ -652,6 +709,31 @@ export default function WbsView() {
     r: number;
     c: number;
   } | null>(null);
+
+  const [durationInitialText, setDurationInitialText] = useState<string | null>(null);
+  const beginEditing = useCallback((cell: { r: number; c: number }, initialText: string | null = null) => {
+    // 文字キー以外の開始では、前の編集の初期入力を必ず捨てる。
+    setDurationInitialText(initialText);
+    setEditingCell(cell);
+  }, []);
+  const endEditing = useCallback(() => {
+    setDurationInitialText(null);
+    setEditingCell(null);
+  }, []);
+  const [insertedTaskId, setInsertedTaskId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!insertedTaskId) return;
+    const item = visibleTasks.find(({ task }) => task.id === insertedTaskId);
+    const c = columns.filter((column) => column.visible).findIndex((column) => column.id === "name");
+    if (item && c >= 0) {
+      const cell = { r: item.index, c };
+      setSelectionStart(cell);
+      setSelectionEnd(cell);
+      beginEditing(cell);
+    }
+    setInsertedTaskId(null);
+  }, [insertedTaskId, visibleTasks, columns, beginEditing]);
 
   const wbsEditingTask = editingCell
     ? visibleTasks.find((item) => item.index === editingCell.r)?.task
@@ -692,16 +774,19 @@ export default function WbsView() {
     const isEditing = editingCell?.r === row && editingCell?.c === col;
 
     if (isEditing) {
-      if (e.key === "Enter") {
+      if (e.key === "Enter" || e.key === "Tab") {
         if (e.nativeEvent.isComposing) return;
         e.preventDefault();
-        setEditingCell(null);
-        const nextRow = row + 1;
-        setSelectionStart({ r: nextRow, c: col });
-        setSelectionEnd({ r: nextRow, c: col });
+        // blurで確定する欄を、アンマウントする前に保存する。
+        if (target instanceof HTMLInputElement || target instanceof HTMLSelectElement) target.blur();
+        endEditing();
+        const nextRow = e.key === "Enter" ? row + 1 : row;
+        const nextCol = e.key === "Tab" ? Math.max(0, col + (e.shiftKey ? -1 : 1)) : col;
+        setSelectionStart({ r: nextRow, c: nextCol });
+        setSelectionEnd({ r: nextRow, c: nextCol });
         setTimeout(() => {
           const nextEl = document.querySelector(
-            `[data-row="${nextRow}"][data-col="${col}"]`,
+            `[data-row="${nextRow}"][data-col="${nextCol}"]`,
           ) as HTMLElement;
           if (nextEl) {
             nextEl.focus({ preventScroll: true });
@@ -724,8 +809,11 @@ export default function WbsView() {
           }
         }, 0);
       } else if (e.key === "Escape") {
+        if (e.nativeEvent.isComposing) return;
         e.preventDefault();
-        setEditingCell(null);
+        target.dataset.discardDraft = "true";
+        if (target instanceof HTMLInputElement || target instanceof HTMLSelectElement) target.blur();
+        endEditing();
         setTimeout(() => {
           const el = document.querySelector(
             `[data-row="${row}"][data-col="${col}"]`,
@@ -734,6 +822,59 @@ export default function WbsView() {
         }, 0);
       }
       return;
+    }
+
+    // 行追加欄など、editingCellを持たない入力要素の標準キー操作も保つ。
+    if (target.closest("input, textarea, select") || target.isContentEditable) return;
+
+    // 行操作はセル自体にフォーカスがあるときだけ処理する。
+    if (target === closest && !e.nativeEvent.isComposing) {
+      const selectedRows = visibleTasks.filter(({ index }) =>
+        index >= (activeRect?.top ?? row) && index <= (activeRect?.bottom ?? row));
+      const selectedTopmostTasks = selectTopmostTasks(
+        useStore.getState().tasks,
+        selectedRows.map(({ task }) => task.id),
+      );
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key === "Enter") {
+        e.preventDefault();
+        const current = visibleTasks[row]?.task;
+        if (!current) return;
+        const beforeIds = new Set(useStore.getState().tasks.map((task) => task.id));
+        addTask({ name: "新しいタスク", duration: 8, parentId: current.parentId, type: "regular" });
+        const added = useStore.getState().tasks.find((task) => !beforeIds.has(task.id));
+        if (added) {
+          useStore.getState().reorderTask(added.id, current.id, "after");
+          setInsertedTaskId(added.id);
+        }
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key === "-") {
+        e.preventDefault();
+        selectedRows.forEach(({ task }) => deleteTask(task.id));
+        return;
+      }
+      if (e.altKey && e.shiftKey && (e.key === "ArrowRight" || e.key === "ArrowLeft")) {
+        e.preventDefault();
+        selectedTopmostTasks.forEach((task) => {
+          const current = useStore.getState().tasks.find((item) => item.id === task.id);
+          if (current) {
+            if (e.key === "ArrowRight") handleIndent(current);
+            else handleOutdent(current);
+          }
+        });
+        return;
+      }
+      if (e.key === "Delete" || e.key === "Backspace") {
+        e.preventDefault();
+        const visibleCols = columns.filter((column) => column.visible);
+        const ids = visibleCols.slice(activeRect?.left ?? col, (activeRect?.right ?? col) + 1).map((column) => column.id);
+        selectedRows.forEach(({ task }) => {
+          if (tasks.some((item) => item.parentId === task.id)) return;
+          const updates = getWbsClearUpdates(ids, task);
+          if (Object.keys(updates).length) updateTask(task.id, updates);
+        });
+        return;
+      }
     }
 
     let nextRow = row;
@@ -761,7 +902,7 @@ export default function WbsView() {
         : false;
       const colId = visibleCols[col]?.id;
       if (colId !== "actualDuration" && (!isParentRow || colId === "name")) {
-        setEditingCell({ r: row, c: col });
+        beginEditing({ r: row, c: col });
       }
       return;
     } else if (e.key === "Tab") {
@@ -779,7 +920,9 @@ export default function WbsView() {
         : false;
       const colId = visibleCols[col]?.id;
       if (colId !== "actualDuration" && (!isParentRow || colId === "name")) {
-        setEditingCell({ r: row, c: col });
+        const isDurationColumn = colId === "duration" || colId === "remainingDuration";
+        if (isDurationColumn) e.preventDefault();
+        beginEditing({ r: row, c: col }, isDurationColumn ? e.key : null);
       }
       return; // allow the keydown to propagate and perhaps type the character (may require deeper wiring, but mostly works)
     }
@@ -842,15 +985,19 @@ export default function WbsView() {
       case "name":
         updates.name = valStr;
         break;
-      case "duration":
-        updates.duration = Number(valStr) || 1;
+      case "duration": {
+        const value = parseDurationInput(valStr, workingHoursPerDay);
+        if (value !== null) updates.duration = value;
         break;
+      }
       case "actualDuration":
         updates.actualDuration = valStr === "" ? undefined : Number(valStr);
         break;
-      case "remainingDuration":
-        updates.remainingDuration = valStr === "" ? undefined : Number(valStr);
+      case "remainingDuration": {
+        const value = parseDurationInput(valStr, workingHoursPerDay, { allowZero: true });
+        if (valStr !== "" && value !== null) updates.remainingDuration = value;
         break;
+      }
       case "startDate":
         updates.manualStartDate = parseDateString(valStr);
         break;
@@ -891,6 +1038,8 @@ export default function WbsView() {
         break;
       }
     }
+    // 空の残工数は、全列の更新値が揃ってから計算する。
+    return colId === "remainingDuration" && valStr === "";
   };
 
   const handlePaste = (e: React.ClipboardEvent<HTMLTableSectionElement>) => {
@@ -918,6 +1067,24 @@ export default function WbsView() {
     const text = e.clipboardData.getData("text");
     if (!text) return;
 
+    if (/[\t\r\n]/.test(text)) {
+      e.preventDefault();
+      // blurで確定する先行タスク欄や追加欄も、古い入力を送らずに閉じる。
+      target.dataset.discardDraft = "true";
+      endEditing();
+      if (target instanceof HTMLInputElement || target instanceof HTMLSelectElement) target.blur();
+      const cell = { r: currentRowIndex, c: currentColIndex };
+      const tableBody = e.currentTarget;
+      setSelectionStart(cell);
+      setSelectionEnd(cell);
+      setTimeout(() => {
+        const cellElement = tableBody.querySelector<HTMLElement>(
+          `[data-row="${cell.r}"][data-col="${cell.c}"]`,
+        );
+        cellElement?.focus({ preventScroll: true });
+      }, 0);
+    }
+
     let rows = text.split("\n").map((r) => r.split("\t"));
     if (
       rows.length > 0 &&
@@ -941,10 +1108,12 @@ export default function WbsView() {
         const task = visibleTasks[r]?.task;
         if (!task || tasks.some((t) => t.parentId === task.id)) continue;
         const updates: Partial<Task> = {};
+        let resetRemaining = false;
         for (let c = activeRect.left; c <= activeRect.right; c++) {
           const colId = visibleCols[c]?.id;
-          if (colId) parsePastedValue(colId, valTrimmed, updates, task);
+          if (colId) resetRemaining = parsePastedValue(colId, valTrimmed, updates, task) || resetRemaining;
         }
+        if (resetRemaining) Object.assign(updates, getWbsClearUpdates(["remainingDuration"], task, updates));
         if (Object.keys(updates).length > 0) updateTask(task.id, updates);
       }
       return;
@@ -969,27 +1138,31 @@ export default function WbsView() {
         const task = targetWbsRow.task;
         if (tasks.some((t) => t.parentId === task.id)) return;
         const updates: Partial<Task> = {};
+        let resetRemaining = false;
 
         cols.forEach((val, cIndex) => {
           const valTrimmed = val.trim();
           const actualCol = currentColIndex + cIndex;
           const colId = visibleCols[actualCol]?.id;
-          if (colId) parsePastedValue(colId, valTrimmed, updates, task);
+          if (colId) resetRemaining = parsePastedValue(colId, valTrimmed, updates, task) || resetRemaining;
         });
 
+        if (resetRemaining) Object.assign(updates, getWbsClearUpdates(["remainingDuration"], task, updates));
         if (Object.keys(updates).length > 0) {
           updateTask(task.id, updates);
         }
       } else {
         const updates: Partial<Task> = { name: "新規タスク", duration: 8 };
+        let resetRemaining = false;
 
         cols.forEach((val, cIndex) => {
           let valTrimmed = val.trim();
           const actualCol = currentColIndex + cIndex;
           const colId = visibleCols[actualCol]?.id;
-          if (colId) parsePastedValue(colId, valTrimmed, updates);
+          if (colId) resetRemaining = parsePastedValue(colId, valTrimmed, updates) || resetRemaining;
         });
 
+        if (resetRemaining) Object.assign(updates, getWbsClearUpdates(["remainingDuration"], { duration: 8 }, updates));
         newTasksToAdd.push({ ...updates, type: "regular", parentId });
       }
     });
@@ -1101,7 +1274,13 @@ export default function WbsView() {
   const overallProgress = totalExpected > 0 ? Math.round((totalActual / totalExpected) * 100) : 0;
 
   return (
-    <div className="flex flex-col h-full bg-white select-none relative">
+    <div className="flex flex-col h-full bg-white select-none relative"
+      onMouseDownCapture={(e) => {
+        // セルのmousedownが編集欄を取り除く前に下書きを確定する。
+        const active = document.activeElement;
+        if (active instanceof HTMLInputElement && (active.hasAttribute("data-duration-editor") || active.hasAttribute("data-blur-editor")) && active !== e.target) active.blur();
+      }}
+    >
       <div
         className={`flex-1 bg-slate-50/50 p-4 sm:p-6 pb-8 relative flex flex-col min-h-0 ${resizingColId ? "select-none pointer-events-none" : ""}`}
       >
@@ -1452,7 +1631,7 @@ export default function WbsView() {
                                   editingCell?.c !== cIndex
                                 ) {
                                   handleCellMouseDown(e, index, cIndex);
-                                  setEditingCell(null);
+                                  endEditing();
                                   setTimeout(() => {
                                     const el = document.querySelector(
                                       `[data-row="${index}"][data-col="${cIndex}"]`,
@@ -1463,7 +1642,7 @@ export default function WbsView() {
                               }}
                               onDoubleClick={() => {
                                 if (!isParent || col.id === "name")
-                                  setEditingCell({ r: index, c: cIndex });
+                                  beginEditing({ r: index, c: cIndex });
                               }}
                               onMouseEnter={(e) =>
                                 handleCellMouseEnter(e, index, cIndex)
@@ -1513,7 +1692,7 @@ export default function WbsView() {
                                     data-col={cIndex}
                                     autoFocus
                                     onFocus={(e) => e.target.select()}
-                                    onBlur={() => setEditingCell(null)}
+                                    onBlur={() => endEditing()}
                                     className={`bg-white ring-1 ring-blue-500 outline-none px-1.5 py-1 min-h-[30px] h-full w-full flex-1 transition-all ${isParent ? "font-bold text-slate-800 text-sm" : "font-medium text-slate-600 text-sm"}`}
                                     value={task.name}
                                     onChange={(e) =>
@@ -1548,7 +1727,7 @@ export default function WbsView() {
                                   editingCell?.c !== cIndex
                                 ) {
                                   handleCellMouseDown(e, index, cIndex);
-                                  setEditingCell(null);
+                                  endEditing();
                                   setTimeout(() => {
                                     const el = document.querySelector(
                                       `[data-row="${index}"][data-col="${cIndex}"]`,
@@ -1557,9 +1736,9 @@ export default function WbsView() {
                                   }, 0);
                                 }
                               }}
-                              onDoubleClick={() =>
-                                setEditingCell({ r: index, c: cIndex })
-                              }
+                              onDoubleClick={() => {
+                                beginEditing({ r: index, c: cIndex });
+                              }}
                               onMouseEnter={(e) =>
                                 handleCellMouseEnter(e, index, cIndex)
                               }
@@ -1568,20 +1747,15 @@ export default function WbsView() {
                                 {!isParent ? (
                                   editingCell?.r === index &&
                                   editingCell?.c === cIndex ? (
-                                    <input
-                                      type="number"
-                                      min={1}
-                                      data-row={index}
-                                      data-col={cIndex}
-                                      autoFocus
-                                      onFocus={(e) => e.target.select()}
-                                      className="w-full h-full min-h-[30px] bg-white ring-1 ring-blue-500 outline-none px-2 py-1 text-right font-mono text-sm text-slate-600"
-                                      value={task.duration}
-                                      onChange={(e) =>
-                                        handleUpdate(task.id, {
-                                          duration: Number(e.target.value) || 1,
-                                        })
-                                      }
+                                    <DurationEditor
+                                      task={task}
+                                      field="duration"
+                                      row={index}
+                                      col={cIndex}
+                                      hoursPerDay={workingHoursPerDay}
+                                      initialText={durationInitialText}
+                                      onCommit={handleUpdate}
+                                      onFinish={() => endEditing()}
                                     />
                                   ) : (
                                     <div
@@ -1618,7 +1792,7 @@ export default function WbsView() {
                                   editingCell?.c !== cIndex
                                 ) {
                                   handleCellMouseDown(e, index, cIndex);
-                                  setEditingCell(null);
+                                  endEditing();
                                   setTimeout(() => {
                                     const el = document.querySelector(
                                       `[data-row="${index}"][data-col="${cIndex}"]`,
@@ -1668,7 +1842,7 @@ export default function WbsView() {
                                   editingCell?.c !== cIndex
                                 ) {
                                   handleCellMouseDown(e, index, cIndex);
-                                  setEditingCell(null);
+                                  endEditing();
                                   setTimeout(() => {
                                     const el = document.querySelector(
                                       `[data-row="${index}"][data-col="${cIndex}"]`,
@@ -1679,7 +1853,7 @@ export default function WbsView() {
                               }}
                               onDoubleClick={() => {
                                 if (!isParent)
-                                  setEditingCell({ r: index, c: cIndex });
+                                  beginEditing({ r: index, c: cIndex });
                               }}
                               onMouseEnter={(e) =>
                                 handleCellMouseEnter(e, index, cIndex)
@@ -1689,29 +1863,15 @@ export default function WbsView() {
                                 {!isParent ? (
                                   editingCell?.r === index &&
                                   editingCell?.c === cIndex ? (
-                                    <input
-                                      type="number"
-                                      min={0}
-                                      data-row={index}
-                                      data-col={cIndex}
-                                      autoFocus
-                                      onFocus={(e) => e.target.select()}
-                                      className="w-full h-full min-h-[30px] bg-white ring-1 ring-blue-500 outline-none px-2 py-1 text-right font-mono text-sm text-slate-600"
-                                      value={
-                                        task.remainingDuration !== undefined
-                                          ? task.remainingDuration
-                                          : Math.max(
-                                              0,
-                                              task.duration -
-                                                (task.actualDuration || 0),
-                                            )
-                                      }
-                                      onChange={(e) =>
-                                        handleUpdate(task.id, {
-                                          remainingDuration:
-                                            Number(e.target.value) || 0,
-                                        })
-                                      }
+                                    <DurationEditor
+                                      task={task}
+                                      field="remainingDuration"
+                                      row={index}
+                                      col={cIndex}
+                                      hoursPerDay={workingHoursPerDay}
+                                      initialText={durationInitialText}
+                                      onCommit={handleUpdate}
+                                      onFinish={() => endEditing()}
                                     />
                                   ) : (
                                     <div
@@ -1767,7 +1927,7 @@ export default function WbsView() {
                                   editingCell?.c !== cIndex
                                 ) {
                                   handleCellMouseDown(e, index, cIndex);
-                                  setEditingCell(null);
+                                  endEditing();
                                   setTimeout(() => {
                                     const el = document.querySelector(
                                       `[data-row="${index}"][data-col="${cIndex}"]`,
@@ -1777,7 +1937,7 @@ export default function WbsView() {
                                 }
                               }}
                               onDoubleClick={() =>
-                                setEditingCell({ r: index, c: cIndex })
+                                beginEditing({ r: index, c: cIndex })
                               }
                               onMouseEnter={(e) =>
                                 handleCellMouseEnter(e, index, cIndex)
@@ -1793,13 +1953,10 @@ export default function WbsView() {
                                     autoFocus
                                     className="bg-white ring-1 ring-blue-500 outline-none w-full h-full min-h-[30px] px-2 py-1 text-slate-800 text-[11px] font-mono text-left"
                                     defaultValue={predsStr}
-                                    onKeyDown={(e) => {
-                                      if (e.key === "Enter") {
-                                        e.currentTarget.blur();
-                                      }
-                                    }}
+                                    data-blur-editor
                                     onBlur={(e) => {
-                                      setEditingCell(null);
+                                      endEditing();
+                                      if (e.currentTarget.dataset.discardDraft === "true") return;
                                       const parts = e.target.value
                                         .split(",")
                                         .map((s) => s.trim())
@@ -1850,7 +2007,7 @@ export default function WbsView() {
                                   editingCell?.c !== cIndex
                                 ) {
                                   handleCellMouseDown(e, index, cIndex);
-                                  setEditingCell(null);
+                                  endEditing();
                                   setTimeout(() => {
                                     const el = document.querySelector(
                                       `[data-row="${index}"][data-col="${cIndex}"]`,
@@ -1860,7 +2017,7 @@ export default function WbsView() {
                                 }
                               }}
                               onDoubleClick={() =>
-                                setEditingCell({ r: index, c: cIndex })
+                                beginEditing({ r: index, c: cIndex })
                               }
                               onMouseEnter={(e) =>
                                 handleCellMouseEnter(e, index, cIndex)
@@ -1880,7 +2037,7 @@ export default function WbsView() {
                                         resourceId: e.target.value || undefined,
                                       })
                                     }
-                                    onBlur={() => setEditingCell(null)}
+                                    onBlur={() => endEditing()}
                                   >
                                     <option value="">未割当</option>
                                     {resources.map((res) => (
@@ -1931,7 +2088,7 @@ export default function WbsView() {
                                   editingCell?.c !== cIndex
                                 ) {
                                   handleCellMouseDown(e, index, cIndex);
-                                  setEditingCell(null);
+                                  endEditing();
                                   setTimeout(() => {
                                     const el = document.querySelector(
                                       `[data-row="${index}"][data-col="${cIndex}"]`,
@@ -1941,7 +2098,7 @@ export default function WbsView() {
                                 }
                               }}
                               onDoubleClick={() =>
-                                setEditingCell({ r: index, c: cIndex })
+                                beginEditing({ r: index, c: cIndex })
                               }
                               onMouseEnter={(e) =>
                                 handleCellMouseEnter(e, index, cIndex)
@@ -1976,7 +2133,7 @@ export default function WbsView() {
                                       ),
                                     })
                                   }
-                                  onBlur={() => setEditingCell(null)}
+                                  onBlur={() => endEditing()}
                                 />
                               ) : (
                                 <div
@@ -2008,7 +2165,7 @@ export default function WbsView() {
                                   editingCell?.c !== cIndex
                                 ) {
                                   handleCellMouseDown(e, index, cIndex);
-                                  setEditingCell(null);
+                                  endEditing();
                                   setTimeout(() => {
                                     const el = document.querySelector(
                                       `[data-row="${index}"][data-col="${cIndex}"]`,
@@ -2018,7 +2175,7 @@ export default function WbsView() {
                                 }
                               }}
                               onDoubleClick={() =>
-                                setEditingCell({ r: index, c: cIndex })
+                                beginEditing({ r: index, c: cIndex })
                               }
                               onMouseEnter={(e) =>
                                 handleCellMouseEnter(e, index, cIndex)
@@ -2053,7 +2210,7 @@ export default function WbsView() {
                                       ),
                                     })
                                   }
-                                  onBlur={() => setEditingCell(null)}
+                                  onBlur={() => endEditing()}
                                 />
                               ) : (
                                 <div
@@ -2083,7 +2240,7 @@ export default function WbsView() {
                                   editingCell?.c !== cIndex
                                 ) {
                                   handleCellMouseDown(e, index, cIndex);
-                                  setEditingCell(null);
+                                  endEditing();
                                   setTimeout(() => {
                                     const el = document.querySelector(
                                       `[data-row="${index}"][data-col="${cIndex}"]`,
@@ -2093,7 +2250,7 @@ export default function WbsView() {
                                 }
                               }}
                               onDoubleClick={() =>
-                                setEditingCell({ r: index, c: cIndex })
+                                beginEditing({ r: index, c: cIndex })
                               }
                               onMouseEnter={(e) =>
                                 handleCellMouseEnter(e, index, cIndex)
@@ -2162,7 +2319,7 @@ export default function WbsView() {
                                   editingCell?.c !== cIndex
                                 ) {
                                   handleCellMouseDown(e, index, cIndex);
-                                  setEditingCell(null);
+                                  endEditing();
                                   setTimeout(() => {
                                     const el = document.querySelector(
                                       `[data-row="${index}"][data-col="${cIndex}"]`,
@@ -2172,7 +2329,7 @@ export default function WbsView() {
                                 }
                               }}
                               onDoubleClick={() =>
-                                setEditingCell({ r: index, c: cIndex })
+                                beginEditing({ r: index, c: cIndex })
                               }
                               onMouseEnter={(e) =>
                                 handleCellMouseEnter(e, index, cIndex)
@@ -2196,7 +2353,7 @@ export default function WbsView() {
                                       ),
                                     });
                                   }}
-                                  onBlur={() => setEditingCell(null)}
+                                  onBlur={() => endEditing()}
                                 >
                                   <option value="todo">未着手</option>
                                   <option value="in_progress">進行中</option>
@@ -2238,7 +2395,7 @@ export default function WbsView() {
                                   onClick={() => handleOutdent(task)}
                                   disabled={!canOutdent}
                                   className={`p-1 rounded mx-0.5 ${canOutdent ? "text-slate-400 hover:text-blue-600 hover:bg-blue-50" : "text-slate-200 cursor-not-allowed"}`}
-                                  title="レベルを上げる (親から外す)"
+                                  title="レベルを上げる (親から外す) (Alt+Shift+←)"
                                 >
                                   <Outdent className="w-3.5 h-3.5" />
                                 </button>
@@ -2246,7 +2403,7 @@ export default function WbsView() {
                                   onClick={() => handleIndent(task)}
                                   disabled={!canIndent}
                                   className={`p-1 rounded mx-0.5 ${canIndent ? "text-slate-400 hover:text-blue-600 hover:bg-blue-50" : "text-slate-200 cursor-not-allowed"}`}
-                                  title="レベルを下げる (上のタスクの子にする)"
+                                  title="レベルを下げる (上のタスクの子にする) (Alt+Shift+→)"
                                 >
                                   <Indent className="w-3.5 h-3.5" />
                                 </button>
@@ -2268,7 +2425,7 @@ export default function WbsView() {
                                 <button
                                   onClick={() => deleteTask(task.id)}
                                   className="p-1 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded mx-0.5"
-                                  title="削除"
+                                  title="削除 (Ctrl+- / ⌘+-)"
                                 >
                                   <Trash2 className="w-3.5 h-3.5" />
                                 </button>
@@ -2325,7 +2482,12 @@ export default function WbsView() {
                               setSelectionEnd(null);
                             }}
                             onKeyDown={(e) => {
-                              if (e.key === "Enter") {
+                              if (e.nativeEvent.isComposing) return;
+                              if (e.key === "Escape") {
+                                e.preventDefault();
+                                e.currentTarget.dataset.discardDraft = "true";
+                                e.currentTarget.blur();
+                              } else if (e.key === "Enter") {
                                 const val = e.currentTarget.value;
                                 if (val.trim()) {
                                   addTask({
@@ -2338,6 +2500,11 @@ export default function WbsView() {
                               }
                             }}
                             onBlur={(e) => {
+                              if (e.currentTarget.dataset.discardDraft === "true") {
+                                delete e.currentTarget.dataset.discardDraft;
+                                e.currentTarget.value = "";
+                                return;
+                              }
                               const val = e.currentTarget.value;
                               if (val.trim()) {
                                 addTask({

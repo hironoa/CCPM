@@ -1,5 +1,5 @@
 import { TASK_STATUS_LABEL } from "./taskStatus.ts";
-import type { TaskStatus } from "./types.ts";
+import type { Task, TaskStatus } from "./types.ts";
 
 interface AssigneeResource {
   id: string;
@@ -34,4 +34,24 @@ export const resolveProgressForStatus = (
   return currentProgress === 100 || currentProgress === 0
     ? 50
     : currentProgress;
+};
+
+/** Deleteで空にできる列だけの更新を作る。 */
+export const getWbsClearUpdates = (
+  columns: readonly string[],
+  task: Pick<Task, "duration" | "actualDuration">,
+  overrides: Partial<Pick<Task, "duration" | "actualDuration">> = {},
+): Partial<Task> => {
+  const updates: Partial<Task> = {};
+  for (const column of columns) {
+    switch (column) {
+      case "predecessors": updates.predecessors = []; break;
+      case "assignee": updates.resourceId = undefined; break;
+      case "startDate": updates.manualStartDate = undefined; break;
+      case "endDate": updates.manualEndDate = undefined; break;
+      // 未設定は状態ログと食い違うため、既定値の数値へ戻す。
+      case "remainingDuration": updates.remainingDuration = Math.max(0, (overrides.duration ?? task.duration) - (overrides.actualDuration ?? task.actualDuration ?? 0)); break;
+    }
+  }
+  return updates;
 };
