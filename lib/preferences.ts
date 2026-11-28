@@ -3,6 +3,7 @@ import { v4 as uuidv4 } from "uuid";
 export type PreferenceView =
   | "today"
   | "meeting"
+  | "watch"
   | "dashboard"
   | "wbs"
   | "gantt"
