@@ -11,6 +11,7 @@ let saves = 0;
 const createTask = (id: string): Task => ({
   id, name: id, duration: 8, status: "todo", type: "regular",
   predecessors: [], resourcePredecessors: [], progress: 0,
+  actualDuration: 0, remainingDuration: 8,
   startDate: new Date(2026, 0, 5), endDate: new Date(2026, 0, 6),
 });
 
@@ -262,4 +263,81 @@ test("undo直後の同じ入力キーでの編集は新しい1手になる", asy
   assert.equal(useStore.getState().canRedo, false);
   useStore.getState().undo();
   assert.equal(useStore.getState().tasks[0].name, "a");
+});
+
+
+test("undo後の展開変更はredoを消さず、redoも展開状態を保つ", async () => {
+  useStore.getState().updateTask("a", { name: "変更後" });
+  await Promise.resolve();
+  useStore.getState().undo();
+  useStore.getState().updateTask("a", { isExpanded: false });
+  await Promise.resolve();
+  assert.equal(useStore.getState().canRedo, true);
+  useStore.getState().redo();
+  assert.equal(useStore.getState().tasks[0].name, "変更後");
+  assert.equal(useStore.getState().tasks[0].isExpanded, false);
+});
+
+test("展開状態だけの変更はundo履歴を作らない", async () => {
+  useStore.getState().updateTask("a", { isExpanded: false });
+  await Promise.resolve();
+  assert.equal(useStore.getState().tasks[0].isExpanded, false);
+  assert.equal(useStore.getState().canUndo, false);
+});
+
+test("名前変更のundoは復元直前の展開状態を保つ", async () => {
+  useStore.getState().updateTask("a", { name: "変更後" });
+  await Promise.resolve();
+  useStore.getState().updateTask("a", { isExpanded: false });
+  await Promise.resolve();
+  useStore.getState().undo();
+  assert.equal(useStore.getState().tasks[0].name, "a");
+  assert.equal(useStore.getState().tasks[0].isExpanded, false);
+  assert.equal(useStore.getState().canUndo, false);
+});
+
+test("復元したundoとredoだけがundoRevisionを1ずつ増やす", async () => {
+  assert.equal(useStore.getState().undoRevision, 0);
+  useStore.getState().undo();
+  assert.equal(useStore.getState().undoRevision, 0);
+  useStore.getState().updateTask("a", { name: "変更後" });
+  await Promise.resolve();
+  useStore.getState().undo();
+  assert.equal(useStore.getState().undoRevision, 1);
+  useStore.getState().undo();
+  assert.equal(useStore.getState().undoRevision, 1);
+  useStore.getState().redo();
+  assert.equal(useStore.getState().undoRevision, 2);
+  useStore.getState().redo();
+  assert.equal(useStore.getState().undoRevision, 2);
+});
+
+test("undoRevisionだけの変更はundo履歴に影響しない", async () => {
+  useStore.setState({ undoRevision: 1 });
+  await Promise.resolve();
+  assert.equal(useStore.getState().canUndo, false);
+  useStore.getState().updateTask("a", { name: "変更後" });
+  await Promise.resolve();
+  useStore.setState({ undoRevision: 2 });
+  await Promise.resolve();
+  assert.equal(useStore.getState().canUndo, true);
+  useStore.getState().undo();
+  assert.equal(useStore.getState().tasks[0].name, "a");
+  assert.equal(useStore.getState().undoRevision, 3);
+  assert.equal(useStore.getState().canUndo, false);
+});
+
+test("undoで消えた自動スクラム記録を既存の初期化経路で再生成できる", async () => {
+  const date = "2026-01-05";
+  useStore.getState().updateTask("a", { name: "変更後" });
+  await Promise.resolve();
+  useStore.getState().getOrCreateDailyScrumRecord(date);
+  assert.ok(useStore.getState().dailyScrumRecords[date]);
+  useStore.getState().undo();
+  assert.equal(useStore.getState().dailyScrumRecords[date], undefined);
+  const record = useStore.getState().getOrCreateDailyScrumRecord(date);
+  assert.equal(record.date, date);
+  assert.equal(useStore.getState().dailyScrumRecords[date], record);
+  await Promise.resolve();
+  assert.equal(useStore.getState().canUndo, false);
 });

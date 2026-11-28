@@ -123,6 +123,7 @@ export interface SaveFailure {
 export interface State {
   canUndo: boolean;
   canRedo: boolean;
+  undoRevision: number;
   undo: () => void;
   redo: () => void;
   globalUsers: GlobalUser[];
@@ -624,7 +625,7 @@ function clearUndoHistory(): void {
 
 function flushUndoSnapshot(): void {
   if (!pendingUndoSnapshot) return;
-  if (!sameUndoValue(pendingUndoSnapshot, pickUndoSnapshot(useStore.getState()))) {
+  if (!sameUndoSnapshot(pendingUndoSnapshot, pickUndoSnapshot(useStore.getState()))) {
     const key = undoGroupKeyProvider?.() ?? null;
     if (key === null || key !== lastUndoGroupKey) {
       undoHistory.push(pendingUndoSnapshot);
@@ -670,25 +671,59 @@ function sameUndoValue(left: unknown, right: unknown): boolean {
   return [...keys].every(key => sameUndoValue(a[key], b[key]));
 }
 
+// 展開状態は表示設定なので、タスクの編集内容の比較からだけ除く。
+function sameUndoSnapshot(left: UndoSnapshot, right: UndoSnapshot): boolean {
+  const normalize = (snapshot: UndoSnapshot): UndoSnapshot => ({
+    ...snapshot,
+    tasks: snapshot.tasks.map(task => {
+      const data = { ...task };
+      delete data.isExpanded;
+      return data;
+    }),
+  });
+  return sameUndoValue(normalize(left), normalize(right));
+}
+
+function restoreUndoSnapshot(snapshot: UndoSnapshot): void {
+  const current = useStore.getState();
+  const currentTasks = new Map(current.tasks.map(task => [task.id, task]));
+  withoutUndoRecording(() => useStore.setState({
+    ...snapshot,
+    tasks: snapshot.tasks.map(task => {
+      const currentTask = currentTasks.get(task.id);
+      if (!currentTask) return task;
+      const restored = { ...task };
+      if (Object.hasOwn(currentTask, "isExpanded")) {
+        restored.isExpanded = currentTask.isExpanded;
+      } else {
+        delete restored.isExpanded;
+      }
+      return restored;
+    }),
+    undoRevision: current.undoRevision + 1,
+  }));
+}
+
 function withoutRemoteUndo(action: () => void): void {
   const before = pickUndoSnapshot(useStore.getState());
   try {
     withoutUndoRecording(action);
   } finally {
-    if (!sameUndoValue(before, pickUndoSnapshot(useStore.getState()))) clearUndoHistory();
+    if (!sameUndoSnapshot(before, pickUndoSnapshot(useStore.getState()))) clearUndoHistory();
   }
 }
 
 export const useStore = create<State>((set, get) => ({
   canUndo: false,
   canRedo: false,
+  undoRevision: 0,
   undo: () => {
     if (undoSuppressionDepth > 0) return;
     flushUndoSnapshot();
     endUndoGroup();
     const snapshot = undoHistory.undo(pickUndoSnapshot(get()));
     if (!snapshot) return;
-    withoutUndoRecording(() => set(snapshot));
+    restoreUndoSnapshot(snapshot);
     updateUndoAvailability();
     get().saveData();
     notify({ tone: "info", message: "元に戻しました" });
@@ -699,7 +734,7 @@ export const useStore = create<State>((set, get) => ({
     endUndoGroup();
     const snapshot = undoHistory.redo(pickUndoSnapshot(get()));
     if (!snapshot) return;
-    withoutUndoRecording(() => set(snapshot));
+    restoreUndoSnapshot(snapshot);
     updateUndoAvailability();
     get().saveData();
     notify({ tone: "info", message: "やり直しました" });
