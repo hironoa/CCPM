@@ -54,3 +54,9 @@ test("WBSとガントの表示列を共有taskフィールドへ対応付ける"
   assert.deepEqual(taskFieldsForEditor("gantt", "progress"), ["progress", "status"]);
   assert.deepEqual(taskFieldsForEditor("gantt", "remaining"), ["remainingDuration"]);
 });
+
+test("WBS見積セルの編集中は印だけの遠隔確定も保留する", () => {
+  const fields = new Set(taskFieldsForEditor("wbs", "duration").map((field) => editingFieldKey("task", "t1", field)));
+  const result = partitionRemoteOperations([operation("confirm", "t1", { isUnestimated: null })], fields);
+  assert.equal(result.deferred.length, 1);
+});

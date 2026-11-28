@@ -73,5 +73,9 @@ export function createUpdateOperation(
     if (EXCLUDED_FIELDS.has(field) || equal(before[field], value)) continue;
     changes[field] = SET_FIELDS.has(field) ? setDelta(before[field], value) : value;
   }
+  // undefined はJSONで消えるため、この省略可能な印の削除は null で運ぶ。
+  if (entityType === "task" && before.isUnestimated === true && after.isUnestimated !== true) {
+    changes.isUnestimated = null;
+  }
   return createOperation(context, entityType, entityId, "update", changes);
 }

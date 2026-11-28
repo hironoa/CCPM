@@ -1,6 +1,7 @@
+import { removeParentEstimateFlags } from "./estimateStatus.ts";
 import { create } from "zustand";
 import { normalizeAssigneeName, resolveAssigneeDraft } from "./assigneeInput.ts";
-import type { TaskImportRow } from "./taskImport.ts";
+import type { TaskImportRow, TaskImportParseResult } from "./taskImport.ts";
 import { UndoHistory } from "./undoHistory.ts";
 import { v4 as uuidv4 } from "uuid";
 // ドメイン型とカレンダー計算は lib/types.ts と lib/scheduling/calendar.ts へ移した。
@@ -250,7 +251,7 @@ export interface State {
   deleteTask: (id: string) => void;
   autoSchedule: (options?: { reduceEstimateRatio?: number }) => void;
   applyWbsUpdates: (entries: { taskId?: string; updates: Partial<Task>; assigneeName?: string }[]) => Promise<number>;
-  importTaskRows: (rows: TaskImportRow[], mode: "append" | "replace") => Promise<void>;
+  importTaskRows: (rows: TaskImportRow[], mode: "append" | "replace", durationIssues?: TaskImportParseResult["durationIssues"]) => Promise<void>;
   addResource: (resource: Partial<Resource>) => void;
   updateResource: (id: string, updates: Partial<Resource>) => void;
   deleteResource: (id: string) => void;
@@ -2255,6 +2256,7 @@ export const useStore = create<State>((set, get) => ({
       id: uuidv4(),
       name: task.name || "New Task",
       duration: task.duration || 1,
+      ...(task.isUnestimated === true ? { isUnestimated: true } : {}),
       status: task.status || "todo",
       type: task.type || "regular",
       predecessors: task.predecessors || [],
@@ -2278,6 +2280,7 @@ export const useStore = create<State>((set, get) => ({
       id: uuidv4(),
       name: task.name || "New Task",
       duration: task.duration || 1,
+      ...(task.isUnestimated === true ? { isUnestimated: true } : {}),
       status: task.status || "todo",
       type: task.type || "regular",
       predecessors: task.predecessors || [],
@@ -2303,6 +2306,21 @@ export const useStore = create<State>((set, get) => ({
   },
 
   updateTask: (id, updates) => {
+    // 印のみの操作では、工数・進捗・状態の連動や日程再計算を行わない。
+    if (Object.keys(updates).length === 1 && "isUnestimated" in updates) {
+      const task = get().tasks.find((item) => item.id === id);
+      const marked = updates.isUnestimated === true && !get().tasks.some((item) => item.parentId === id);
+      if (!task || (marked ? task.isUnestimated === true : !("isUnestimated" in task))) return;
+      set((state) => ({ tasks: state.tasks.map((item) => {
+        if (item.id !== id) return item;
+        const next = { ...item };
+        if (marked) next.isUnestimated = true;
+        else delete next.isUnestimated;
+        return next;
+      }) }));
+      get().saveData();
+      return;
+    }
     // WBS・PERT・ガントなど、どの編集経路でも変更前に循環を拒否する。
     if (updates.predecessors || updates.resourcePredecessors) {
       try {
@@ -2440,6 +2458,8 @@ export const useStore = create<State>((set, get) => ({
           delete filteredUpdates.asOfDate;
 
           let finalTask = { ...t, ...filteredUpdates };
+          if (("isUnestimated" in updates && updates.isUnestimated !== true)
+            || updates.duration !== undefined) delete finalTask.isUnestimated;
 
           // 「手動で状態を変える操作」では computeTaskStatus を呼ばず、入力された値を尊重する
           if (newProgress !== undefined) finalTask.progress = newProgress;
@@ -2735,7 +2755,13 @@ export const useStore = create<State>((set, get) => ({
       const hasChanges = Object.entries(entry.updates).some(([key, value]) =>
         JSON.stringify(task[key as keyof Task]) !== JSON.stringify(value));
       // フィールドの有無で連動計算が変わるため、差分がある行は全フィールドを渡す。
-      return hasChanges ? { id: task.id, updates: entry.updates } : null;
+      // 同じ見積を確定しただけなら、duration の連動計算を起こさず印だけを外す。
+      const onlyEstimateConfirmation = "isUnestimated" in entry.updates
+        && entry.updates.isUnestimated === undefined
+        && Object.entries(entry.updates).every(([key, value]) => key === "isUnestimated"
+          || JSON.stringify(task[key as keyof Task]) === JSON.stringify(value));
+      return hasChanges ? { id: task.id, updates: onlyEstimateConfirmation
+        ? { isUnestimated: undefined } : entry.updates } : null;
     });
     for (const change of changes) {
       if (change && Object.keys(change.updates).length) get().updateTask(change.id, change.updates);
@@ -2746,7 +2772,8 @@ export const useStore = create<State>((set, get) => ({
     return added;
   },
 
-  importTaskRows: async (rows, mode) => {
+  importTaskRows: async (rows, mode, durationIssues = []) => {
+    const unestimatedRows = new Set(durationIssues.map((issue) => issue.rowIndex));
     if (!rows.length) throw new Error("取り込めるタスクの行がありません。");
     const initial = get();
     let projectChanged = false;
@@ -2779,13 +2806,14 @@ export const useStore = create<State>((set, get) => ({
       const idMap = new Map<string, string>();
       for (const row of rows) if (!idMap.has(row.no)) idMap.set(row.no, uuidv4());
       const usedIds = new Set<string>();
-      const imported: Task[] = rows.map((row) => {
+      const imported: Task[] = rows.map((row, rowIndex) => {
         let id = idMap.get(row.no)!;
         if (usedIds.has(id)) id = uuidv4();
         usedIds.add(id);
         const { name, duration, actualDuration } = row;
         return {
           id, name, duration, actualDuration, type: "regular",
+          ...(unestimatedRows.has(rowIndex) ? { isUnestimated: true } : {}),
           status: actualDuration >= duration ? "done" : actualDuration > 0 ? "in_progress" : "todo",
           progress: duration > 0 ? Math.min(100, Math.round(actualDuration / duration * 100)) : 0,
           remainingDuration: Math.max(0, duration - actualDuration),
@@ -3365,7 +3393,8 @@ export const useStore = create<State>((set, get) => ({
       });
       return;
     }
-    set({ tasks });
+    // 親の見積は子から導出するため、親自身の印は保存しない。数値計算は変更しない。
+    set({ tasks: removeParentEstimateFlags(tasks) });
   },
 }));
 

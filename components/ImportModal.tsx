@@ -64,7 +64,7 @@ export default function ImportModal({ isOpen, initialText = "", onClose }: {
     setBusy(true);
     setError(null);
     try {
-      await useStore.getState().importTaskRows(preview.rows, tasks.length ? importMode : "append");
+      await useStore.getState().importTaskRows(preview.rows, tasks.length ? importMode : "append", preview.durationIssues);
       onClose();
     } catch (error: unknown) {
       setError(error instanceof Error ? error.message : "取り込みに失敗しました。");

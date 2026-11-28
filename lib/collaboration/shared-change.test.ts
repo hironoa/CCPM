@@ -127,3 +127,38 @@ test("選択した競合候補をresolve操作へ変換する", () => {
   assert.deepEqual(operation.changes, { name: "B" });
   assert.equal(operation.generation, 1);
 });
+
+test("未見積もりの付与と項目削除をJSON通信後も差分・マージできる", () => {
+  let sequence = 0;
+  const context = { actorId: "u1", deviceId: "d1", projectId: "p1", revision: {}, nextSequence: () => ++sequence };
+  const before = { tasks: [{ id: "a", duration: 8 }] };
+  const marked = { tasks: [{ id: "a", duration: 8, isUnestimated: true }] };
+  const add = diffProjectData(context, before, marked);
+  assert.equal(add.length, 1);
+  assert.equal(add[0].changes.isUnestimated, true);
+  const added = applyProjectOperations(before, JSON.parse(JSON.stringify(add)));
+  assert.deepEqual(added.data.tasks, marked.tasks);
+  for (const cleared of [before, { tasks: [{ id: "a", duration: 8, isUnestimated: undefined }] }]) {
+    const remove = diffProjectData(context, marked, cleared);
+    assert.equal(remove.length, 1);
+    assert.equal(remove[0].changes.isUnestimated, null);
+    const result = applyProjectOperations(marked, JSON.parse(JSON.stringify(remove)));
+    assert.deepEqual(result.data.tasks, before.tasks);
+  }
+});
+
+test("未見積もりの削除と付与の同時変更は競合になり、削除の選択を通信できる", () => {
+  let sequence = 0;
+  const context = { actorId: "u1", deviceId: "d1", projectId: "p1", revision: {}, nextSequence: () => ++sequence };
+  const before = { tasks: [{ id: "a", isUnestimated: true }] };
+  const remove = diffProjectData(context, before, { tasks: [{ id: "a" }] })[0];
+  const add = { ...remove, operationId: "other", deviceId: "d2", changes: { isUnestimated: true } };
+  const result = applyProjectOperations(before, JSON.parse(JSON.stringify([remove, add])));
+  assert.equal(result.conflicts.length, 1);
+  assert.equal(result.conflicts[0].field, "isUnestimated");
+  const resolve = createConflictResolutionOperation({ conflict: result.conflicts[0], selectedOperationId: remove.operationId,
+    context: { ...context, revision: result.revision } });
+  const resolved = applyProjectOperations(before, JSON.parse(JSON.stringify([remove, add, resolve])));
+  assert.deepEqual(resolved.data.tasks, [{ id: "a" }]);
+  assert.equal(resolved.conflicts.length, 0);
+});
