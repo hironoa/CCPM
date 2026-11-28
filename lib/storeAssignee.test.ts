@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
 import { useStore } from "./store.ts";
+import { parseTaskImportTsv } from "./taskImport.ts";
+import { useImportUiStore } from "./importUiStore.ts";
 import type { Task } from "./types.ts";
 
 const initial = useStore.getState();
@@ -192,4 +194,111 @@ test("登録待ち中に別の行を追加しても、taskIdのないエント�
   const added = state.tasks.find((item) => item.name === "貼り付けた新規行");
   assert.ok(added);
   assert.equal(added.resourceId, state.resources.find((resource) => resource.name === "Alice")?.id);
+});
+
+
+test("取り込みのタスクと担当者を1回のUndoで戻し、全体の利用者と紐づける", async () => {
+  const before = structuredClone({ tasks: useStore.getState().tasks, resources: useStore.getState().resources });
+  await useStore.getState().importTaskRows(parseTaskImportTsv("タスク名\t担当\n調査\t佐藤").rows, "append");
+  const state = useStore.getState();
+  assert.equal(state.tasks.length, 3);
+  assert.equal(state.resources[0].globalUserId, "user-1");
+  assert.equal(state.resources[0].capacity, 6);
+  assert.equal(state.resources[0].productivity, 1);
+  assert.equal(state.tasks.at(-1)?.resourceId, state.resources[0].id);
+  state.undo();
+  assert.deepEqual(useStore.getState().tasks, before.tasks);
+  assert.deepEqual(useStore.getState().resources, before.resources);
+  assert.equal(useStore.getState().globalUsers.length, 1);
+  assert.equal(useStore.getState().canUndo, false);
+});
+
+test("取り込みも既存の全体利用者の稼働時間を使い、既存リソースを保持する", async () => {
+  useStore.setState({ globalUsers: [{ id: "global", name: "佐藤", defaultCapacity: 4 }], resources: [{ id: "existing", name: "既存", capacity: 3 }] });
+  await useStore.getState().importTaskRows(parseTaskImportTsv("タスク名\t担当\n調査\t佐藤").rows, "replace");
+  assert.equal(created, 0);
+  assert.equal(useStore.getState().resources.length, 2);
+  assert.equal(useStore.getState().resources[1].globalUserId, "global");
+  assert.equal(useStore.getState().resources[1].capacity, 4);
+});
+
+test("上書き取り込みのUndoで実績・状態ログも復元する", async () => {
+  useStore.setState({ dailyLogs: [{ id: "log", taskId: "a", date: "2026-01-05", hours: 2 }],
+    taskStatusLogs: [{ id: "status", taskId: "a", date: "2026-01-05", progress: 25, remainingDuration: 6 }] });
+  useStore.setState({ currentProjectId: `import-replace-${sequence}` });
+  const before = useStore.getState();
+  await before.importTaskRows(parseTaskImportTsv("新しい作業").rows, "replace");
+  assert.equal(useStore.getState().dailyLogs.length, 0);
+  assert.equal(useStore.getState().taskStatusLogs.length, 0);
+  useStore.getState().undo();
+  assert.deepEqual(useStore.getState().tasks, before.tasks);
+  assert.deepEqual(useStore.getState().dailyLogs, before.dailyLogs);
+  assert.deepEqual(useStore.getState().taskStatusLogs, before.taskStatusLogs);
+});
+
+test("取り込み担当者登録中にプロジェクトが切り替われば中止する", async () => {
+  const resume = deferGlobalUser();
+  const pending = useStore.getState().importTaskRows(parseTaskImportTsv("タスク名\t担当\n調査\t佐藤").rows, "append");
+  const originalId = useStore.getState().currentProjectId;
+  useStore.setState({ currentProjectId: "別プロジェクト" });
+  useStore.setState({ currentProjectId: originalId });
+  resume();
+  await assert.rejects(pending, /プロジェクトが切り替わりました/);
+  assert.deepEqual(useStore.getState().tasks.map((item) => item.id), ["a", "b"]);
+  assert.equal(useStore.getState().resources.length, 0);
+});
+
+test("登録待ちの間の編集を上書き取り込みで消さない", async () => {
+  const resume = deferGlobalUser();
+  const pending = useStore.getState().importTaskRows(parseTaskImportTsv("タスク名\t担当\n調査\t佐藤").rows, "replace");
+  useStore.getState().updateTask("a", { name: "待機中の変更" });
+  resume();
+  await assert.rejects(pending, /データが変更されました/);
+  assert.equal(useStore.getState().tasks[0].name, "待機中の変更");
+  assert.equal(useStore.getState().resources.length, 0);
+});
+
+test("追加取り込みは待機中に追加した行を保持し、Undoで取り込みだけ戻す", async () => {
+  const resume = deferGlobalUser();
+  const pending = useStore.getState().importTaskRows(parseTaskImportTsv("タスク名\t担当\n調査\t佐藤").rows, "append");
+  useStore.getState().addTask({ name: "待機中に追加", duration: 8, type: "regular" });
+  const before = structuredClone(useStore.getState().tasks);
+  resume();
+  await pending;
+  assert.equal(useStore.getState().tasks.length, 4);
+  useStore.getState().undo();
+  assert.deepEqual(useStore.getState().tasks, before);
+});
+
+test("取り込みの重複No・既存先行名・親展開と状態計算を保持する", async () => {
+  const rows = parseTaskImportTsv("No\tタスク名\t予定\t実績\t親No\t先行No\n1\t親\t8\t0\t\t\n1.1\t子\t8\t4\t\ta\n1.1\t複製\t8\t8\t\t").rows;
+  await useStore.getState().importTaskRows(rows, "append");
+  const tasks = useStore.getState().tasks;
+  const parent = tasks.find((task) => task.name === "親")!;
+  assert.equal(parent.isExpanded, true);
+  assert.equal(new Set(tasks.map((task) => task.id)).size, tasks.length);
+  const child = tasks.find((task) => task.name === "子")!;
+  assert.equal(child.parentId, parent.id);
+  assert.deepEqual(child.predecessors, ["a"]);
+  assert.equal(child.progress, 50);
+  assert.equal(child.remainingDuration, 4);
+  assert.equal(child.status, "in_progress");
+  assert.equal(tasks.find((task) => task.name === "複製")?.status, "done");
+});
+
+test("取り込みの先行循環は反映前に拒否する", async () => {
+  const before = useStore.getState();
+  const rows = parseTaskImportTsv("No\tタスク名\t先行No\n1\t調査\t2\n2\t検証\t1").rows;
+  await assert.rejects(before.importTaskRows(rows, "append"));
+  assert.equal(useStore.getState().tasks, before.tasks);
+  assert.equal(useStore.getState().resources, before.resources);
+});
+
+test("取り込み画面の開閉と初期テキストはUndoに含めない", () => {
+  useImportUiStore.getState().openImport("作業\n次の作業");
+  assert.equal(useImportUiStore.getState().initialText, "作業\n次の作業");
+  assert.equal(useStore.getState().canUndo, false);
+  useImportUiStore.getState().closeImport();
+  assert.equal(useImportUiStore.getState().isOpen, false);
+  assert.equal(useStore.getState().canUndo, false);
 });

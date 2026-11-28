@@ -11,6 +11,7 @@ import WbsView from '@/components/WbsView';
 import DashboardView from '@/components/DashboardView';
 import DailyScrumView from '@/components/DailyScrumView';
 import ImportModal from '@/components/ImportModal';
+import { useImportUiStore } from '@/lib/importUiStore';
 import ProjectSettingsModal from '@/components/ProjectSettingsModal';
 import LogsView from '@/components/LogsView';
 import VersionsView from '@/components/VersionsView';
@@ -54,7 +55,7 @@ const EvmView = dynamic(() => import('@/components/EvmView'), {
 export default function Home() {
   const { canUndo, canRedo, undo, redo, isLoading, restoreStorageProvider, activeView, setActiveView, storageProviderId, projects, currentProjectId, currentProjectName, switchProject, createProject, updateProjectName, deleteProject } = useStore();
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
-  const [isImportModalOpen, setIsImportModalOpen] = useState(false);
+  const { isOpen: isImportModalOpen, initialText: importInitialText, openImport, closeImport } = useImportUiStore();
   const [isScheduleModalOpen, setIsScheduleModalOpen] = useState(false);
   const [isSettingsModalOpen, setIsSettingsModalOpen] = useState(false);
   const [isNewProjectModalOpen, setIsNewProjectModalOpen] = useState(false);
@@ -374,7 +375,7 @@ export default function Home() {
                 <Redo2 className="w-5 h-5" />
              </button>
              <WorkspaceMenu />
-             <DataMenu onImport={() => setIsImportModalOpen(true)} />
+             <DataMenu onImport={() => openImport()} />
              <button
                 onClick={() => setIsScheduleModalOpen(true)}
                 className="px-3 py-1.5 flex items-center gap-1.5 text-sm font-medium bg-blue-600 border border-blue-600 rounded-md hover:bg-blue-700 text-white transition-colors shadow-sm"
@@ -407,7 +408,7 @@ export default function Home() {
            {activeView === 'versions' && <VersionsView />}
            {activeView === 'conflicts' && <ConflictCenterView />}
         </div>
-        <ImportModal isOpen={isImportModalOpen} onClose={() => setIsImportModalOpen(false)} />
+        {isImportModalOpen && <ImportModal key={currentProjectId} isOpen initialText={importInitialText} onClose={closeImport} />}
         <ProjectSettingsModal isOpen={isSettingsModalOpen} onClose={() => setIsSettingsModalOpen(false)} />
         <NotificationToasts />
         {migrationPlan && (

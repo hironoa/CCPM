@@ -294,6 +294,7 @@ export default function DashboardView() {
               {tasks.length === 0 && (
                 <li className="p-6 text-center text-slate-400 text-sm">
                   タスクが存在しません
+                  <button onClick={() => useStore.getState().setActiveView("wbs")} className="block mx-auto mt-3 px-3 py-2 text-sm text-white bg-blue-600 rounded-lg hover:bg-blue-700">作業の一覧を入れる</button>
                 </li>
               )}
             </ul>
