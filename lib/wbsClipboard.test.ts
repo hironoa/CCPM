@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  buildWbsPasteCells,
   getWbsClearUpdates,
   resolveAssigneePaste,
   resolveProgressForStatus,
@@ -104,4 +105,37 @@ test("残工数リセットは更新値の列順に依存せず、明示的な�
   const reverse = { actualDuration: 4, duration: 16 };
   assert.deepEqual(getWbsClearUpdates(["remainingDuration"], task, forward), getWbsClearUpdates(["remainingDuration"], task, reverse));
   assert.deepEqual(getWbsClearUpdates(["remainingDuration"], task, { actualDuration: 0 }), { remainingDuration: 8 });
+});
+
+test("A・空行・Bを行2から貼ると元の行番号のまま行2と行4だけを対象にする", () => {
+  assert.deepEqual(buildWbsPasteCells("A\n\nB", 2, 3), {
+    cells: [{ row: 2, col: 3, value: "A" }, { row: 4, col: 3, value: "B" }], allowNewRows: true,
+  });
+});
+test("貼り付けの末尾改行は行を増やさない", () => {
+  assert.deepEqual(buildWbsPasteCells("A\nB\n", 2, 0), buildWbsPasteCells("A\nB", 2, 0));
+  assert.deepEqual(buildWbsPasteCells("A\n\n", 2, 0), buildWbsPasteCells("A", 2, 0));
+});
+test("表の末尾を超える空白だけの1セル行には新規タスク用のセルを作らない", () => {
+  const { cells } = buildWbsPasteCells("A\n \n\n", 2, 0);
+  assert.deepEqual(cells, [{ row: 2, col: 0, value: "A" }]);
+  assert.deepEqual(cells.filter((cell) => cell.row >= 3), []);
+});
+test("複数列の空セルは除外せず、列位置も保つ", () => {
+  assert.deepEqual(buildWbsPasteCells("A\t\n\t\nB\tC", 2, 1).cells, [
+    { row: 2, col: 1, value: "A" }, { row: 2, col: 2, value: "" },
+    { row: 3, col: 1, value: "" }, { row: 3, col: 2, value: "" },
+    { row: 4, col: 1, value: "B" }, { row: 4, col: 2, value: "C" },
+  ]);
+});
+test("単一値の範囲貼り付けは末尾改行付きでも既存行だけを対象にする", () => {
+  assert.deepEqual(buildWbsPasteCells("A\n", 2, 1, { top: 2, bottom: 3, left: 1, right: 2 }), {
+    cells: [{ row: 2, col: 1, value: "A" }, { row: 2, col: 2, value: "A" },
+      { row: 3, col: 1, value: "A" }, { row: 3, col: 2, value: "A" }], allowNewRows: false,
+  });
+});
+test("単一の空値を範囲へ貼る経路では空行除外を適用しない", () => {
+  assert.deepEqual(buildWbsPasteCells(" ", 2, 1, { top: 2, bottom: 3, left: 1, right: 1 }), {
+    cells: [{ row: 2, col: 1, value: " " }, { row: 3, col: 1, value: " " }], allowNewRows: false,
+  });
 });

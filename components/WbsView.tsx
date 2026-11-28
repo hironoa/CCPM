@@ -28,6 +28,7 @@ import { ConflictIndicator } from "@/components/ConflictIndicator";
 import { taskFieldsForEditor } from "@/lib/collaboration/editing-guard";
 import { TASK_STATUS_LABEL, TASK_STATUS_TEXT_CLASS } from "@/lib/taskStatus";
 import {
+  buildWbsPasteCells,
   getWbsClearUpdates,
   resolveProgressForStatus,
   resolveStatusPaste,
@@ -1299,26 +1300,9 @@ export default function WbsView() {
       }, 0);
     }
 
-    let rows = text.split("\n").map((r) => r.split("\t"));
-    if (
-      rows.length > 0 &&
-      rows[rows.length - 1].length === 1 &&
-      rows[rows.length - 1][0] === ""
-    ) {
-      rows.pop();
-    }
-
     e.preventDefault();
-    const cells: { row: number; col: number; value: string }[] = [];
-    if (rows.length === 1 && rows[0].length === 1 && activeRect &&
-      (activeRect.bottom > activeRect.top || activeRect.right > activeRect.left)) {
-      for (let r = activeRect.top; r <= activeRect.bottom; r++) {
-        for (let c = activeRect.left; c <= activeRect.right; c++) cells.push({ row: r, col: c, value: rows[0][0] });
-      }
-    } else {
-      rows.forEach((cols, r) => cols.forEach((value, c) => cells.push({ row: currentRowIndex + r, col: currentColIndex + c, value })));
-    }
-    applyCells(cells, true, visibleTasks[currentRowIndex]?.task?.parentId);
+    const { cells, allowNewRows } = buildWbsPasteCells(text, currentRowIndex, currentColIndex, activeRect);
+    applyCells(cells, allowNewRows, visibleTasks[currentRowIndex]?.task?.parentId);
   };
 
   const handleCopy = (e: React.ClipboardEvent) => {
