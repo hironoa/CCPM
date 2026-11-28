@@ -1,3 +1,4 @@
+import { QUANTITY_FIELDS } from "./quantityProgress.ts";
 import { removeParentEstimateFlags } from "./estimateStatus.ts";
 import { create } from "zustand";
 import { normalizeAssigneeName, resolveAssigneeDraft } from "./assigneeInput.ts";
@@ -2258,6 +2259,7 @@ export const useStore = create<State>((set, get) => ({
       name: task.name || "New Task",
       duration: task.duration || 1,
       ...(task.isUnestimated === true ? { isUnestimated: true } : {}),
+      ...Object.fromEntries(QUANTITY_FIELDS.filter(field => task[field] !== undefined).map(field => [field, task[field]])),
       status: task.status || "todo",
       type: task.type || "regular",
       predecessors: task.predecessors || [],
@@ -2282,6 +2284,7 @@ export const useStore = create<State>((set, get) => ({
       name: task.name || "New Task",
       duration: task.duration || 1,
       ...(task.isUnestimated === true ? { isUnestimated: true } : {}),
+      ...Object.fromEntries(QUANTITY_FIELDS.filter(field => task[field] !== undefined).map(field => [field, task[field]])),
       status: task.status || "todo",
       type: task.type || "regular",
       predecessors: task.predecessors || [],
@@ -2317,6 +2320,17 @@ export const useStore = create<State>((set, get) => ({
         const next = { ...item };
         if (marked) next.isUnestimated = true;
         else delete next.isUnestimated;
+        return next;
+      }) }));
+      get().saveData();
+      return;
+    }
+    // 全体の件数・単位の編集と削除は時間の連動を起こさない。
+    if (Object.keys(updates).length > 0 && Object.keys(updates).every(key => QUANTITY_FIELDS.some(field => field === key))) {
+      set(state => ({ tasks: state.tasks.map(task => {
+        if (task.id !== id) return task;
+        const next = { ...task, ...updates };
+        for (const field of QUANTITY_FIELDS) if (next[field] === undefined) delete next[field];
         return next;
       }) }));
       get().saveData();
@@ -2412,7 +2426,9 @@ export const useStore = create<State>((set, get) => ({
             if (expected > 0) {
               newProgress = Math.round((newActualDuration / expected) * 100);
             } else {
-              newProgress = 0;
+              // 実績0・残り0の従来挙動は維持し、件数を全て終えた報告だけ完了にする。
+              newProgress = updates.quantityDone !== undefined && t.quantityTotal !== undefined
+                && updates.quantityDone >= t.quantityTotal ? 100 : 0;
             }
           }
 
@@ -2442,6 +2458,7 @@ export const useStore = create<State>((set, get) => ({
               newTaskStatusLogs[existingIdx] = {
                 ...newTaskStatusLogs[existingIdx],
                 progress: newProgress,
+                ...(updates.quantityDone !== undefined ? { quantityDone: updates.quantityDone } : {}),
                 remainingDuration: newRemainingDuration,
               };
             } else {
@@ -2450,6 +2467,7 @@ export const useStore = create<State>((set, get) => ({
                 taskId: id,
                 date: dateToLog,
                 progress: newProgress,
+                ...(updates.quantityDone !== undefined ? { quantityDone: updates.quantityDone } : {}),
                 remainingDuration: newRemainingDuration,
               });
             }
@@ -2459,6 +2477,7 @@ export const useStore = create<State>((set, get) => ({
           delete filteredUpdates.asOfDate;
 
           let finalTask = { ...t, ...filteredUpdates };
+          for (const field of QUANTITY_FIELDS) if (finalTask[field] === undefined) delete finalTask[field];
           if (("isUnestimated" in updates && updates.isUnestimated !== true)
             || updates.duration !== undefined) delete finalTask.isUnestimated;
 
@@ -2814,6 +2833,7 @@ export const useStore = create<State>((set, get) => ({
         const { name, duration, actualDuration } = row;
         return {
           id, name, duration, actualDuration, type: "regular",
+          ...(row.quantityTotal !== undefined ? { quantityTotal: row.quantityTotal, ...(row.quantityUnit ? { quantityUnit: row.quantityUnit } : {}) } : {}),
           ...(unestimatedRows.has(rowIndex) ? { isUnestimated: true } : {}),
           status: actualDuration >= duration ? "done" : actualDuration > 0 ? "in_progress" : "todo",
           progress: duration > 0 ? Math.min(100, Math.round(actualDuration / duration * 100)) : 0,

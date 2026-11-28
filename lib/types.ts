@@ -23,6 +23,9 @@ export interface Task {
   id: string;
   name: string;
   duration: number; // in hours (not days)
+  quantityTotal?: number;
+  quantityUnit?: string;
+  quantityDone?: number;
   /** true のとき仮見積もり。省略は見積もり済み。 */
   isUnestimated?: boolean;
   status: TaskStatus;
@@ -105,6 +108,7 @@ export interface DailyLog {
 }
 
 export interface TaskStatusLog {
+  quantityDone?: number;
   id: string;
   taskId: string;
   date: string;

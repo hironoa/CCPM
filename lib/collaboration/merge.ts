@@ -1,3 +1,4 @@
+import { OPTIONAL_TASK_FIELDS } from "./optional-fields.ts";
 import { compareRevision, mergeRevisions, revisionIncludes } from "./revision.ts";
 import type {
   CollaborationOperation,
@@ -155,7 +156,8 @@ export function applyOperations<T extends CollaborationData>(
         entity[field] = value;
         if (operation.action === "resolve") conflicts.delete(fieldKey);
       }
-      if (operation.entityType === "task" && field === "isUnestimated" && entity[field] !== true) {
+      if (operation.entityType === "task" && OPTIONAL_TASK_FIELDS.some(key => key === field)
+        && (entity[field] == null || field === "isUnestimated" && entity[field] !== true)) {
         delete entity[field];
       }
       fieldWrites.set(fieldKey, { operation, value, revision: nextRevision });

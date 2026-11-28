@@ -1,3 +1,4 @@
+import { parseQuantityInput } from "./quantityProgress.ts";
 /**
  * 貼り付けたTSV（Excelのセル範囲など）をタスク取り込み用の行へ変換する。
  * 画面とテストの両方から使うため、ストアやReactには依存させない。
@@ -12,7 +13,8 @@ export type TaskImportField =
   | "actualDuration"
   | "parentNo"
   | "predecessorNos"
-  | "resourceName";
+  | "resourceName"
+  | "quantity";
 
 /**
  * 取り込める項目。並び順は、見出し行が無いときの列の順番でもある。
@@ -59,9 +61,12 @@ export const TASK_IMPORT_FIELDS: ReadonlyArray<{
     label: "担当者",
     aliases: ["担当者", "担当", "リソース", "assignee"],
   },
+  { field: "quantity", label: "量", aliases: ["量", "件数", "数量", "規模"] },
 ];
 
 export interface TaskImportRow {
+  quantityTotal?: number;
+  quantityUnit?: string;
   no: string;
   name: string;
   duration: number;
@@ -198,7 +203,7 @@ export const parseTaskImportTsv = (text: string, hoursPerDay = 8, options: TaskI
   const isTime = (value: string) => parseDurationInput(value, hoursPerDay) !== null;
   // 従来の列順と整合する短い行・空セルも維持する。担当者が4列目の自由形式は除く。
   const isNumeric = (value: string) => !Number.isNaN(Number(value));
-  const legacy = width === TASK_IMPORT_FIELDS.length || (width > 1 && width < TASK_IMPORT_FIELDS.length && mostly(values(0), isNo)
+  const legacy = width === 7 || (width > 1 && width < 7 && mostly(values(0), isNo)
     && values(1).some((value) => !isNo(value) && !isTime(value))
     && values(2).every((value) => isTime(value) || isNumeric(value))
     && values(3).every(isNumeric)
@@ -207,7 +212,7 @@ export const parseTaskImportTsv = (text: string, hoursPerDay = 8, options: TaskI
   if (mappedByHeader) {
     headerMatches.forEach(([field, index]) => { columns[field] = index; });
   } else if (legacy) {
-    TASK_IMPORT_FIELDS.forEach(({ field }, index) => { columns[field] = index; });
+    TASK_IMPORT_FIELDS.slice(0, 7).forEach(({ field }, index) => { columns[field] = index; });
   } else {
     inferred = true;
     const available = Array.from({ length: width }, (_, index) => index);
@@ -257,6 +262,8 @@ export const parseTaskImportTsv = (text: string, hoursPerDay = 8, options: TaskI
   const durationIssues: TaskImportParseResult["durationIssues"] = [];
   const rows = cellsByRow.map((cells, i): TaskImportRow => {
     const no = nos[i];
+    const quantity = parseQuantityInput(read(cells, "quantity"));
+    if (quantity === null) throw new Error(`量を読み取れませんでした（${i + 1}行目）`);
     const predecessorLabels = read(cells, "predecessorNos")
       .split(/[,、，]/)
       .map((label) => label.trim())
@@ -273,6 +280,7 @@ export const parseTaskImportTsv = (text: string, hoursPerDay = 8, options: TaskI
     const durationText = read(cells, "duration");
     const duration = parseDurationInput(durationText, hoursPerDay);
     const row: TaskImportRow = {
+      ...(quantity.quantityTotal !== undefined ? quantity : {}),
       no,
       name: read(cells, "name") || `名称未設定タスク ${i + 1}`,
       duration: duration ?? 8, // デフォルト8時間（1日）
