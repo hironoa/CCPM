@@ -1,8 +1,8 @@
 'use client';
 import { useState, useEffect, useRef } from 'react';
-import { useStore } from '@/lib/store';
+import { endUndoGroup, setUndoGroupKeyProvider, useStore } from '@/lib/store';
 import { describeBufferConfigChange } from '@/lib/bufferConfigNotice';
-import { LayoutDashboard, GanttChartSquare, Network, KanbanSquare, TrendingUp, Users, ListTree, LineChart, MessageCircle, Clock, Wand2, History, CheckCircle2, ChevronLeft, ChevronRight, ChevronDown, Settings, AlertTriangle } from 'lucide-react';
+import { LayoutDashboard, GanttChartSquare, Network, KanbanSquare, TrendingUp, Users, ListTree, LineChart, MessageCircle, Clock, Wand2, History, CheckCircle2, ChevronLeft, ChevronRight, ChevronDown, Settings, AlertTriangle, Undo2, Redo2 } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import KanbanView from '@/components/KanbanView';
 import FeverView from '@/components/FeverView';
@@ -52,7 +52,7 @@ const EvmView = dynamic(() => import('@/components/EvmView'), {
 });
 
 export default function Home() {
-  const { isLoading, restoreStorageProvider, activeView, setActiveView, storageProviderId, projects, currentProjectId, currentProjectName, switchProject, createProject, updateProjectName, deleteProject } = useStore();
+  const { canUndo, canRedo, undo, redo, isLoading, restoreStorageProvider, activeView, setActiveView, storageProviderId, projects, currentProjectId, currentProjectName, switchProject, createProject, updateProjectName, deleteProject } = useStore();
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [isScheduleModalOpen, setIsScheduleModalOpen] = useState(false);
@@ -76,6 +76,40 @@ export default function Home() {
   const [migrationPlan, setMigrationPlan] = useState<MigrationPlan | null>(null);
   const [isMigrating, setIsMigrating] = useState(false);
   const [migrationError, setMigrationError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const groupedInputTypes = new Set(['text', 'number', 'search', 'tel', 'url', 'email', 'date', 'time', 'range']);
+    setUndoGroupKeyProvider(() => {
+      const element = document.activeElement;
+      if (element instanceof HTMLTextAreaElement) return element;
+      if (element instanceof HTMLInputElement && groupedInputTypes.has(element.type)) return element;
+      return null;
+    });
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.altKey || !(event.ctrlKey || event.metaKey)) return;
+      const target = event.target;
+      if (target instanceof Element &&
+          (target.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"]') ||
+           (target instanceof HTMLElement && target.isContentEditable))) return;
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
+      const key = event.key.toLowerCase();
+      if (key === 'z') {
+        event.preventDefault();
+        if (event.shiftKey) redo();
+        else undo();
+      } else if (key === 'y' && event.ctrlKey && !event.shiftKey) {
+        event.preventDefault();
+        redo();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('focusout', endUndoGroup);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('focusout', endUndoGroup);
+      setUndoGroupKeyProvider(null);
+    };
+  }, [undo, redo]);
 
   useEffect(() => {
     setIsSidebarOpen(loadSidebarOpen(window.localStorage));
@@ -319,6 +353,26 @@ export default function Home() {
               ドロップダウンのパネルがヘッダーの高さで縦に切り落とされる。
               要素が収まらない場合は header の flex-wrap で折り返す。 */}
           <div className="flex items-center gap-3 ml-auto shrink-0">
+             <button
+                type="button"
+                onClick={undo}
+                disabled={!canUndo}
+                title="元に戻す (Ctrl+Z)"
+                aria-label="元に戻す (Ctrl+Z)"
+                className="p-1.5 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-md transition-colors disabled:opacity-40 disabled:pointer-events-none"
+             >
+                <Undo2 className="w-5 h-5" />
+             </button>
+             <button
+                type="button"
+                onClick={redo}
+                disabled={!canRedo}
+                title="やり直す (Ctrl+Y)"
+                aria-label="やり直す (Ctrl+Y)"
+                className="p-1.5 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-md transition-colors disabled:opacity-40 disabled:pointer-events-none"
+             >
+                <Redo2 className="w-5 h-5" />
+             </button>
              <WorkspaceMenu />
              <DataMenu onImport={() => setIsImportModalOpen(true)} />
              <button

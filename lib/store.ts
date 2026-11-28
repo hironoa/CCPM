@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { UndoHistory } from "./undoHistory.ts";
 import { v4 as uuidv4 } from "uuid";
 // ドメイン型とカレンダー計算は lib/types.ts と lib/scheduling/calendar.ts へ移した。
 // 既存の import（26ファイル）を変更せずに済むよう、ここから再 export する。
@@ -120,6 +121,10 @@ export interface SaveFailure {
 
 
 export interface State {
+  canUndo: boolean;
+  canRedo: boolean;
+  undo: () => void;
+  redo: () => void;
   globalUsers: GlobalUser[];
   projects: ProjectInfo[];
   currentProjectId: string | null;
@@ -575,7 +580,130 @@ function cancelPendingSave(): void {
   pendingSaveContext = null;
 }
 
+// 自動記録・表示設定は巻き戻さない。保存payloadへ履歴を追加しない。
+const undoKeys = [
+  "tasks", "resources", "dailyLogs", "taskStatusLogs", "dailyScrumRecords",
+  "bufferConfig", "projectStartDate", "workingHoursPerDay",
+] as const;
+type UndoSnapshot = Pick<State, typeof undoKeys[number]>;
+const undoHistory = new UndoHistory<UndoSnapshot>();
+let undoSuppressionDepth = 0;
+let pendingUndoSnapshot: UndoSnapshot | null = null;
+let undoGroupKeyProvider: (() => object | null) | null = null;
+let lastUndoGroupKey: object | null = null;
+
+export function endUndoGroup(): void {
+  lastUndoGroupKey = null;
+}
+
+export function setUndoGroupKeyProvider(provider: (() => object | null) | null): void {
+  undoGroupKeyProvider = provider;
+  endUndoGroup();
+}
+
+function pickUndoSnapshot(state: State): UndoSnapshot {
+  return {
+    tasks: state.tasks, resources: state.resources, dailyLogs: state.dailyLogs,
+    taskStatusLogs: state.taskStatusLogs, dailyScrumRecords: state.dailyScrumRecords,
+    bufferConfig: state.bufferConfig, projectStartDate: state.projectStartDate,
+    workingHoursPerDay: state.workingHoursPerDay,
+  };
+}
+
+function updateUndoAvailability(): void {
+  useStore.setState({ canUndo: undoHistory.canUndo, canRedo: undoHistory.canRedo });
+}
+
+function clearUndoHistory(): void {
+  // 予約済みmicrotaskも無効化し、別プロジェクトの履歴を残さない。
+  pendingUndoSnapshot = null;
+  undoHistory.clear();
+  endUndoGroup();
+  updateUndoAvailability();
+}
+
+function flushUndoSnapshot(): void {
+  if (!pendingUndoSnapshot) return;
+  if (!sameUndoValue(pendingUndoSnapshot, pickUndoSnapshot(useStore.getState()))) {
+    const key = undoGroupKeyProvider?.() ?? null;
+    if (key === null || key !== lastUndoGroupKey) {
+      undoHistory.push(pendingUndoSnapshot);
+    }
+    lastUndoGroupKey = key;
+  }
+  pendingUndoSnapshot = null;
+  updateUndoAvailability();
+}
+
+function withoutUndoRecording<T>(action: () => T): T {
+  undoSuppressionDepth += 1;
+  try {
+    return action();
+  } finally {
+    undoSuppressionDepth -= 1;
+  }
+}
+
+async function withoutProjectUndo<T>(action: () => Promise<T>): Promise<T> {
+  clearUndoHistory();
+  undoSuppressionDepth += 1;
+  try {
+    return await action();
+  } finally {
+    undoSuppressionDepth -= 1;
+    clearUndoHistory();
+  }
+}
+
+// remote取り込みは参照を作り直すので、Dateも考慮して実データを比較する。
+function sameUndoValue(left: unknown, right: unknown): boolean {
+  if (Object.is(left, right)) return true;
+  if (left instanceof Date || right instanceof Date) {
+    return left instanceof Date && right instanceof Date &&
+      Object.is(left.getTime(), right.getTime());
+  }
+  if (!left || !right || typeof left !== "object" || typeof right !== "object") return false;
+  if (Array.isArray(left) !== Array.isArray(right)) return false;
+  const a = left as Record<string, unknown>;
+  const b = right as Record<string, unknown>;
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+  return [...keys].every(key => sameUndoValue(a[key], b[key]));
+}
+
+function withoutRemoteUndo(action: () => void): void {
+  const before = pickUndoSnapshot(useStore.getState());
+  try {
+    withoutUndoRecording(action);
+  } finally {
+    if (!sameUndoValue(before, pickUndoSnapshot(useStore.getState()))) clearUndoHistory();
+  }
+}
+
 export const useStore = create<State>((set, get) => ({
+  canUndo: false,
+  canRedo: false,
+  undo: () => {
+    if (undoSuppressionDepth > 0) return;
+    flushUndoSnapshot();
+    endUndoGroup();
+    const snapshot = undoHistory.undo(pickUndoSnapshot(get()));
+    if (!snapshot) return;
+    withoutUndoRecording(() => set(snapshot));
+    updateUndoAvailability();
+    get().saveData();
+    notify({ tone: "info", message: "元に戻しました" });
+  },
+  redo: () => {
+    if (undoSuppressionDepth > 0) return;
+    flushUndoSnapshot();
+    endUndoGroup();
+    const snapshot = undoHistory.redo(pickUndoSnapshot(get()));
+    if (!snapshot) return;
+    withoutUndoRecording(() => set(snapshot));
+    updateUndoAvailability();
+    get().saveData();
+    notify({ tone: "info", message: "やり直しました" });
+  },
   globalUsers: [],
   projects: [],
   currentProjectId: null,
@@ -665,7 +793,7 @@ export const useStore = create<State>((set, get) => ({
     set({ editingFieldKeys, deferredRemoteOperations: [] });
     if (pending.length > 0) get().applyRemoteOperations(pending);
   },
-  applyRemoteOperations: (operations) => {
+  applyRemoteOperations: (operations) => withoutRemoteUndo(() => {
     const guarded = partitionRemoteOperations(
       [...get().deferredRemoteOperations, ...operations],
       new Set(get().editingFieldKeys),
@@ -752,7 +880,7 @@ export const useStore = create<State>((set, get) => ({
       versions,
     });
     get().recalculateSchedule(projectStartDate);
-  },
+  }),
   ganttSettings: {
     viewMode: "wbs",
     columns: defaultGanttColumns,
@@ -773,7 +901,7 @@ export const useStore = create<State>((set, get) => ({
   storageConnectedPath: null,
   storageNeedsReconnect: false,
 
-  restoreStorageProvider: async () => {
+  restoreStorageProvider: () => withoutProjectUndo(async () => {
     const preferredProvider =
       typeof window !== "undefined"
         ? localStorage.getItem("ccpm_storage_provider") || "local"
@@ -792,9 +920,9 @@ export const useStore = create<State>((set, get) => ({
     }
     set({ storageNeedsReconnect: false });
     await get().loadWorkspace();
-  },
+  }),
 
-  switchStorageProvider: async (id: string, isNew?: boolean) => {
+  switchStorageProvider: (id: string, isNew?: boolean) => withoutProjectUndo(async () => {
     try {
       await get().saveDataNow();
     } catch {
@@ -833,9 +961,9 @@ export const useStore = create<State>((set, get) => ({
     } finally {
       set({ isLoading: false });
     }
-  },
+  }),
 
-  loadWorkspace: async () => {
+  loadWorkspace: () => withoutProjectUndo(async () => {
     set({ isLoading: true });
     try {
       const adapter = storageManager.getAdapter();
@@ -864,9 +992,9 @@ export const useStore = create<State>((set, get) => ({
     } finally {
       set({ isLoading: false });
     }
-  },
+  }),
 
-  createProject: async (name: string) => {
+  createProject: (name: string) => withoutProjectUndo(async () => {
     try {
       await get().saveDataNow();
     } catch {
@@ -927,9 +1055,9 @@ export const useStore = create<State>((set, get) => ({
     const projects = await adapter.listProjects();
     set({ projects });
     await get().switchProject(id);
-  },
+  }),
 
-  restoreBackup: async (backup) => {
+  restoreBackup: (backup) => withoutProjectUndo(async () => {
     try {
       await get().saveDataNow();
     } catch {
@@ -1009,9 +1137,9 @@ export const useStore = create<State>((set, get) => ({
     } finally {
       set({ isLoading: false });
     }
-  },
+  }),
 
-  switchProject: async (id: string) => {
+  switchProject: (id: string) => withoutProjectUndo(async () => {
     try {
       await get().saveDataNow();
     } catch {
@@ -1121,7 +1249,7 @@ export const useStore = create<State>((set, get) => ({
     } else {
       set({ isLoading: false });
     }
-  },
+  }),
 
   updateProjectName: async (id: string, name: string) => {
     const adapter = storageManager.getAdapter();
@@ -1148,7 +1276,7 @@ export const useStore = create<State>((set, get) => ({
     }
   },
 
-  deleteProject: async (id: string) => {
+  deleteProject: (id: string) => withoutProjectUndo(async () => {
     if (pendingSaveContext?.projectId === id) {
       // 消すプロジェクト宛ての保存待ちは捨てる。書けば消したものが復活する。
       cancelPendingSave();
@@ -1185,7 +1313,7 @@ export const useStore = create<State>((set, get) => ({
         await get().createProject("新しいプロジェクト");
       }
     }
-  },
+  }),
 
   addGlobalUser: async (user) => {
     const newUser = { id: uuidv4(), ...user } as GlobalUser;
@@ -1278,7 +1406,8 @@ export const useStore = create<State>((set, get) => ({
     get().saveData();
   },
 
-  loadSampleData: () => {
+  loadSampleData: () => withoutUndoRecording(() => {
+    clearUndoHistory();
     const res1 = {
       id: uuidv4(),
       name: "プロジェクトマネージャー (PM)",
@@ -1778,7 +1907,7 @@ export const useStore = create<State>((set, get) => ({
     get().recalculateSchedule(get().projectStartDate);
     get().saveUserPreferences();
     get().saveData();
-  },
+  }),
 
   reorderTasks: (activeId: string, overId: string) => {
     set((state) => {
@@ -2652,7 +2781,7 @@ export const useStore = create<State>((set, get) => ({
     get().saveData();
   },
 
-  getOrCreateDailyScrumRecord: (date) => {
+  getOrCreateDailyScrumRecord: (date) => withoutUndoRecording(() => {
     const state = get();
     if (state.dailyScrumRecords[date]) {
       return state.dailyScrumRecords[date];
@@ -2690,9 +2819,9 @@ export const useStore = create<State>((set, get) => ({
     }));
     get().saveData();
     return newRecord;
-  },
+  }),
 
-  syncDailyScrumRecord: (date, today) => {
+  syncDailyScrumRecord: (date, today) => withoutUndoRecording(() => {
     if (date < today) return;
 
     const state = get();
@@ -2713,7 +2842,7 @@ export const useStore = create<State>((set, get) => ({
       },
     }));
     get().saveData();
-  },
+  }),
 
   updateDailyScrumPlan: (date, resourceId, plannedTaskIds, blockedTaskIds) => {
     set(state => {
@@ -2875,7 +3004,7 @@ export const useStore = create<State>((set, get) => ({
     get().saveData();
   },
 
-  recordFeverSnapshot: (skipSave = false, targetDateStr?: string) => {
+  recordFeverSnapshot: (skipSave = false, targetDateStr?: string) => withoutUndoRecording(() => {
     const state = get();
 
     // Determine the target date string properly without messing up the original date object for diff calculations
@@ -2995,7 +3124,7 @@ export const useStore = create<State>((set, get) => ({
       return { feverHistory: newHistory };
     });
     if (!skipSave) get().saveData();
-  },
+  }),
 
   autoSchedule: (options) => {
     // 初回CPM計算の前に、前回実行の結果を完全に捨てる。
@@ -3054,3 +3183,19 @@ export const useStore = create<State>((set, get) => ({
     set({ tasks });
   },
 }));
+
+
+useStore.subscribe((state, prev) => {
+  if (state.currentProjectId !== prev.currentProjectId) {
+    clearUndoHistory();
+    return;
+  }
+  if (undoSuppressionDepth > 0 || !undoKeys.some(key => state[key] !== prev[key])) return;
+  if (pendingUndoSnapshot) return;
+  // set → 再計算、同期ループでの貼り付けを1回の操作として扱う。
+  const snapshot = structuredClone(pickUndoSnapshot(prev));
+  pendingUndoSnapshot = snapshot;
+  queueMicrotask(() => {
+    if (pendingUndoSnapshot === snapshot) flushUndoSnapshot();
+  });
+});
