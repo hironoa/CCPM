@@ -68,7 +68,7 @@ export interface TaskImportRow {
   actualDuration: number;
   /** 親のNo。「親No」列の指定を優先し、空ならNoの階層から補う。 */
   parentNo?: string;
-  /** parentNo を No の階層（1.1 → 1）から補ったとき true。 */
+  /** parentNo を No の階層または字下げから補ったとき true。 */
   parentInferred: boolean;
   predecessorNos: string[];
   /** predecessorNos と同じ並びの入力そのままの文字列。既存タスク名との照合に使う。 */
@@ -77,14 +77,17 @@ export interface TaskImportRow {
 }
 
 export interface TaskImportParseResult {
+  inferred: boolean;
   hasHeader: boolean;
-  /** 見出しの項目名で列を対応づけたとき true。false は列の並び順で対応づけている。 */
+  /** 見出しの項目名で列を対応づけたとき true。false は内容の推測または従来の列順。 */
   mappedByHeader: boolean;
   /** 見出し行のセル。見出しが無ければ空配列。 */
   headerCells: string[];
   /** 各項目を読み取る列（0始まり）。対応する列が無い項目は undefined。 */
   columns: Record<TaskImportField, number | undefined>;
   rows: TaskImportRow[];
+  /** 工数を8時間で補った行。rowIndex は rows の添字。 */
+  durationIssues: Array<{ rowIndex: number; kind: "unreadable" | "missing"; raw: string }>;
 }
 
 const normalizeHeader = (value: string): string =>
@@ -144,16 +147,22 @@ const assertAcyclicParents = (rows: TaskImportRow[]): void => {
   }
 };
 
-export const parseTaskImportTsv = (text: string, hoursPerDay = 8): TaskImportParseResult => {
+export interface TaskImportOptions {
+  columns?: Partial<Record<TaskImportField, number | null>>;
+  hasHeader?: boolean;
+  knownResourceNames?: string[];
+}
+
+export const parseTaskImportTsv = (text: string, hoursPerDay = 8, options: TaskImportOptions = {}): TaskImportParseResult => {
   const lines = text.split(/\r?\n/).filter((line) => line.trim() !== "");
   const splitCells = (line: string) =>
-    line.split("\t").map((cell) => cell.trim());
+    line.split("\t");
 
   const columns = Object.fromEntries(
     TASK_IMPORT_FIELDS.map(({ field }) => [field, undefined]),
   ) as Record<TaskImportField, number | undefined>;
 
-  const firstCells = lines.length > 0 ? splitCells(lines[0]) : [];
+  const firstCells = lines.length > 0 ? splitCells(lines[0]).map((cell) => cell.trim()) : [];
   // 見出し行に数値のセルは無い。Noや工数を持つデータ行を見出しと取り違えないための条件。
   const canBeHeader =
     firstCells.length > 0 &&
@@ -168,28 +177,72 @@ export const parseTaskImportTsv = (text: string, hoursPerDay = 8): TaskImportPar
     });
   }
   // タスク名が「見積」「タスク」などの別名と同じデータ行を見出しにしないよう、2項目以上の一致を求める。
-  const mappedByHeader = headerMatches.length >= 2;
+  const mappedByHeader = options.hasHeader !== false && headerMatches.length >= 2;
   // 別名に一致しなくても「No」「タスク名」を含む行は従来どおり見出しとして読み飛ばす。
-  const hasHeader =
+  const hasHeader = options.hasHeader ?? (
     mappedByHeader ||
     (canBeHeader &&
-      (lines[0].includes("No") || lines[0].includes("タスク名")));
-
-  if (mappedByHeader) {
-    headerMatches.forEach(([field, index]) => {
-      columns[field] = index;
-    });
-  } else {
-    TASK_IMPORT_FIELDS.forEach(({ field }, index) => {
-      columns[field] = index;
-    });
-  }
+      (lines[0].includes("No") || lines[0].includes("タスク名"))));
 
   const dataLines = hasHeader ? lines.slice(1) : lines;
   const cellsByRow = dataLines.map(splitCells);
+  const width = Math.max(0, ...cellsByRow.map((cells) => cells.length), firstCells.length);
+  const values = (index: number) => cellsByRow.map((cells) => (cells[index] ?? "").trim()).filter(Boolean);
+  const mostly = (items: string[], predicate: (value: string) => boolean) =>
+    items.length > 0 && items.filter(predicate).length / items.length > 0.5;
+  const isNo = (value: string) => /^\d+(?:\.\d+)*\.?$/.test(value.normalize("NFKC"));
+  const noColumn = (index: number) => {
+    const items = values(index);
+    return mostly(items, isNo) && new Set(items.map(normalizeTaskNo)).size === items.length;
+  };
+  const isTime = (value: string) => parseDurationInput(value, hoursPerDay) !== null;
+  // 従来の列順と整合する短い行・空セルも維持する。担当者が4列目の自由形式は除く。
+  const legacy = width === TASK_IMPORT_FIELDS.length || (width > 1 && width < TASK_IMPORT_FIELDS.length && mostly(values(0), isNo)
+    && values(1).some((value) => !isNo(value) && !isTime(value))
+    && (width <= 3 || [3, 4, 5].every((index) =>
+      values(index).every((value) => index === 3 ? !Number.isNaN(parseFloat(value)) : /^[\d.０-９．,、，\s]+$/.test(value)))));
+  let inferred = false;
+  if (mappedByHeader) {
+    headerMatches.forEach(([field, index]) => { columns[field] = index; });
+  } else if (legacy) {
+    TASK_IMPORT_FIELDS.forEach(({ field }, index) => { columns[field] = index; });
+  } else {
+    inferred = true;
+    const available = Array.from({ length: width }, (_, index) => index);
+    const take = (field: TaskImportField, index: number | undefined) => {
+      if (index === undefined) return;
+      columns[field] = index;
+      available.splice(available.indexOf(index), 1);
+    };
+    if (width === 1) take("name", 0);
+    else {
+      take("no", available.find(noColumn));
+      take("duration", available.find((index) => mostly(values(index), isTime)));
+      const known = new Set((options.knownResourceNames ?? []).map((name) => name.normalize("NFKC").trim().toLowerCase()));
+      take("resourceName", available.find((index) => values(index).some((value) => known.has(value.normalize("NFKC").toLowerCase()))));
+      const average = (index: number) => {
+        const items = values(index);
+        return items.reduce((sum, value) => sum + value.length, 0) / (items.length || 1);
+      };
+      // タスク名候補を先に確保し、同じ短い作業名を担当者と誤認しない。
+      take("name", [...available].sort((a, b) => average(b) - average(a))[0]);
+      if (columns.resourceName === undefined) {
+        take("resourceName", available.find((index) => {
+          const items = values(index);
+          return items.length > 0 && items.every((value) => value.length <= 12 && !isNo(value) && !isTime(value))
+            && (items.length === 1 || new Set(items).size < items.length);
+        }));
+      }
+    }
+  }
+  for (const { field } of TASK_IMPORT_FIELDS) {
+    const index = options.columns?.[field];
+    if (index !== undefined) columns[field] = index === null ? undefined : index;
+  }
+
   const read = (cells: string[], field: TaskImportField): string => {
     const index = columns[field];
-    return index === undefined ? "" : (cells[index] ?? "");
+    return index === undefined ? "" : (cells[index] ?? "").trim();
   };
 
   const nos = cellsByRow.map(
@@ -197,6 +250,9 @@ export const parseTaskImportTsv = (text: string, hoursPerDay = 8): TaskImportPar
   );
   const knownNos = new Set(nos);
 
+  const useIndent = cellsByRow.every((cells) => !read(cells, "no"));
+  const indentStack: { width: number; no: string }[] = [];
+  const durationIssues: TaskImportParseResult["durationIssues"] = [];
   const rows = cellsByRow.map((cells, i): TaskImportRow => {
     const no = nos[i];
     const predecessorLabels = read(cells, "predecessorNos")
@@ -204,14 +260,20 @@ export const parseTaskImportTsv = (text: string, hoursPerDay = 8): TaskImportPar
       .map((label) => label.trim())
       .filter((label) => normalizeTaskNo(label) !== "");
     const explicitParentNo = normalizeTaskNo(read(cells, "parentNo"));
+    const indentWidth = ((cells[columns.name ?? -1] ?? "").match(/^[ \u3000]*/) ?? [""])[0].length;
+    while (indentStack.length && indentStack[indentStack.length - 1].width >= indentWidth) indentStack.pop();
+    const indentParent = useIndent ? indentStack.at(-1)?.no : undefined;
+    indentStack.push({ width: indentWidth, no });
     const inferredParentNo = explicitParentNo
       ? undefined
-      : inferParentNo(no, knownNos);
+      : useIndent ? indentParent : inferParentNo(no, knownNos);
 
-    return {
+    const durationText = read(cells, "duration");
+    const duration = parseDurationInput(durationText, hoursPerDay);
+    const row: TaskImportRow = {
       no,
       name: read(cells, "name") || `名称未設定タスク ${i + 1}`,
-      duration: parseDurationInput(read(cells, "duration"), hoursPerDay) ?? 8, // デフォルト8時間（1日）
+      duration: duration ?? 8, // デフォルト8時間（1日）
       actualDuration: parseFloat(read(cells, "actualDuration")) || 0,
       parentNo: explicitParentNo || inferredParentNo,
       parentInferred: inferredParentNo !== undefined,
@@ -219,15 +281,21 @@ export const parseTaskImportTsv = (text: string, hoursPerDay = 8): TaskImportPar
       predecessorLabels,
       resourceName: read(cells, "resourceName"),
     };
+    if (duration === null) {
+      durationIssues.push({ rowIndex: i, kind: durationText ? "unreadable" : "missing", raw: durationText });
+    }
+    return row;
   });
 
   assertAcyclicParents(rows);
 
   return {
+    inferred,
     hasHeader,
     mappedByHeader,
     headerCells: hasHeader ? firstCells : [],
     columns,
     rows,
+    durationIssues,
   };
 };

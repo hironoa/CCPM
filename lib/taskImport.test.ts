@@ -167,3 +167,86 @@ test("日当たり時間を省略すると8時間/日、読み取れない工数
   const text = tsv(["1", "設計", "2d"], ["2", "実装", "0.5人日"], ["3", "確認", "不明"], ["4", "試験", "8"]);
   assert.deepEqual(parseTaskImportTsv(text).rows.map((row) => row.duration), [16, 4, 8, 8]);
 });
+
+
+test("1列の箇条書きは空行を飛ばして全行をタスク名にする", () => {
+  const result = parseTaskImportTsv("現象の再現\n\n  原因の調査\n　\n対策の検討");
+  assert.deepEqual(result.rows.map((row) => row.name), ["現象の再現", "原因の調査", "対策の検討"]);
+  assert.equal(result.columns.name, 0);
+  assert.equal(result.columns.no, undefined);
+  assert.equal(result.inferred, true);
+});
+
+test("作業名・時間・担当の順を内容から推測する", () => {
+  const result = parseTaskImportTsv(tsv(["現象の再現", "1日", "佐藤"], ["原因を調査する", "2h", "佐藤"]), 6);
+  assert.deepEqual(result.rows.map((row) => [row.name, row.duration, row.resourceName]),
+    [["現象の再現", 6, "佐藤"], ["原因を調査する", 2, "佐藤"]]);
+  assert.equal(result.columns.actualDuration, undefined);
+  assert.equal(result.columns.parentNo, undefined);
+  assert.equal(result.columns.predecessorNos, undefined);
+});
+
+test("No・作業名・時間・担当・メモを推測し、メモを使わない", () => {
+  const result = parseTaskImportTsv(tsv(["１", "現象の再現", "8", "佐藤", "参考"], ["２", "原因を調査する", "16", "佐藤", "備考"]));
+  assert.deepEqual(result.rows.map((row) => [row.no, row.name, row.duration, row.resourceName]),
+    [["1", "現象の再現", 8, "佐藤"], ["2", "原因を調査する", 16, "佐藤"]]);
+  assert.deepEqual(Object.values(result.columns).filter((index) => index !== undefined).sort(), [0, 1, 2, 3]);
+});
+
+test("既存担当名との一致は繰り返しや文字列長に優先する", () => {
+  const result = parseTaskImportTsv(tsv(["現象の再現", "1日", "とても長い既存担当者の名前"]), 8, { knownResourceNames: ["とても長い既存担当者の名前"] });
+  assert.equal(result.columns.resourceName, 2);
+  assert.equal(result.rows[0].name, "現象の再現");
+});
+
+test("列指定を優先し、nullで項目を使わず、未指定の項目は自動判定する", () => {
+  const result = parseTaskImportTsv(tsv(["No", "タスク名", "予定", "担当"], ["1", "作業", "4", "佐藤"]), 8,
+    { columns: { name: 3, resourceName: null, no: null } });
+  assert.equal(result.rows[0].name, "佐藤");
+  assert.equal(result.rows[0].no, "row-0");
+  assert.equal(result.rows[0].resourceName, "");
+  assert.equal(result.rows[0].duration, 4);
+});
+
+test("見出しの有無を外から指定できる", () => {
+  const text = tsv(["作業の一覧", "所要時間"], ["現象の再現", "1日"]);
+  assert.equal(parseTaskImportTsv(text, 8, { hasHeader: true }).rows.length, 1);
+  assert.equal(parseTaskImportTsv("タスク名\n実装", 8, { hasHeader: false }).rows.length, 2);
+});
+
+for (const [label, text] of [
+  ["半角2文字", "親\n  子1\n    孫\n  子2\n別の親"],
+  ["全角1文字", "親\n　子1\n　　孫\n　子2\n別の親"],
+  ["混在", "親\n　子1\n　  孫\n　子2\n別の親"],
+]) {
+  test(`字下げ（${label}）の幅の順序から階層を作る`, () => {
+    const rows = parseTaskImportTsv(text).rows;
+    assert.deepEqual(rows.map((row) => row.parentNo), [undefined, "row-0", "row-1", "row-0", undefined]);
+    assert.deepEqual(rows.map((row) => row.parentInferred), [false, true, true, true, false]);
+    assert.deepEqual(rows.map((row) => row.name), ["親", "子1", "孫", "子2", "別の親"]);
+  });
+}
+
+test("No列が全行空なら字下げを使い、明示した親Noは優先する", () => {
+  const result = parseTaskImportTsv(tsv(["No", "タスク名", "親No"], ["", "親", ""], ["", "  子", ""], ["", "    孫", "row-0"]));
+  assert.deepEqual(result.rows.map((row) => [row.parentNo, row.parentInferred]), [[undefined, false], ["row-0", true], ["row-0", false]]);
+});
+
+test("読めない時間の原文と未入力を区別し、両方8時間にする", () => {
+  const { rows, durationIssues } = parseTaskImportTsv(tsv(["タスク名", "予定"], ["調査", "?"], ["対策", ""], ["確認", "2h"]));
+  assert.equal(rows[0].duration, 8);
+  assert.equal(rows[1].duration, 8);
+  assert.equal(rows[2].duration, 2);
+  assert.deepEqual(durationIssues, [
+    { rowIndex: 0, kind: "unreadable", raw: "?" },
+    { rowIndex: 1, kind: "missing", raw: "" },
+  ]);
+});
+
+test("従来の7列は重複Noや文字列の先行指定でも列順を保持する", () => {
+  const result = parseTaskImportTsv(tsv(["A", "設計", "8", "2", "", "既存の名前", "佐藤"], ["A", "実装", "4", "0", "", "A", "佐藤"]));
+  assert.equal(result.inferred, false);
+  assert.deepEqual(result.rows.map((row) => row.no), ["A", "A"]);
+  assert.deepEqual(result.rows[0].predecessorLabels, ["既存の名前"]);
+  assert.equal(result.rows[0].actualDuration, 2);
+});

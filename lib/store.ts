@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { normalizeAssigneeName, resolveAssigneeDraft } from "./assigneeInput.ts";
+import type { TaskImportRow } from "./taskImport.ts";
 import { UndoHistory } from "./undoHistory.ts";
 import { v4 as uuidv4 } from "uuid";
 // ドメイン型とカレンダー計算は lib/types.ts と lib/scheduling/calendar.ts へ移した。
@@ -249,6 +250,7 @@ export interface State {
   deleteTask: (id: string) => void;
   autoSchedule: (options?: { reduceEstimateRatio?: number }) => void;
   applyWbsUpdates: (entries: { taskId?: string; updates: Partial<Task>; assigneeName?: string }[]) => Promise<number>;
+  importTaskRows: (rows: TaskImportRow[], mode: "append" | "replace") => Promise<void>;
   addResource: (resource: Partial<Resource>) => void;
   updateResource: (id: string, updates: Partial<Resource>) => void;
   deleteResource: (id: string) => void;
@@ -294,6 +296,16 @@ export interface State {
   restoreStorageProvider: () => Promise<void>;
   switchStorageProvider: (id: string, isNew?: boolean) => Promise<void>;
 }
+
+// 全体の利用者を先に解決する。プロジェクトのリソースは同期の履歴グループ内で作る。
+const findOrCreateAssigneeUser = (state: State, name: string): GlobalUser | Promise<GlobalUser> =>
+  state.globalUsers.find((user) => normalizeAssigneeName(user.name) === normalizeAssigneeName(name))
+    ?? state.addGlobalUser({ name, defaultCapacity: state.workingHoursPerDay });
+
+const resourceForAssignee = (name: string, user: GlobalUser, hoursPerDay: number): Resource => ({
+  id: uuidv4(), name, globalUserId: user.id,
+  capacity: user.defaultCapacity ?? hoursPerDay, productivity: 1.0,
+});
 
 const computeTaskStatus = (
   taskId: string,
@@ -2688,11 +2700,8 @@ export const useStore = create<State>((set, get) => ({
       const name = entry.resolution.name;
       const key = normalizeAssigneeName(name);
       if (users.has(key)) continue;
-      let user = get().globalUsers.find((item) => normalizeAssigneeName(item.name) === key);
-      if (!user) {
-        waitedForUser = true;
-        user = await get().addGlobalUser({ name, defaultCapacity: get().workingHoursPerDay });
-      }
+      const pending = findOrCreateAssigneeUser(get(), name);
+      const user = pending instanceof Promise ? (waitedForUser = true, await pending) : pending;
       users.set(key, user);
     }
     if (get().currentProjectId !== projectId) throw new Error("担当者の追加中にプロジェクトが切り替わりました");
@@ -2707,8 +2716,7 @@ export const useStore = create<State>((set, get) => ({
         let resource = get().resources.find((item) => normalizeAssigneeName(item.name) === key);
         if (!resource) {
           const user = users.get(key)!;
-          get().addResource({ name: result.name, globalUserId: user.id,
-            capacity: user.defaultCapacity ?? get().workingHoursPerDay, productivity: 1.0 });
+          get().addResource(resourceForAssignee(result.name, user, get().workingHoursPerDay));
           resource = get().resources.at(-1)!;
           added++;
         }
@@ -2736,6 +2744,76 @@ export const useStore = create<State>((set, get) => ({
     flushUndoSnapshot();
     endUndoGroup();
     return added;
+  },
+
+  importTaskRows: async (rows, mode) => {
+    if (!rows.length) throw new Error("取り込めるタスクの行がありません。");
+    const initial = get();
+    let projectChanged = false;
+    const unsubscribe = useStore.subscribe((state, prev) => {
+      if (state.currentProjectId !== prev.currentProjectId) projectChanged = true;
+    });
+    const users = new Map<string, GlobalUser>();
+    try {
+      for (const row of rows) {
+        const key = normalizeAssigneeName(row.resourceName);
+        if (!key || users.has(key) || get().resources.some((resource) => normalizeAssigneeName(resource.name) === key)) continue;
+        const pending = findOrCreateAssigneeUser(get(), row.resourceName);
+        users.set(key, pending instanceof Promise ? await pending : pending);
+        if (projectChanged) throw new Error("担当者の追加中にプロジェクトが切り替わりました");
+      }
+      if (projectChanged) throw new Error("担当者の追加中にプロジェクトが切り替わりました");
+      const current = get();
+      // 上書きの確認後に行われた編集・実績入力を、非同期処理の完了で消さない。
+      if (mode === "replace" && ["tasks", "resources", "dailyLogs", "taskStatusLogs", "feverHistory", "ganttSettings"].some(
+        (key) => current[key as keyof State] !== initial[key as keyof State])) {
+        throw new Error("登録待ちの間にデータが変更されました。内容を確認して再度取り込んでください。");
+      }
+      const resources = [...current.resources];
+      for (const row of rows) {
+        const key = normalizeAssigneeName(row.resourceName);
+        if (key && !resources.some((resource) => normalizeAssigneeName(resource.name) === key)) {
+          resources.push(resourceForAssignee(row.resourceName, users.get(key)!, current.workingHoursPerDay));
+        }
+      }
+      const idMap = new Map<string, string>();
+      for (const row of rows) if (!idMap.has(row.no)) idMap.set(row.no, uuidv4());
+      const usedIds = new Set<string>();
+      const imported: Task[] = rows.map((row) => {
+        let id = idMap.get(row.no)!;
+        if (usedIds.has(id)) id = uuidv4();
+        usedIds.add(id);
+        const { name, duration, actualDuration } = row;
+        return {
+          id, name, duration, actualDuration, type: "regular",
+          status: actualDuration >= duration ? "done" : actualDuration > 0 ? "in_progress" : "todo",
+          progress: duration > 0 ? Math.min(100, Math.round(actualDuration / duration * 100)) : 0,
+          remainingDuration: Math.max(0, duration - actualDuration),
+          parentId: row.parentNo ? idMap.get(row.parentNo) : undefined,
+          predecessors: row.predecessorNos.map((no, index) => idMap.get(no)
+            ?? (mode === "append" ? current.tasks.find((task) => task.id === row.predecessorLabels[index] || task.name === row.predecessorLabels[index])?.id : undefined))
+            .filter((id): id is string => id !== undefined),
+          resourceId: row.resourceName ? resources.find((resource) => normalizeAssigneeName(resource.name) === normalizeAssigneeName(row.resourceName))?.id : undefined,
+        };
+      });
+      const parentIds = new Set(imported.map((task) => task.parentId));
+      for (const task of imported) if (parentIds.has(task.id)) task.isExpanded = true;
+      const tasks = mode === "replace" ? imported : [...current.tasks, ...imported];
+      assertSchedulableDependencies(tasks);
+      flushUndoSnapshot();
+      endUndoGroup();
+      // ここから await しない。取り込みと日程再計算を1回の Undo にまとめる。
+      set({ tasks, resources, ...(mode === "replace" ? {
+        dailyLogs: [], taskStatusLogs: [], feverHistory: [],
+        ganttSettings: { ...current.ganttSettings, collapsedTasks: [], selectedResources: [] },
+      } : {}) });
+      get().recalculateSchedule(get().projectStartDate);
+      get().saveData();
+      flushUndoSnapshot();
+      endUndoGroup();
+    } finally {
+      unsubscribe();
+    }
   },
 
   addResource: (res) => {
