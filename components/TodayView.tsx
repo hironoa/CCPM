@@ -124,9 +124,9 @@ function TaskEditor({ task, date, resourceId, waiting, primary, onNotice, onComp
   };
   return <div className="min-w-0 space-y-6 py-4">
     <div>
-      <h3 className="break-words text-xl font-bold text-slate-800">{task.name}</h3>
+      {!isDone && <h3 className="break-words text-xl font-bold text-slate-800">{task.name}</h3>}
       {task.isCritical && <p className="mt-1 text-xs text-slate-500">遅れると全体が遅れる作業</p>}
-      {waiting && <p className="mt-1 text-sm text-slate-500">前の作業待ち</p>}
+      {waiting && task.status === "todo" && <p className="mt-1 text-sm text-slate-500">前の作業待ち</p>}
       {task.status === "on_hold" && <p className="mt-2 text-sm text-slate-600">{task.onHoldReason || "理由は未入力"}</p>}
     </div>
     {!isDone && <div className="space-y-3">
@@ -202,6 +202,7 @@ function TodayWorkspace({ resourceId, onSwitchPerson }: { resourceId: string; on
   const { tasks, resources, dailyLogs, taskStatusLogs, dailyScrumRecords, undoRevision } = store;
   const [date, setDate] = useState(() => toLocalDateStr(new Date()));
   const [expanded, setExpanded] = useState<string | null>(null);
+  const [showAllNext, setShowAllNext] = useState(false);
   const [notice, setNoticeState] = useState({ text: "", revision: undoRevision });
   const setNotice = (text: string) => setNoticeState({ text, revision: useStore.getState().undoRevision });
   const [copyMessage, setCopyMessage] = useState("");
@@ -211,7 +212,8 @@ function TodayWorkspace({ resourceId, onSwitchPerson }: { resourceId: string; on
   const completed = selectCompletedTodayTasks(tasks, resourceId, date, dailyLogs, taskStatusLogs);
   const current = active[0];
   const next = active.slice(1);
-  const expandedTask = [...next.slice(0, 5), ...blocked].find(task => task.id === expanded);
+  const visibleNext = showAllNext ? next : next.slice(0, 5);
+  const expandedTask = [...visibleNext, ...blocked].find(task => task.id === expanded);
   const primaryTaskId = expandedTask?.id ?? current?.id ?? blocked[0]?.id;
   const comments = commentsForDate(ownLeafTasks(tasks, resourceId), date);
   const report = buildDailyReport({ date, resourceId, resourceName: resources.find(resource => resource.id === resourceId)?.name ?? "", tasks, dailyLogs, taskStatusLogs, dailyScrumRecords });
@@ -220,7 +222,7 @@ function TodayWorkspace({ resourceId, onSwitchPerson }: { resourceId: string; on
     nextDate.setDate(nextDate.getDate() + direction);
     const value = toLocalDateStr(nextDate);
     if (value > toLocalDateStr(new Date())) return;
-    setDate(value); setExpanded(null); setNotice(""); setCopyMessage("");
+    setDate(value); setExpanded(null); setShowAllNext(false); setNotice(""); setCopyMessage("");
   };
   const editor = (task: Task) => <TaskEditor key={`${task.id}:${date}:${undoRevision}`} task={task} date={date} resourceId={resourceId}
     onCompleted={setExpanded} waiting={waitingTaskIds.includes(task.id)} primary={primaryTaskId === task.id} onNotice={setNotice} />;
@@ -245,15 +247,19 @@ function TodayWorkspace({ resourceId, onSwitchPerson }: { resourceId: string; on
         {next.length > 0 && <section className="border-t border-slate-200 pt-5">
           <h2 className="mb-3 font-medium">このあと</h2>
           <ul className="space-y-4">
-            {next.slice(0, 5).map(task => <li key={task.id} className="min-w-0">
+            {visibleNext.map(task => <li key={task.id} className="min-w-0">
               <button type="button" className={`${textButton} text-left text-sm break-words`} aria-expanded={expanded === task.id}
                 onClick={() => setExpanded(expanded === task.id ? null : task.id)}>{task.name}</button>
-              {waitingTaskIds.includes(task.id) && <span className="ml-2 text-xs text-slate-500">前の作業待ち</span>}
+              {task.status === "todo" && waitingTaskIds.includes(task.id) && <span className="ml-2 text-xs text-slate-500">前の作業待ち</span>}
               {task.isCritical && <p className="text-xs text-slate-500">遅れると全体が遅れる作業</p>}
               {expanded === task.id && editor(task)}
             </li>)}
           </ul>
-          {next.length > 5 && <p className="mt-4 text-sm text-slate-500">ほか {next.length - 5} 件</p>}
+          {next.length > 5 && <button type="button" className={cn(textButton, "mt-4 text-sm")} aria-expanded={showAllNext}
+            onClick={() => {
+              if (showAllNext && next.slice(5).some(task => task.id === expanded)) setExpanded(null);
+              setShowAllNext(value => !value);
+            }}>{showAllNext ? "畳む" : `ほか ${next.length - 5} 件を表示`}</button>}
         </section>}
         <section className="border-t border-slate-200 pt-5">
           <h2 className="mb-3 font-medium">困っている</h2>
