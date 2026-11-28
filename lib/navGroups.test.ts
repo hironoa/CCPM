@@ -7,6 +7,7 @@ import {
 } from "./navGroups.ts";
 
 const expectedNavItemIds: readonly NavItemId[] = [
+  "today",
   "dashboard",
   "wbs",
   "pert",
@@ -28,17 +29,17 @@ test("ナビゲーション項目はグループ間で重複しない", () => {
   assert.equal(new Set(itemIds).size, itemIds.length);
 });
 
-test("全ナビゲーション項目は13件である", () => {
-  assert.equal(ALL_NAV_ITEM_IDS.length, 13);
+test("全ナビゲーション項目は14件である", () => {
+  assert.equal(ALL_NAV_ITEM_IDS.length, 14);
 });
 
-test("全ナビゲーション項目には13種類すべてが含まれる", () => {
+test("全ナビゲーション項目には14種類すべてが含まれる", () => {
   assert.deepEqual(ALL_NAV_ITEM_IDS, expectedNavItemIds);
 });
 
-test("先頭の組は見出しなしのダッシュボードだけである", () => {
+test("先頭の組は見出しなしできょう・ダッシュボードの順である", () => {
   assert.equal(NAV_GROUPS[0].label, null);
-  assert.deepEqual(NAV_GROUPS[0].items, ["dashboard"]);
+  assert.deepEqual(NAV_GROUPS[0].items, ["today", "dashboard"]);
 });
 
 test("conflictsは最後の組に含まれる", () => {

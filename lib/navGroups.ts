@@ -1,4 +1,5 @@
 export type NavItemId =
+  | "today"
   | "dashboard"
   | "wbs"
   | "pert"
@@ -19,7 +20,7 @@ export interface NavGroup {
 }
 
 export const NAV_GROUPS: readonly NavGroup[] = [
-  { label: null, items: ["dashboard"] },
+  { label: null, items: ["today", "dashboard"] },
   { label: "計画", items: ["wbs", "pert", "gantt"] },
   { label: "実行", items: ["kanban", "timesheet", "scrum"] },
   { label: "進捗", items: ["resources", "evm", "fever"] },

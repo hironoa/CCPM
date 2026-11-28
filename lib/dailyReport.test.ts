@@ -1,0 +1,111 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import type { Task } from "./types.ts";
+import { buildDailyReport, commentsForDate, type DailyReportInput } from "./dailyReport.ts";
+import { parseLocalDate, toLocalDateStr } from "./todayTasks.ts";
+
+const task = (id: string, updates: Partial<Task> = {}): Task => ({
+  id, name: id, duration: 16, progress: 0, status: "todo", type: "regular", resourceId: "r", predecessors: [], ...updates,
+});
+const input = (updates: Partial<DailyReportInput> = {}): DailyReportInput => ({
+  date: "2026-11-30", resourceId: "r", resourceName: "高橋", tasks: [], dailyLogs: [], taskStatusLogs: [], dailyScrumRecords: {}, ...updates,
+});
+
+test("Teamsに貼る日報の全文が指定の形になる", () => {
+  const report = buildDailyReport(input({ tasks: [
+    task("q", { name: "QAC 指摘の確認", status: "in_progress", remainingDuration: 12,
+      comments: [{ id: "c", text: "誤検知が多い。抑止ルールを相談したい", createdAt: new Date(2026, 10, 30, 18).toISOString() }] }),
+    task("done", { name: "再現手順の確立", status: "done" }), task("next", { name: "対策案の検討" }),
+    task("hold", { name: "割り込み処理の確認", status: "on_hold", onHoldReason: "回路担当の回答待ち" }),
+  ], dailyLogs: [{ id: "l1", taskId: "q", resourceId: "r", date: "2026-11-30", hours: 4 },
+    { id: "l2", taskId: "done", resourceId: "r", date: "2026-11-30", hours: 2 }],
+  taskStatusLogs: [{ id: "s1", taskId: "q", date: "2026-11-30", progress: 25, remainingDuration: 12 },
+    { id: "s2", taskId: "done", date: "2026-11-30", progress: 100, remainingDuration: 0 }],
+  }));
+  assert.equal(report, `【日報】11/30（月）高橋
+■ きょうの作業
+・QAC 指摘の確認：4.0 時間、残り 12 時間（進行中）
+・再現手順の確立：2.0 時間、完了
+■ あしたの予定
+・QAC 指摘の確認（残り 12 時間）
+・対策案の検討
+■ 困りごと・コメント
+・QAC 指摘の確認：誤検知が多い。抑止ルールを相談したい
+・割り込み処理の確認（保留）：回路担当の回答待ち
+■ 勤怠
+・作業時間 6.0 時間`);
+});
+test("実績もコメントも無い日はなしと0.0時間", () => {
+  assert.equal(buildDailyReport(input()), `【日報】11/30（月）高橋
+■ きょうの作業
+・なし
+■ あしたの予定
+・なし
+■ 困りごと・コメント
+・なし
+■ 勤怠
+・作業時間 0.0 時間`);
+});
+test("その日に完了・保留にした作業は実績ゼロでもきょうの作業に載る", () => {
+  const report = buildDailyReport(input({ tasks: [task("完了", { status: "done" }), task("保留", { status: "on_hold", onHoldReason: "回答待ち" })],
+    taskStatusLogs: [{ id: "s", taskId: "完了", date: "2026-11-30", progress: 100, remainingDuration: 0 },
+      { id: "h", taskId: "保留", date: "2026-11-30", progress: 0, remainingDuration: 16 }],
+    dailyScrumRecords: { "2026-11-30": { date: "2026-11-30", resourcePlans: { r: { plannedTaskIds: [], blockedTaskIds: ["保留"] } }, goals: {} } } }));
+  assert.match(report, /・完了：0.0 時間、完了/);
+  assert.match(report, /・保留：0.0 時間、残り 16 時間（保留）/);
+  assert.match(report, /・保留（保留）：回答待ち/);
+});
+test("あしたは保留と完了を除き、進行中→開始日順の最大3件", () => {
+  const report = buildDailyReport(input({ tasks: [task("遅い", { startDate: new Date(2026, 11, 2) }),
+    task("早い", { startDate: new Date(2026, 10, 29) }), task("中間", { startDate: new Date(2026, 10, 30) }),
+    task("進行中", { status: "in_progress", remainingDuration: 4 }), task("保留", { status: "on_hold" }), task("完了", { status: "done" })] }));
+  assert.equal(report.split("■ あしたの予定\n")[1].split("\n■")[0], "・進行中（残り 4 時間）\n・早い\n・中間");
+});
+test("実績は当日・当人分だけを合計し、別の日や他人のコメントは含めない", () => {
+  const report = buildDailyReport(input({ tasks: [task("自分", { comments: [
+    { id: "today", text: "学んだ", createdAt: new Date(2026, 10, 30, 18).toISOString() },
+    { id: "yesterday", text: "昨日のこと", createdAt: new Date(2026, 10, 29, 18).toISOString() },
+  ] }), task("他人", { resourceId: "other", comments: [{ id: "other", text: "他人のこと", createdAt: new Date(2026, 10, 30, 18).toISOString() }] })],
+  dailyLogs: [{ id: "a", taskId: "自分", resourceId: "r", date: "2026-11-30", hours: 1.5 },
+    { id: "b", taskId: "自分", resourceId: "r", date: "2026-11-30", hours: 2 },
+    { id: "c", taskId: "自分", resourceId: "other", date: "2026-11-30", hours: 8 },
+    { id: "d", taskId: "自分", resourceId: "r", date: "2026-11-29", hours: 8 }] }));
+  assert.match(report, /・自分：3.5 時間/);
+  assert.match(report, /・自分：学んだ/);
+  assert.match(report, /・作業時間 3.5 時間/);
+  assert.doesNotMatch(report, /昨日のこと|他人のこと/);
+});
+for (const timezone of ["Asia/Tokyo", "America/Los_Angeles"]) {
+  test(`${timezone}で深夜・夜の見出しの日付と曜日およびコメントがローカル日付になる`, () => {
+    const previous = process.env.TZ;
+    try {
+      process.env.TZ = timezone;
+      for (const hour of [0, 23]) {
+        const local = new Date(2026, 10, 30, hour, 30);
+        const date = toLocalDateStr(local);
+        assert.equal(date, "2026-11-30");
+        assert.equal(parseLocalDate(date).getDate(), 30);
+        assert.equal(buildDailyReport(input({ date })).split("\n")[0], "【日報】11/30（月）高橋");
+        const comments = commentsForDate([task("a", { comments: [{ id: "c", text: "日付", createdAt: local.toISOString() }] })], date);
+        assert.equal(comments.length, 1);
+      }
+    } finally {
+      if (previous === undefined) delete process.env.TZ;
+      else process.env.TZ = previous;
+    }
+  });
+}
+
+test("前日から持ち越した保留は困りごとへ載せ、当日の作業とは数えない", () => {
+  const report = buildDailyReport(input({ tasks: [task("回答待ち", { status: "on_hold" })],
+    taskStatusLogs: [{ id: "h", taskId: "回答待ち", date: "2026-11-29", progress: 0, remainingDuration: 16 }],
+    dailyScrumRecords: { "2026-11-30": { date: "2026-11-30", resourcePlans: { r: { plannedTaskIds: [], blockedTaskIds: ["回答待ち"] } }, goals: {} } } }));
+  assert.match(report, /■ きょうの作業\n・なし/);
+  assert.match(report, /・回答待ち（保留）：理由は未入力/);
+});
+test("担当が移った作業でも自分が当日記録した実績は日報に残す", () => {
+  const report = buildDailyReport(input({ tasks: [task("引き継ぎ", { resourceId: "other" })],
+    dailyLogs: [{ id: "l", taskId: "引き継ぎ", resourceId: "r", date: "2026-11-30", hours: 2 }] }));
+  assert.match(report, /・引き継ぎ：2.0 時間/);
+  assert.match(report, /・作業時間 2.0 時間/);
+});

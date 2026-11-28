@@ -158,6 +158,7 @@ export interface State {
   deviceId: string;
   isLoading: boolean;
   activeView:
+    | "today"
     | "dashboard"
     | "wbs"
     | "gantt"
