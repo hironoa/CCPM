@@ -20,6 +20,7 @@ const createBackupInput = (): BuildBackupInput => ({
   dailyLogs: [],
   taskStatusLogs: [],
   dailyScrumRecords: {},
+  countermeasures: [],
   feverHistory: [],
   feverZones: {
     startRed: 10,

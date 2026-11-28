@@ -8,6 +8,7 @@ import {
 
 const expectedNavItemIds: readonly NavItemId[] = [
   "today",
+  "meeting",
   "dashboard",
   "wbs",
   "pert",
@@ -29,17 +30,17 @@ test("ナビゲーション項目はグループ間で重複しない", () => {
   assert.equal(new Set(itemIds).size, itemIds.length);
 });
 
-test("全ナビゲーション項目は14件である", () => {
-  assert.equal(ALL_NAV_ITEM_IDS.length, 14);
+test("全ナビゲーション項目は15件である", () => {
+  assert.equal(ALL_NAV_ITEM_IDS.length, 15);
 });
 
-test("全ナビゲーション項目には14種類すべてが含まれる", () => {
+test("全ナビゲーション項目には15種類すべてが含まれる", () => {
   assert.deepEqual(ALL_NAV_ITEM_IDS, expectedNavItemIds);
 });
 
-test("先頭の組は見出しなしできょう・ダッシュボードの順である", () => {
+test("先頭の組は見出しなしできょう・朝会・ダッシュボードの順である", () => {
   assert.equal(NAV_GROUPS[0].label, null);
-  assert.deepEqual(NAV_GROUPS[0].items, ["today", "dashboard"]);
+  assert.deepEqual(NAV_GROUPS[0].items, ["today", "meeting", "dashboard"]);
 });
 
 test("conflictsは最後の組に含まれる", () => {

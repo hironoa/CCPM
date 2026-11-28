@@ -8,6 +8,7 @@ import { deriveQuantityRemaining, quantityDoneForDate, quantityPace, quantityPro
 import { resolveDurationDraft } from "@/lib/durationInput";
 import { buildDailyReport, commentsForDate } from "@/lib/dailyReport";
 import { changeTodayTaskStatus, updateTodayDailyLog } from "@/lib/todayActions";
+import { formatWorkAmount, REMAINING_INCREASE_REASONS, remainingIncreaseOn } from "@/lib/meetingAgenda";
 import { ownLeafTasks, parseLocalDate, progressMessage, remainingForDate, selectCompletedTodayTasks, selectTodayTasks, toLocalDateStr } from "@/lib/todayTasks";
 
 const inputClass = "w-full min-w-0 border-b border-slate-300 bg-transparent py-2 text-slate-800 outline-none focus:border-blue-600";
@@ -127,6 +128,7 @@ function TaskEditor({ task, date, resourceId, waiting, primary, onNotice, onComp
   const derived = deriveQuantityRemaining(done, task.quantityTotal ?? 0, actual, task.duration);
   const unit = task.quantityUnit || "件";
   const isDone = task.status === "done";
+  const increase = isDone ? null : remainingIncreaseOn(task, date, dailyLogs, taskStatusLogs);
   const quantityFinished = task.quantityTotal !== undefined && done >= task.quantityTotal;
   const remaining = remainingForDate(task, date, dailyLogs, taskStatusLogs);
   const logs = dailyLogs.filter(log => log.taskId === task.id && log.date === date && log.resourceId === resourceId);
@@ -209,6 +211,15 @@ function TaskEditor({ task, date, resourceId, waiting, primary, onNotice, onComp
         {[0.5, 1, 2, 3].map(days => <button key={days} type="button" className={textButton}
           onClick={() => saveRemaining(days * workingHoursPerDay)}>{days === 0.5 ? "半日" : `${days}日`}</button>)}
       </div>
+    </div>}
+    {increase && <div className="space-y-2" role="group" aria-label="残りが増えた理由">
+      <p className="text-sm text-slate-700">残りが{formatWorkAmount(increase.before, workingHoursPerDay)}から{formatWorkAmount(increase.after, workingHoursPerDay)}に増えました。理由を選んでください。</p>
+      <div className="flex flex-wrap gap-4 text-sm">
+        {REMAINING_INCREASE_REASONS.map(reason => <button key={reason} type="button" aria-pressed={increase.reason === reason}
+          className={cn(textButton, increase.reason === reason && "font-bold text-slate-800 underline")}
+          onClick={() => store.setRemainingIncreaseReason(task.id, date, increase.reason === reason ? null : reason)}>{reason}</button>)}
+      </div>
+      <p className="text-xs text-slate-500">{increase.reason ? "あしたの朝会で、この理由が読み上げられます。" : "選んだ理由は、あしたの朝会でリーダーが対策を決める手がかりになります。"}</p>
     </div>}
     <div className="border-t border-slate-200 pt-5">
       <DurationField autoFocus={isDone} label="きょうかけた時間" value={hours} taskId={task.id} field="actualDuration"

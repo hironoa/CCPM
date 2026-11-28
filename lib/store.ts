@@ -17,6 +17,7 @@ export type {
   DailyLog,
   TaskStatusLog,
   DailyScrumRecord,
+  Countermeasure,
   ColumnDef,
   ProjectVersion,
   ProjectInfo,
@@ -43,6 +44,7 @@ import type {
   DailyLog,
   TaskStatusLog,
   DailyScrumRecord,
+  Countermeasure,
   ColumnDef,
   ProjectVersion,
   ProjectInfo,
@@ -141,6 +143,7 @@ export interface State {
   dailyLogs: DailyLog[];
   taskStatusLogs: TaskStatusLog[];
   dailyScrumRecords: Record<string, DailyScrumRecord>;
+  countermeasures: Countermeasure[];
   feverHistory: {
     date: string;
     ccProgress: number;
@@ -161,6 +164,7 @@ export interface State {
   isLoading: boolean;
   activeView:
     | "today"
+    | "meeting"
     | "dashboard"
     | "wbs"
     | "gantt"
@@ -279,6 +283,12 @@ export interface State {
   syncDailyScrumRecord: (date: string, today: string) => void;
   updateDailyScrumPlan: (date: string, resourceId: string, plannedTaskIds: string[], blockedTaskIds: string[]) => void;
   updateDailyScrumGoal: (date: string, resourceId: string, taskId: string, goal: string) => void;
+  addCountermeasure: (input: { taskId?: string; action: string; owner: string; dueDate?: string; createdDate: string }) => void;
+  /** doneDate に null を渡すと、済んでいない状態へ戻す。 */
+  setCountermeasureDone: (id: string, doneDate: string | null) => void;
+  deleteCountermeasure: (id: string) => void;
+  /** その日の状態ログに、残りが増えた理由を残す。null で消す。その日のログが無ければ何もしない。 */
+  setRemainingIncreaseReason: (taskId: string, date: string, reason: string | null) => void;
   addTaskIssue: (taskId: string, text: string) => void;
   resolveTaskIssue: (taskId: string, issueId: string) => void;
   setTaskOnHoldReason: (taskId: string, reason: string) => void;
@@ -493,6 +503,7 @@ async function performSave(
     dailyLogs,
     taskStatusLogs,
     dailyScrumRecords,
+    countermeasures,
     feverHistory,
     feverZones,
     bufferConfig,
@@ -514,6 +525,7 @@ async function performSave(
       dailyLogs,
       taskStatusLogs,
       dailyScrumRecords,
+      countermeasures,
       feverHistory,
       feverZones,
       bufferConfig,
@@ -601,7 +613,7 @@ function cancelPendingSave(): void {
 
 // 自動記録・表示設定は巻き戻さない。保存payloadへ履歴を追加しない。
 const undoKeys = [
-  "tasks", "resources", "dailyLogs", "taskStatusLogs", "dailyScrumRecords",
+  "tasks", "resources", "dailyLogs", "taskStatusLogs", "dailyScrumRecords", "countermeasures",
   "bufferConfig", "projectStartDate", "workingHoursPerDay",
 ] as const;
 type UndoSnapshot = Pick<State, typeof undoKeys[number]>;
@@ -624,7 +636,7 @@ function pickUndoSnapshot(state: State): UndoSnapshot {
   return {
     tasks: state.tasks, resources: state.resources, dailyLogs: state.dailyLogs,
     taskStatusLogs: state.taskStatusLogs, dailyScrumRecords: state.dailyScrumRecords,
-    bufferConfig: state.bufferConfig, projectStartDate: state.projectStartDate,
+    countermeasures: state.countermeasures, bufferConfig: state.bufferConfig, projectStartDate: state.projectStartDate,
     workingHoursPerDay: state.workingHoursPerDay,
   };
 }
@@ -863,6 +875,7 @@ export const useStore = create<State>((rawSet, get): State => {
   dailyLogs: [],
   taskStatusLogs: [],
   dailyScrumRecords: {},
+  countermeasures: [],
   feverHistory: [],
   feverZones: {
     startRed: 10,
@@ -1019,6 +1032,7 @@ export const useStore = create<State>((rawSet, get): State => {
       dailyScrumRecords:
         (data.dailyScrumRecords as Record<string, DailyScrumRecord>) ??
         get().dailyScrumRecords,
+      countermeasures: (data.countermeasures as Countermeasure[]) ?? get().countermeasures,
       feverHistory: (data.feverHistory as State["feverHistory"]) ?? get().feverHistory,
       feverZones: (data.feverZones as State["feverZones"]) ?? get().feverZones,
       bufferConfig: (data.bufferConfig as State["bufferConfig"]) ?? get().bufferConfig,
@@ -1166,6 +1180,7 @@ export const useStore = create<State>((rawSet, get): State => {
       dailyLogs: [],
       taskStatusLogs: [],
       dailyScrumRecords: {},
+      countermeasures: [],
       feverHistory: [],
       feverZones: {
         startRed: 10,
@@ -1373,6 +1388,7 @@ export const useStore = create<State>((rawSet, get): State => {
         dailyLogs: data.dailyLogs || [],
         taskStatusLogs: data.taskStatusLogs || [],
         dailyScrumRecords: data.dailyScrumRecords || {},
+        countermeasures: data.countermeasures || [],
         feverHistory: data.feverHistory || [],
         feverZones: data.feverZones || { startRed: 10, startYellow: 5, endRed: 80, endYellow: 60 },
         versions: data.versions || [],
@@ -2209,6 +2225,7 @@ export const useStore = create<State>((rawSet, get): State => {
         dailyLogs: data.dailyLogs || [],
         taskStatusLogs: data.taskStatusLogs || [],
         dailyScrumRecords: data.dailyScrumRecords || {},
+        countermeasures: data.countermeasures || [],
         feverHistory: data.feverHistory || [],
         feverZones: data.feverZones || {
           startRed: 10,
@@ -2233,6 +2250,7 @@ export const useStore = create<State>((rawSet, get): State => {
       dailyLogs: data.dailyLogs || [],
       taskStatusLogs: data.taskStatusLogs || [],
       dailyScrumRecords: data.dailyScrumRecords || {},
+      countermeasures: data.countermeasures || [],
       feverHistory: data.feverHistory || [],
       feverZones: data.feverZones || {
         startRed: 10,
@@ -3020,7 +3038,7 @@ export const useStore = create<State>((rawSet, get): State => {
       endUndoGroup();
       // ここから await しない。取り込みと日程再計算を1回の Undo にまとめる。
       set({ tasks, resources, ...(mode === "replace" ? {
-        dailyLogs: [], taskStatusLogs: [], feverHistory: [],
+        dailyLogs: [], taskStatusLogs: [], countermeasures: [], feverHistory: [],
         ganttSettings: { ...current.ganttSettings, collapsedTasks: [], selectedResources: [] },
       } : {}) });
       get().recalculateSchedule(get().projectStartDate);
@@ -3283,6 +3301,46 @@ export const useStore = create<State>((rawSet, get): State => {
         }
       };
     });
+    get().saveData();
+  },
+
+  addCountermeasure: (input) => {
+    const action = input.action.trim();
+    if (!action) return;
+    const item: Countermeasure = {
+      id: uuidv4(), action, owner: input.owner.trim(), createdDate: input.createdDate,
+      ...(input.taskId ? { taskId: input.taskId } : {}),
+      ...(input.dueDate ? { dueDate: input.dueDate } : {}),
+    };
+    set(state => ({ countermeasures: [...state.countermeasures, item] }));
+    get().saveData();
+  },
+
+  setCountermeasureDone: (id, doneDate) => {
+    set(state => ({ countermeasures: state.countermeasures.map(item => {
+      if (item.id !== id) return item;
+      const next = { ...item };
+      if (doneDate) next.doneDate = doneDate; else delete next.doneDate;
+      return next;
+    }) }));
+    get().saveData();
+  },
+
+  deleteCountermeasure: (id) => {
+    set(state => ({ countermeasures: state.countermeasures.filter(item => item.id !== id) }));
+    get().saveData();
+  },
+
+  setRemainingIncreaseReason: (taskId, date, reason) => {
+    const text = reason?.trim();
+    if (!get().taskStatusLogs.some(log => log.taskId === taskId && log.date === date)) return;
+    // 記録だけを書き換える。残り時間・進捗・状態は導き直さない。
+    set(state => ({ taskStatusLogs: state.taskStatusLogs.map(log => {
+      if (log.taskId !== taskId || log.date !== date) return log;
+      const next = { ...log };
+      if (text) next.remainingIncreaseReason = text; else delete next.remainingIncreaseReason;
+      return next;
+    }) }));
     get().saveData();
   },
 

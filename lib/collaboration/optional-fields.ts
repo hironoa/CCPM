@@ -4,4 +4,6 @@ import { QUANTITY_FIELDS } from "../quantityProgress.ts";
 export const OPTIONAL_TASK_FIELDS = ["isUnestimated", "remainingOverridden", ...QUANTITY_FIELDS] as const;
 
 export const optionalFieldsForEntity = (entityType: string): readonly string[] =>
-  entityType === "task" ? OPTIONAL_TASK_FIELDS : entityType === "taskStatusLog" ? ["quantityDone"] : [];
+  entityType === "task" ? OPTIONAL_TASK_FIELDS
+    : entityType === "taskStatusLog" ? ["quantityDone", "remainingIncreaseReason"]
+    : entityType === "countermeasure" ? ["taskId", "dueDate", "doneDate"] : [];
