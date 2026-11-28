@@ -15,3 +15,18 @@ export const parseDurationInput = (
   const rounded = Math.round((hours + Number.EPSILON) * 100) / 100;
   return Number.isFinite(rounded) && (rounded > 0 || (rounded === 0 && options?.allowZero)) ? rounded : null;
 };
+
+/** 下書きの確定結果。数値が同じ場合は共有アクションを呼ばない。 */
+export const resolveDurationDraft = (
+  draft: string,
+  currentValue: number,
+  hoursPerDay: number,
+  options: { allowZero?: boolean; resetValue?: number; edited?: boolean } = {},
+): { kind: "unchanged" } | { kind: "invalid" } | { kind: "update"; value: number } => {
+  if (options.edited === false) return { kind: "unchanged" };
+  const value = options.allowZero && draft.trim() === "" && options.resetValue !== undefined
+    ? options.resetValue
+    : parseDurationInput(draft, hoursPerDay, options);
+  if (value === null) return { kind: "invalid" };
+  return value === currentValue ? { kind: "unchanged" } : { kind: "update", value };
+};

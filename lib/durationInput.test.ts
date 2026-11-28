@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { parseDurationInput } from "./durationInput.ts";
+import { parseDurationInput, resolveDurationDraft } from "./durationInput.ts";
 
 for (const hoursPerDay of [6, 8]) {
   for (const text of ["8", "8h", "8H", "8時間", " ８Ｈ　", "8 h"]) {
@@ -46,3 +46,29 @@ for (const text of ["-1", "-1h", "-1d", "-0.001h"]) {
     assert.equal(parseDurationInput(text, 8, { allowZero: true }), null);
   });
 }
+
+for (const draft of ["8", "8h", " 8.0 "]) {
+  test(`現在値8と下書き${JSON.stringify(draft)}は数値として変更なし`, () => {
+    assert.deepEqual(resolveDurationDraft(draft, 8, 8), { kind: "unchanged" });
+    assert.deepEqual(resolveDurationDraft(draft, 8, 8, { allowZero: true }), { kind: "unchanged" });
+  });
+}
+for (const draft of ["16", "2d"]) {
+  test(`現在値8から下書き${draft}は16への更新`, () => {
+    assert.deepEqual(resolveDurationDraft(draft, 8, 8), { kind: "update", value: 16 });
+  });
+}
+test("読み取れない下書きは更新せず警告対象にする", () => {
+  assert.deepEqual(resolveDurationDraft("不明", 8, 8), { kind: "invalid" });
+  assert.deepEqual(resolveDurationDraft("不明", 8, 8, { allowZero: true }), { kind: "invalid" });
+});
+test("残の空欄はリセット値が現在値と違う場合だけ更新する", () => {
+  assert.deepEqual(resolveDurationDraft("", 6, 8, { allowZero: true, resetValue: 6 }), { kind: "unchanged" });
+  assert.deepEqual(resolveDurationDraft("  ", 20, 8, { allowZero: true, resetValue: 6 }), { kind: "update", value: 6 });
+  assert.deepEqual(resolveDurationDraft("", 0, 8, { allowZero: true, resetValue: 0 }), { kind: "unchanged" });
+  assert.deepEqual(resolveDurationDraft("", 8, 8, { resetValue: 6 }), { kind: "invalid" });
+});
+test("一度も編集していない下書きは現在値が変わっていても送らない", () => {
+  assert.deepEqual(resolveDurationDraft("8", 16, 8, { edited: false }), { kind: "unchanged" });
+  assert.deepEqual(resolveDurationDraft("", 20, 8, { edited: false, allowZero: true, resetValue: 6 }), { kind: "unchanged" });
+});

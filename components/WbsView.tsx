@@ -31,7 +31,7 @@ import {
   resolveStatusPaste,
 } from "@/lib/wbsClipboard";
 
-import { parseDurationInput } from "@/lib/durationInput";
+import { parseDurationInput, resolveDurationDraft } from "@/lib/durationInput";
 import { notify } from "@/lib/notifications";
 
 const formatDate = (date?: Date) => {
@@ -113,18 +113,20 @@ function DurationEditor({ task, field, row, col, hoursPerDay, initialText, onCom
 }) {
   const [draft, setDraft] = useState(initialText ?? String(task[field] ?? Math.max(0, task.duration - (task.actualDuration || 0))));
   const finished = useRef(false);
+  const edited = useRef(initialText !== null);
   const commit = () => {
     if (finished.current) return;
     finished.current = true;
-    if (field === "remainingDuration" && draft.trim() === "") {
-      onCommit(task.id, getWbsClearUpdates(["remainingDuration"], task));
-      return;
-    }
-    const value = parseDurationInput(draft, hoursPerDay, { allowZero: field === "remainingDuration" });
-    if (value === null) {
+    const resetValue = getWbsClearUpdates(["remainingDuration"], task).remainingDuration!;
+    const result = resolveDurationDraft(draft, task[field] ?? resetValue, hoursPerDay, {
+      allowZero: field === "remainingDuration",
+      resetValue,
+      edited: edited.current,
+    });
+    if (result.kind === "invalid") {
       notify({ tone: "warning", message: "時間として読み取れませんでした", detail: "例: 8、8h、2d、0.5人日" });
-    } else {
-      onCommit(task.id, { [field]: value });
+    } else if (result.kind === "update") {
+      onCommit(task.id, { [field]: result.value });
     }
   };
   return <input
@@ -137,7 +139,11 @@ function DurationEditor({ task, field, row, col, hoursPerDay, initialText, onCom
     onFocus={(e) => { if (initialText === null) e.target.select(); }}
     className="w-full h-full min-h-[30px] bg-white ring-1 ring-blue-500 outline-none px-2 py-1 text-right font-mono text-sm text-slate-600"
     value={draft}
-    onChange={(e) => setDraft(e.target.value)}
+    onChange={(e) => { edited.current = true; setDraft(e.target.value); }}
+    onPaste={(e) => {
+      // 表側で貼り付けを適用する場合、blurやアンマウント後に下書きを送らない。
+      if (/[\t\r\n]/.test(e.clipboardData.getData("text"))) finished.current = true;
+    }}
     onBlur={() => { commit(); onFinish(); }}
     onKeyDown={(e) => {
       if (e.nativeEvent.isComposing) return;
@@ -1043,6 +1049,24 @@ export default function WbsView() {
     const text = e.clipboardData.getData("text");
     if (!text) return;
 
+    if (/[\t\r\n]/.test(text)) {
+      e.preventDefault();
+      // blurで確定する先行タスク欄や追加欄も、古い入力を送らずに閉じる。
+      target.dataset.discardDraft = "true";
+      setEditingCell(null);
+      if (target instanceof HTMLInputElement || target instanceof HTMLSelectElement) target.blur();
+      const cell = { r: currentRowIndex, c: currentColIndex };
+      const tableBody = e.currentTarget;
+      setSelectionStart(cell);
+      setSelectionEnd(cell);
+      setTimeout(() => {
+        const cellElement = tableBody.querySelector<HTMLElement>(
+          `[data-row="${cell.r}"][data-col="${cell.c}"]`,
+        );
+        cellElement?.focus({ preventScroll: true });
+      }, 0);
+    }
+
     let rows = text.split("\n").map((r) => r.split("\t"));
     if (
       rows.length > 0 &&
@@ -1919,6 +1943,7 @@ export default function WbsView() {
                                     }}
                                     onBlur={(e) => {
                                       setEditingCell(null);
+                                      if (e.currentTarget.dataset.discardDraft === "true") return;
                                       const parts = e.target.value
                                         .split(",")
                                         .map((s) => s.trim())
@@ -2457,6 +2482,11 @@ export default function WbsView() {
                               }
                             }}
                             onBlur={(e) => {
+                              if (e.currentTarget.dataset.discardDraft === "true") {
+                                delete e.currentTarget.dataset.discardDraft;
+                                e.currentTarget.value = "";
+                                return;
+                              }
                               const val = e.currentTarget.value;
                               if (val.trim()) {
                                 addTask({
