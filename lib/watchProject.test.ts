@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buildProjectWatch, hydrateWatchProject, loadWatchProjectData, sortWatchRows, type WatchProject, type WatchRow } from "./watchProject.ts";
+import { buildProjectWatch, buildSavedProjectWatch, hydrateWatchProject, loadWatchProjectData, sortWatchRows, type WatchProject, type WatchRow } from "./watchProject.ts";
 import { buildWatchStatus } from "./watchStatus.ts";
 
 const date = "2026-12-01";
@@ -119,4 +119,24 @@ test("共同編集の保存先では、スナップショット以後の変更�
   assert.deepEqual(files, before);
   // 共同編集でない保存先は、loadProject の結果をそのまま返す。
   assert.deepEqual(await loadWatchProjectData({ loadProject: async () => saved } as unknown as Parameters<typeof loadWatchProjectData>[0], "p"), saved);
+});
+
+test("保存データは再計算してから集計する。計算結果が古い保存データでも、開いたときと同じ信号になる", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date(2026, 11, 1, 12) });
+  const { calculateSchedule } = await import("./scheduling/cpm.ts");
+  // 開いたときの状態: 残りが大きく増えた作業を、ストアが再計算したもの。
+  const changed = project();
+  changed.tasks = [{ ...changed.tasks[0], remainingDuration: 80, progress: 2 },
+    { ...changed.tasks[0], id: "next", name: "次の作業", predecessors: ["t"], status: "todo", progress: 0, actualDuration: 0, remainingDuration: 8 }];
+  const opened = { ...changed, tasks: calculateSchedule(changed) };
+  // 保存データ: 数値は新しいが、計算結果（日付・クリティカルの印）は変更前のまま。
+  const stale = { ...changed, tasks: changed.tasks.map(task => ({ ...task, isCritical: false,
+    earlyFinish: new Date(2026, 10, 30), endDate: new Date(2026, 10, 30) })) };
+  const saved = hydrateWatchProject(json(stale));
+  assert.ok(saved);
+  assert.deepEqual(buildSavedProjectWatch(saved, date), buildProjectWatch(opened, date));
+  assert.notDeepEqual(buildProjectWatch(saved, date).signals, buildProjectWatch(opened, date).signals);
+  // 循環した先行関係は、呼び出し側が1件だけ失敗として扱えるよう例外にする。
+  const cyclic = { ...saved, tasks: saved.tasks.map(task => task.id === "t" ? { ...task, predecessors: ["next"] } : task) };
+  assert.throws(() => buildSavedProjectWatch(cyclic, date));
 });

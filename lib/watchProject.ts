@@ -1,6 +1,7 @@
 import type { BufferConfig, Countermeasure, DailyLog, Resource, Task, TaskStatusLog } from "./types.ts";
 import { resolveFeverZone, type FeverZoneThresholds } from "./feverZone.ts";
 import { getFeverMetricsAtDate } from "./scheduling/feverMetrics.ts";
+import { calculateSchedule } from "./scheduling/cpm.ts";
 import { toLocalDateStr } from "./todayTasks.ts";
 import { buildWatchStatus, recentWorkingDates, WATCH_RULES } from "./watchStatus.ts";
 import { applyProjectOperations } from "./collaboration/shared-change.ts";
@@ -117,6 +118,16 @@ export const buildProjectWatch = (project: WatchProject, date: string) => {
   });
   return buildWatchStatus({ ...project, date, signals });
 };
+
+/**
+ * 保存データから読んだ（開いていない）プロジェクトの集計。
+ * 共同編集の変更ログは earlyFinish や isCritical などの計算結果を運ばないので、残り時間や
+ * 先行関係が変わっていても、保存データの計算結果は古いままになる。開いたときにストアが
+ * 行うのと同じ再計算を、保存データの projectStartDate で、読むだけで行ってから集計する。
+ * 先行関係が循環していれば例外を投げる。
+ */
+export const buildSavedProjectWatch = (project: WatchProject, date: string) =>
+  buildProjectWatch({ ...project, tasks: calculateSchedule(project) }, date);
 
 export type ProjectWatchStatus = ReturnType<typeof buildProjectWatch>;
 export interface WatchRow { id: string; name: string; status: ProjectWatchStatus | null; state: "ready" | "loading" | "error" | "empty" }

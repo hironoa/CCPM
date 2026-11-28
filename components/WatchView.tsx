@@ -12,15 +12,16 @@ import {
 } from "@/lib/watchStatus";
 
 import { storageManager } from "@/lib/storage";
-import { buildProjectWatch, hydrateWatchProject, loadWatchProjectData, sortWatchRows, type ProjectWatchStatus, type WatchProject, type WatchRow } from "@/lib/watchProject";
+import { buildProjectWatch, buildSavedProjectWatch, hydrateWatchProject, loadWatchProjectData, sortWatchRows, type ProjectWatchStatus, type WatchProject, type WatchRow } from "@/lib/watchProject";
 
 const signalClass: Record<FeverZone, string> = { safe: "text-emerald-700", warning: "text-amber-600", danger: "text-red-600" };
 
 // 先行関係が循環しているなど、集計できない保存データがありうる。その1件だけを
 // 「読み込めませんでした」にして、ほかのプロジェクトは出し続ける。
-const watchOrNull = (project: WatchProject, date: string): ProjectWatchStatus | null => {
+const watchOrNull = (project: WatchProject, date: string, saved = false): ProjectWatchStatus | null => {
   try {
-    return buildProjectWatch(project, date);
+    // 開いているプロジェクトはストアが再計算済み。保存データは再計算してから集計する。
+    return saved ? buildSavedProjectWatch(project, date) : buildProjectWatch(project, date);
   } catch {
     return null;
   }
@@ -95,7 +96,7 @@ export default function WatchView() {
       const data = loaded.projects[project.id];
       if (!data) return { ...project, state: "error", status: null };
       if (!data.tasks.some(task => task.type === "regular")) return { ...project, state: "empty", status: null };
-      const status = watchOrNull(data, date);
+      const status = watchOrNull(data, date, true);
       return { ...project, state: status ? "ready" : "error", status };
     }));
   }, [projects, currentProjectId, currentProjectName, current, loaded, loadKey, date]);
