@@ -115,11 +115,10 @@ test("既存の過去日ログを直すときは件数だけを変更し、他�
   assert.deepEqual(useStore.getState().taskStatusLogs, [{ ...previous, quantityDone: 12 }, completedLog()]);
   assert.deepEqual(useStore.getState().tasks[0], current);
 });
-test("過去ログに誤った100%・残り0が残っていても件数未達なら日報で完了にしない", () => {
+test("件数未達でもその日に明示的な完了ログがあれば日報で完了とする", () => {
   const malformed: TaskStatusLog = { id: "bad", taskId: "a", date: "2026-11-29", progress: 100, remainingDuration: 0, quantityDone: 12 };
   setupCompleted([malformed]);
-  assert.match(report("2026-11-29"), /12 \/ 60 件（きょう 12 件）/);
-  assert.doesNotMatch(report("2026-11-29"), /、完了/);
+  assert.match(report("2026-11-29"), /12 \/ 60 件、完了/);
   // 件数を持たない作業の日報は従来のログ判定のまま。
   useStore.setState({ tasks: [task({ quantityTotal: undefined, status: "done", progress: 100, remainingDuration: 0 })] });
   assert.match(report("2026-11-29"), /QAC：0.0 時間、完了/);

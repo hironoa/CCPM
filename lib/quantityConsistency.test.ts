@@ -94,7 +94,7 @@ test("量の削除は件数記録だけを消す。Undoは時間記録を含め�
 });
 test("全体だけの変更と単位変更では件数記録を保持し、単位変更を知らせる", async () => {
   await useStore.getState().applyWbsUpdates([{ taskId: "a", updates: { name: "QAC変更", ...parseQuantityInput("120項目") } }]);
-  assert.deepEqual(useStore.getState().taskStatusLogs, logs());
+  assert.deepEqual(useStore.getState().taskStatusLogs, [logs()[0], { ...logs()[1], progress: 20, remainingDuration: 16 }]);
   assert.equal(useStore.getState().tasks[0].quantityDone, 24);
   assert.ok(getNotifications().some(item => item.message === "単位を変えました。終わった件数（24）はそのまま引き継ぎます。"));
 });

@@ -25,14 +25,7 @@ export const buildDailyReport = (input: DailyReportInput): string => {
   const logs = dailyLogs.filter(log => log.date === date && log.resourceId === resourceId);
   const hours = (id: string) => logs.filter(log => log.taskId === id).reduce((sum, log) => sum + log.hours, 0);
   const remaining = (task: Task) => remainingForDate(task, date, dailyLogs, taskStatusLogs);
-  // 件数のある作業は、後日の完了状態や誤った過去ログだけで完了と判定しない。
-  const hasCompletedQuantity = (task: Task) => task.quantityTotal === undefined
-    || quantityDoneForDate(task, date, taskStatusLogs) >= task.quantityTotal;
-  const completedIds = new Set(taskStatusLogs.filter(log => {
-    const task = tasks.find(task => task.id === log.taskId);
-    return log.date === date && log.progress === 100 && log.remainingDuration === 0
-      && (!task || hasCompletedQuantity(task));
-  }).map(log => log.taskId));
+  const completedIds = new Set(taskStatusLogs.filter(log => log.date === date && log.progress === 100 && log.remainingDuration === 0).map(log => log.taskId));
   // 状態ログ自体には保留の状態がないため、既存のその日のスクラム記録を使う。
   const blockedIds = dailyScrumRecords[date]?.resourcePlans[resourceId]?.blockedTaskIds ?? [];
   const labels = { todo: "未着手", in_progress: "進行中", on_hold: "保留", done: "完了" };
@@ -45,7 +38,7 @@ export const buildDailyReport = (input: DailyReportInput): string => {
     )
   ));
   const workLines = worked.map(task => {
-    const detail = hasCompletedQuantity(task) && (completedIds.has(task.id) || task.status === "done" && remaining(task) === 0)
+    const detail = completedIds.has(task.id) || task.status === "done" && remaining(task) === 0
       ? "完了"
       : `残り ${remaining(task)} 時間（${blockedIds.includes(task.id) ? "保留" : labels[task.status]}）`;
     if (task.quantityTotal !== undefined) {

@@ -735,11 +735,50 @@ export const useStore = create<State>((rawSet, get): State => {
   // 全ての内部更新（読込・同期・状態ログ・版復元を含む）でログからキャッシュを導く。
   const set = (partial: Partial<State> | ((state: State) => Partial<State>)) => rawSet(state => {
     const changes = typeof partial === "function" ? partial(state) : partial;
-    if (!("tasks" in changes) && !("taskStatusLogs" in changes)) return changes;
-    const tasks = changes.tasks ?? state.tasks;
-    const logs = changes.taskStatusLogs ?? state.taskStatusLogs;
-    const normalized = synchronizeQuantityDone(tasks, logs);
-    return normalized === tasks ? changes : { ...changes, tasks: normalized };
+    if (!("tasks" in changes) && !("taskStatusLogs" in changes) && !("dailyLogs" in changes)) return changes;
+    let tasks = changes.tasks ?? state.tasks;
+    let logs = changes.taskStatusLogs ?? state.taskStatusLogs;
+    const dailyLogs = changes.dailyLogs ?? state.dailyLogs;
+    const restoring = "currentProjectId" in changes || "versions" in changes;
+    const changedLogTasks = new Set<string>();
+    if (!restoring && dailyLogs !== state.dailyLogs) {
+      const before = new Map(state.dailyLogs.map(log => [log.id, log]));
+      const after = new Map(dailyLogs.map(log => [log.id, log]));
+      for (const id of new Set([...before.keys(), ...after.keys()])) {
+        if (JSON.stringify(before.get(id)) === JSON.stringify(after.get(id))) continue;
+        const previous = before.get(id), next = after.get(id);
+        if (previous) changedLogTasks.add(previous.taskId);
+        if (next) changedLogTasks.add(next.taskId);
+      }
+      // deleteDailyLog は従来タスクを更新しない。件数管理中だけ他の実績経路と揃える。
+      tasks = tasks.map(task => task.quantityTotal !== undefined && changedLogTasks.has(task.id)
+        ? { ...task, actualDuration: dailyLogs.filter(log => log.taskId === task.id).reduce((sum, log) => sum + log.hours, 0) } : task);
+    }
+    tasks = synchronizeQuantityDone(tasks, logs);
+    const previousTasks = new Map(state.tasks.map(task => [task.id, task]));
+    tasks = tasks.map(task => {
+      const previous = previousTasks.get(task.id);
+      if (task.quantityTotal === undefined || !previous && !restoring) return task;
+      const actualChanged = previous?.actualDuration !== task.actualDuration || changedLogTasks.has(task.id);
+      const totalChanged = previous?.quantityTotal !== undefined && previous.quantityTotal !== task.quantityTotal;
+      if (!actualChanged && !totalChanged && !restoring) return task;
+      // 完了後の実績追記は完了を取り消さない。復元時も明示的な完了を尊重する。
+      if (restoring && task.status === "done") return task;
+      if (!restoring && previous?.status === "done") return actualChanged
+        ? { ...task, status: "done", progress: 100, remainingDuration: 0 } : task;
+      if (task.remainingOverridden === true) return task;
+      // 実績変更時の件数→時間・進捗・状態の再導出は全アクションでここだけを通る。
+      const derived = deriveQuantityStatus(task.quantityDone ?? 0, task.quantityTotal, task.actualDuration ?? 0, task.duration);
+      if (!derived) return task;
+      const latest = logs.filter(log => log.taskId === task.id).sort((a, b) => b.date.localeCompare(a.date))[0];
+      const actualDate = dailyLogs.filter(log => log.taskId === task.id).map(log => log.date).sort().at(-1);
+      // 後の日の実績はその日に記録し、履歴から残りを読む際の二重減算を避ける。
+      if (latest && (!actualDate || latest.date >= actualDate)) logs = logs.map(log => log === latest ? { ...log, ...derived } : log);
+      else logs = [...logs, { id: uuidv4(), taskId: task.id, date: actualDate ?? toLocalDateStr(new Date()), ...derived }];
+      return { ...task, ...derived, status: derived.progress === 100 ? "done"
+        : task.status === "on_hold" ? "on_hold" : derived.progress > 0 ? "in_progress" : "todo" };
+    });
+    return { ...changes, tasks, ...(logs !== state.taskStatusLogs ? { taskStatusLogs: logs } : {}) };
   });
   return ({
   canUndo: false,
@@ -2270,6 +2309,7 @@ export const useStore = create<State>((rawSet, get): State => {
       name: task.name || "New Task",
       duration: task.duration || 1,
       ...(task.isUnestimated === true ? { isUnestimated: true } : {}),
+      ...(task.quantityTotal !== undefined && task.remainingOverridden === true ? { remainingOverridden: true } : {}),
       ...Object.fromEntries(QUANTITY_FIELDS.filter(field => task[field] !== undefined).map(field => [field, task[field]])),
       status: task.status || "todo",
       type: task.type || "regular",
@@ -2295,6 +2335,7 @@ export const useStore = create<State>((rawSet, get): State => {
       name: task.name || "New Task",
       duration: task.duration || 1,
       ...(task.isUnestimated === true ? { isUnestimated: true } : {}),
+      ...(task.quantityTotal !== undefined && task.remainingOverridden === true ? { remainingOverridden: true } : {}),
       ...Object.fromEntries(QUANTITY_FIELDS.filter(field => task[field] !== undefined).map(field => [field, task[field]])),
       status: task.status || "todo",
       type: task.type || "regular",
@@ -2357,20 +2398,27 @@ export const useStore = create<State>((rawSet, get): State => {
           const logs = existing ? state.taskStatusLogs.map(log => log === existing ? { ...log, quantityDone: updates.quantityDone } : log)
             : [...state.taskStatusLogs, { id: uuidv4(), taskId: id, date, progress: historical.progress,
               remainingDuration: historical.remainingDuration, quantityDone: updates.quantityDone }];
-          return { taskStatusLogs: logs };
+          const isLatest = !state.taskStatusLogs.some(log => log.taskId === id && log.date > date && log.quantityDone !== undefined);
+          return { taskStatusLogs: logs, ...(isLatest ? { tasks: state.tasks.map(item => {
+            if (item.id !== id) return item;
+            const next = { ...item }; delete next.remainingOverridden; return next;
+          }) } : {}) };
         });
         get().saveData();
         return;
       }
-      updates = { ...updates, ...derived };
+      updates = { ...updates, ...derived, remainingOverridden: undefined };
     }
     const before = get().tasks.find(task => task.id === id);
+    if (before?.quantityTotal !== undefined && updates.remainingDuration !== undefined && updates.quantityDone === undefined) {
+      updates = { ...updates, remainingOverridden: true };
+    }
     const removing = "quantityTotal" in updates && updates.quantityTotal === undefined;
     if (!removing && before?.quantityTotal !== undefined && "quantityUnit" in updates
       && (before.quantityUnit || "件") !== (updates.quantityUnit || "件")) {
       notify({ tone: "info", message: `単位を変えました。終わった件数（${before.quantityDone ?? 0}）はそのまま引き継ぎます。` });
     }
-    // 全体の件数・単位の編集と削除は時間の連動を起こさない。
+    // 単位・削除は時間に触れない。全体の件数変更時は印の無い作業だけ再導出する。
     if (Object.keys(updates).length > 0 && Object.keys(updates).every(key => QUANTITY_FIELDS.some(field => field === key))) {
       set(state => ({ tasks: state.tasks.map(task => {
         if (task.id !== id) return task;
@@ -2381,6 +2429,7 @@ export const useStore = create<State>((rawSet, get): State => {
         if (log.taskId !== id || !Object.hasOwn(log, "quantityDone")) return log;
         const next = { ...log }; delete next.quantityDone; return next;
       }) } : {}) }));
+      if (updates.quantityTotal !== undefined && before?.quantityTotal !== updates.quantityTotal) get().recalculateSchedule(get().projectStartDate);
       get().saveData();
       return;
     }
@@ -2488,6 +2537,8 @@ export const useStore = create<State>((rawSet, get): State => {
               newRemainingDuration = quantityStatus.remainingDuration;
             }
           }
+
+          if (t.quantityTotal !== undefined && updates.remainingOverridden === true && updates.remainingDuration === 0) newProgress = 100;
 
           // 進捗100%なら確実にdone
           if (newProgress >= 100) {
@@ -2786,9 +2837,11 @@ export const useStore = create<State>((rawSet, get): State => {
     // 更新値と解決結果を先に固定し、親の再計算を次の行へ持ち込まない。
     const planned = entries.map((entry) => {
       const task = get().tasks.find((item) => item.id === entry.taskId);
-      const fields = new Set(Object.keys(entry.updates) as (keyof Task)[]);
+      const updates = { ...entry.updates };
+      if (task?.quantityTotal !== undefined && updates.remainingDuration !== undefined && updates.quantityDone === undefined) updates.remainingOverridden = true;
+      const fields = new Set(Object.keys(updates) as (keyof Task)[]);
       if (entry.assigneeName !== undefined) fields.add("resourceId");
-      return { ...entry, updates: { ...entry.updates },
+      return { ...entry, updates,
         originalValues: task ? [...fields].map((field) => [field, JSON.stringify(task[field])] as const) : null,
         resolution: entry.assigneeName === undefined ? undefined
           : resolveAssigneeDraft(entry.assigneeName, get().resources, task?.resourceId, null, { exactOnly: true }),
@@ -3070,9 +3123,12 @@ export const useStore = create<State>((rawSet, get): State => {
   },
 
   deleteDailyLog: (id) => {
+    const taskId = get().dailyLogs.find(log => log.id === id)?.taskId;
+    const hasQuantity = get().tasks.some(task => task.id === taskId && task.quantityTotal !== undefined);
     set((state) => ({
       dailyLogs: state.dailyLogs.filter((l) => l.id !== id),
     }));
+    if (hasQuantity) get().recalculateSchedule(get().projectStartDate);
     get().saveData();
   },
 
@@ -3276,7 +3332,7 @@ export const useStore = create<State>((rawSet, get): State => {
 
       let newTasks = state.tasks.map((t) => {
         if (t.id === taskId) {
-          return computeTaskStatus(taskId, t, state.dailyLogs, newLogs);
+          return computeTaskStatus(taskId, t.quantityTotal !== undefined ? { ...t, remainingOverridden: true } : t, state.dailyLogs, newLogs);
         }
         return t;
       });

@@ -138,6 +138,8 @@ function DurationEditor({ task, field, row, col, hoursPerDay, initialText, onCom
       notify({ tone: "warning", message: "時間として読み取れませんでした", detail: "例: 8、8h、2d、0.5人日" });
     } else if (result.kind === "update") {
       onCommit(task.id, { [field]: result.value });
+    } else if (field === "remainingDuration" && edited.current && task.quantityTotal !== undefined && task.remainingOverridden !== true) {
+      onCommit(task.id, { remainingDuration: task.remainingDuration ?? resetValue });
     } else if (field === "duration" && edited.current && task.isUnestimated === true) {
       onCommit(task.id, { isUnestimated: undefined });
     }

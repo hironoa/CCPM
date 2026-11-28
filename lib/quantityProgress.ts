@@ -76,9 +76,11 @@ export const synchronizeQuantityDone = (tasks: Task[], logs: TaskStatusLog[]): T
   let changed = false;
   const result = tasks.map(task => {
     const done = task.quantityTotal === undefined ? undefined : latest.get(task.id)?.quantityDone;
-    if (task.quantityDone === done && (done !== undefined || !Object.hasOwn(task, "quantityDone"))) return task;
+    const invalidOverride = Object.hasOwn(task, "remainingOverridden") && (task.quantityTotal === undefined || task.remainingOverridden !== true);
+    if (task.quantityDone === done && (done !== undefined || !Object.hasOwn(task, "quantityDone")) && !invalidOverride) return task;
     changed = true;
     const next = { ...task };
+    if (invalidOverride) delete next.remainingOverridden;
     if (done === undefined) delete next.quantityDone;
     else next.quantityDone = done;
     return next;
@@ -92,7 +94,7 @@ export const laterQuantityConflict = (taskId: string, date: string, done: number
 
 export const quantityProgressUpdates = (task: Task, done: number, date: string, logs: TaskStatusLog[]): (Partial<Task> & { asOfDate: string }) | null => {
   if (!Number.isSafeInteger(done) || done < 0 || task.quantityTotal === undefined) return null;
-  if (logs.some(log => log.taskId === task.id && log.date > date && log.quantityDone !== undefined)) return { quantityDone: done, asOfDate: date };
+  if (task.status === "done" || logs.some(log => log.taskId === task.id && log.date > date && log.quantityDone !== undefined)) return { quantityDone: done, asOfDate: date };
   const remaining = deriveQuantityRemaining(done, task.quantityTotal, task.actualDuration ?? 0, task.duration);
   return remaining === null ? null : { quantityDone: done, remainingDuration: remaining, asOfDate: date };
 };

@@ -35,9 +35,9 @@ function useEditingGuard(entityType: string, entityIds: string, field: string) {
   return { begin, end };
 }
 
-function DurationField({ label, value, hoursPerDay, taskId, field, logIds, autoFocus, onCommit }: {
+function DurationField({ label, value, hoursPerDay, taskId, field, logIds, autoFocus, commitUnchanged, onCommit }: {
   label: string; value: number | undefined; hoursPerDay: number; taskId: string;
-  field: "remainingDuration" | "actualDuration"; logIds?: string; autoFocus?: boolean; onCommit: (value: number) => void;
+  field: "remainingDuration" | "actualDuration"; logIds?: string; autoFocus?: boolean; commitUnchanged?: boolean; onCommit: (value: number) => void;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
   const [error, setError] = useState("");
@@ -48,12 +48,14 @@ function DurationField({ label, value, hoursPerDay, taskId, field, logIds, autoF
     const result = resolveDurationDraft(draft ?? "", value ?? 0, hoursPerDay, {
       allowZero: true, resetValue: 0, edited: edited.current,
     });
+    const wasEdited = edited.current;
     edited.current = false;
     setDraft(null);
     if (result.kind === "invalid") setError("時間を読み取れませんでした。8h、2d、半日などで入力してください。");
     else {
       setError("");
       if (result.kind === "update") onCommit(result.value);
+      else if (wasEdited && commitUnchanged) onCommit(value ?? 0);
     }
     guard.end();
     logsGuard.end();
@@ -78,9 +80,9 @@ function DurationField({ label, value, hoursPerDay, taskId, field, logIds, autoF
   </label>;
 }
 
-function QuantityField({ label, value, suffix, taskId, field, onCommit }: {
+function QuantityField({ label, value, suffix, taskId, field, commitUnchanged, onCommit }: {
   label: string; value: number; suffix?: string; taskId: string;
-  field: "quantityDone" | "quantityTotal"; onCommit: (value: number) => void;
+  field: "quantityDone" | "quantityTotal"; commitUnchanged?: boolean; onCommit: (value: number) => void;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
   const [error, setError] = useState("");
@@ -92,7 +94,7 @@ function QuantityField({ label, value, suffix, taskId, field, onCommit }: {
       const number = Number(text);
       if (!/^\d+$/.test(text) || !Number.isSafeInteger(number) || (field === "quantityTotal" && number === 0)) {
         setError(field === "quantityTotal" ? "正の整数を入力してください。" : "0以上の整数を入力してください。");
-      } else { setError(""); if (number !== value) onCommit(number); }
+      } else { setError(""); if (number !== value || commitUnchanged) onCommit(number); }
     }
     edited.current = false; setDraft(null); guard.end();
   };
@@ -150,7 +152,7 @@ function TaskEditor({ task, date, resourceId, waiting, primary, onNotice, onComp
   const reasonGuard = useEditingGuard("task", task.id, "onHoldReason");
   const commentGuard = useEditingGuard("task", task.id, "comments");
   const saveRemaining = (value: number) => {
-    if (value === remaining) return;
+    if (value === remaining && (task.quantityTotal === undefined || task.remainingOverridden === true)) return;
     store.updateTask(task.id, { remainingDuration: value, asOfDate: date });
     reportProgress();
   };
@@ -176,7 +178,7 @@ function TaskEditor({ task, date, resourceId, waiting, primary, onNotice, onComp
     </div>
     {task.quantityTotal !== undefined && <div className="space-y-3">
       <QuantityField label="きょうまでにいくつ終わりましたか" value={done} suffix={`/ ${task.quantityTotal} ${unit}`}
-        taskId={task.id} field="quantityDone" onCommit={value => {
+        taskId={task.id} field="quantityDone" commitUnchanged={task.remainingOverridden === true} onCommit={value => {
           const latest = useStore.getState();
           const current = latest.tasks.find(item => item.id === task.id);
           if (!current) return;
@@ -198,7 +200,7 @@ function TaskEditor({ task, date, resourceId, waiting, primary, onNotice, onComp
     </div>}
     {(!isDone && task.quantityTotal === undefined || task.quantityTotal !== undefined && showRemaining) && <div className="space-y-3">
       <DurationField label="あとどれくらいで終わりそうですか" value={remaining} taskId={task.id}
-        field="remainingDuration" hoursPerDay={workingHoursPerDay} onCommit={saveRemaining} />
+        field="remainingDuration" hoursPerDay={workingHoursPerDay} commitUnchanged={task.quantityTotal !== undefined && task.remainingOverridden !== true} onCommit={saveRemaining} />
       <div className="flex flex-wrap gap-4 text-sm">
         {[0.5, 1, 2, 3].map(days => <button key={days} type="button" className={textButton}
           onClick={() => saveRemaining(days * workingHoursPerDay)}>{days === 0.5 ? "半日" : `${days}日`}</button>)}

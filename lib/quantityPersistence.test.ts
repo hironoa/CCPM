@@ -16,7 +16,7 @@ const initial = useStore.getState();
 afterEach(() => useStore.setState(initial));
 const task: Task = { id: "a", name: "QAC", duration: 10, type: "regular", status: "in_progress", progress: 40,
   actualDuration: 4, remainingDuration: 6, predecessors: [], quantityTotal: 60, quantityDone: 24, quantityUnit: "項目",
-  manualStartDate: new Date(2026, 0, 6) };
+  manualStartDate: new Date(2026, 0, 6), remainingOverridden: true };
 const prepare = () => {
   useStore.setState({ ...initial, currentProjectId: "quantity-persist", tasks: [task], isLoading: false,
     projectStartDate: new Date(2026, 0, 5), saveData: async () => {},
@@ -27,6 +27,7 @@ const assertRestored = () => {
   const state = useStore.getState();
   for (const field of QUANTITY_FIELDS) assert.equal(state.tasks[0][field], task[field]);
   assert.equal(state.taskStatusLogs[0].quantityDone, 24);
+  assert.equal(state.tasks[0].remainingOverridden, true);
   assert.ok(state.tasks[0].manualStartDate instanceof Date);
   assert.ok(state.projectStartDate instanceof Date);
 };
@@ -71,12 +72,14 @@ for (const mode of ["local", "file", "collaborative"] as const) test(`${mode}: p
   assertRestored();
   const oldTask = { ...task };
   for (const field of QUANTITY_FIELDS) delete oldTask[field];
+  delete oldTask.remainingOverridden;
   const { quantityDone, ...oldLog } = payload.taskStatusLogs[0];
   assert.equal(quantityDone, 24);
   await adapter.saveProject("old", "old", { ...payload, tasks: [oldTask], taskStatusLogs: [oldLog] });
   await useStore.getState().switchProject("old");
   for (const field of QUANTITY_FIELDS) assert.equal(Object.hasOwn(useStore.getState().tasks[0], field), false);
   assert.equal(Object.hasOwn(useStore.getState().taskStatusLogs[0], "quantityDone"), false);
+  assert.equal(Object.hasOwn(useStore.getState().tasks[0], "remainingOverridden"), false);
   assert.ok(useStore.getState().tasks[0].manualStartDate instanceof Date);
 });
 test("版の復元で件数・状態ログ・Dateを復元する", () => {
