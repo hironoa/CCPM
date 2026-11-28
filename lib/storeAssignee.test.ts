@@ -94,3 +94,33 @@ test("貼り付け相当の担当名は部分一致の別人に割り当てず�
   assert.deepEqual(useStore.getState().resources.map((item) => item.id), ["sato-taro"]);
   assert.equal(useStore.getState().tasks[0].resourceId, undefined);
 });
+
+test("見積と現在値と同じ進捗をまとめて更新しても、入力した進捗を維持する", async () => {
+  const before = { ...task("a"), duration: 16, actualDuration: 8, remainingDuration: 8, progress: 50, status: "in_progress" as const };
+  useStore.setState({ tasks: [before] });
+  useStore.setState({ currentProjectId: `coupled-update-test-${sequence}` });
+  await useStore.getState().applyWbsUpdates([{ taskId: "a", updates: { duration: 8, progress: 50 } }]);
+  const after = useStore.getState().tasks[0];
+  assert.equal(updated, 1);
+  assert.equal(after.duration, 8);
+  assert.equal(after.progress, 50);
+  assert.equal(after.status, "in_progress");
+  assert.equal(after.remainingDuration, 4);
+  useStore.getState().undo();
+  assert.deepEqual(useStore.getState().tasks, [before]);
+});
+test("行の全更新値が現在値と同じなら更新せず、Undo履歴も増やさない", async () => {
+  useStore.setState({ tasks: [{ ...task("a"), duration: 16, actualDuration: 8, remainingDuration: 8, progress: 50, status: "in_progress" }] });
+  useStore.setState({ currentProjectId: `unchanged-row-test-${sequence}` });
+  const before = useStore.getState();
+  assert.equal(before.canUndo, false);
+  await useStore.getState().applyWbsUpdates([{ taskId: "a", updates: { duration: 16, actualDuration: 8, remainingDuration: 8, progress: 50 } }]);
+  assert.equal(updated, 0);
+  assert.equal(useStore.getState().tasks, before.tasks);
+  assert.equal(useStore.getState().taskStatusLogs, before.taskStatusLogs);
+  assert.equal(useStore.getState().canUndo, false);
+  assert.equal(useStore.getState().canRedo, false);
+  useStore.getState().undo();
+  assert.equal(useStore.getState().tasks, before.tasks);
+  assert.equal(useStore.getState().undoRevision, before.undoRevision);
+});

@@ -2711,9 +2711,10 @@ export const useStore = create<State>((set, get) => ({
       const task = before.find((item) => item.id === entry.taskId);
       if (!entry.taskId) { newTasks.push(entry.updates); return null; }
       if (!task) return null;
-      const updates = Object.fromEntries(Object.entries(entry.updates).filter(([key, value]) =>
-        JSON.stringify(task[key as keyof Task]) !== JSON.stringify(value))) as Partial<Task>;
-      return { id: task.id, updates };
+      const hasChanges = Object.entries(entry.updates).some(([key, value]) =>
+        JSON.stringify(task[key as keyof Task]) !== JSON.stringify(value));
+      // フィールドの有無で連動計算が変わるため、差分がある行は全フィールドを渡す。
+      return hasChanges ? { id: task.id, updates: entry.updates } : null;
     });
     for (const change of changes) {
       if (change && Object.keys(change.updates).length) get().updateTask(change.id, change.updates);
