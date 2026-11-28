@@ -739,6 +739,7 @@ export const useStore = create<State>((rawSet, get): State => {
     let tasks = changes.tasks ?? state.tasks;
     let logs = changes.taskStatusLogs ?? state.taskStatusLogs;
     const dailyLogs = changes.dailyLogs ?? state.dailyLogs;
+    const parentIds = new Set(tasks.map(task => task.parentId));
     const restoring = "currentProjectId" in changes || "versions" in changes;
     const changedLogTasks = new Set<string>();
     if (!restoring && dailyLogs !== state.dailyLogs) {
@@ -751,22 +752,26 @@ export const useStore = create<State>((rawSet, get): State => {
         if (next) changedLogTasks.add(next.taskId);
       }
       // deleteDailyLog は従来タスクを更新しない。件数管理中だけ他の実績経路と揃える。
-      tasks = tasks.map(task => task.quantityTotal !== undefined && changedLogTasks.has(task.id)
+      tasks = tasks.map(task => task.quantityTotal !== undefined && !parentIds.has(task.id) && changedLogTasks.has(task.id)
         ? { ...task, actualDuration: dailyLogs.filter(log => log.taskId === task.id).reduce((sum, log) => sum + log.hours, 0) } : task);
     }
     tasks = synchronizeQuantityDone(tasks, logs);
     const previousTasks = new Map(state.tasks.map(task => [task.id, task]));
     tasks = tasks.map(task => {
       const previous = previousTasks.get(task.id);
-      if (task.quantityTotal === undefined || !previous && !restoring) return task;
+      if (task.quantityTotal === undefined || parentIds.has(task.id) || !previous && !restoring) return task;
       const actualChanged = previous?.actualDuration !== task.actualDuration || changedLogTasks.has(task.id);
       const totalChanged = previous?.quantityTotal !== undefined && previous.quantityTotal !== task.quantityTotal;
-      if (!actualChanged && !totalChanged && !restoring) return task;
+      const reopen = !restoring && totalChanged && previous?.status === "done"
+        && (previous.quantityDone ?? 0) >= previous.quantityTotal!
+        && (task.quantityDone ?? 0) < task.quantityTotal;
+      // 全体だけの変更は時間に触れない。件数到達による完了を取り消す場合だけ例外。
+      if (!actualChanged && !reopen && !restoring) return task;
       // 完了後の実績追記は完了を取り消さない。復元時も明示的な完了を尊重する。
       if (restoring && task.status === "done") return task;
-      if (!restoring && previous?.status === "done") return actualChanged
+      if (!restoring && previous?.status === "done" && !reopen) return actualChanged
         ? { ...task, status: "done", progress: 100, remainingDuration: 0 } : task;
-      if (task.remainingOverridden === true) return task;
+      if (task.remainingOverridden === true && !reopen) return task;
       // 実績変更時の件数→時間・進捗・状態の再導出は全アクションでここだけを通る。
       const derived = deriveQuantityStatus(task.quantityDone ?? 0, task.quantityTotal, task.actualDuration ?? 0, task.duration);
       if (!derived) return task;
@@ -775,8 +780,10 @@ export const useStore = create<State>((rawSet, get): State => {
       // 後の日の実績はその日に記録し、履歴から残りを読む際の二重減算を避ける。
       if (latest && (!actualDate || latest.date >= actualDate)) logs = logs.map(log => log === latest ? { ...log, ...derived } : log);
       else logs = [...logs, { id: uuidv4(), taskId: task.id, date: actualDate ?? toLocalDateStr(new Date()), ...derived }];
-      return { ...task, ...derived, status: derived.progress === 100 ? "done"
+      const next: Task = { ...task, ...derived, status: derived.progress === 100 ? "done"
         : task.status === "on_hold" ? "on_hold" : derived.progress > 0 ? "in_progress" : "todo" };
+      if (reopen) delete next.remainingOverridden;
+      return next;
     });
     return { ...changes, tasks, ...(logs !== state.taskStatusLogs ? { taskStatusLogs: logs } : {}) };
   });
@@ -2380,7 +2387,7 @@ export const useStore = create<State>((rawSet, get): State => {
     if (updates.quantityDone !== undefined) {
       const state = get();
       const task = state.tasks.find(item => item.id === id);
-      if (!task) return;
+      if (!task || state.tasks.some(item => item.parentId === id)) return;
       const date = updates.asOfDate || toLocalDateStr(new Date());
       const derived = quantityProgressUpdates(task, updates.quantityDone, date, state.taskStatusLogs);
       if (!derived) return;
@@ -2418,7 +2425,11 @@ export const useStore = create<State>((rawSet, get): State => {
       && (before.quantityUnit || "件") !== (updates.quantityUnit || "件")) {
       notify({ tone: "info", message: `単位を変えました。終わった件数（${before.quantityDone ?? 0}）はそのまま引き継ぎます。` });
     }
-    // 単位・削除は時間に触れない。全体の件数変更時は印の無い作業だけ再導出する。
+    if (updates.quantityTotal !== undefined && updates.quantityTotal !== before?.quantityTotal
+      && (before?.quantityDone ?? 0) > updates.quantityTotal && !get().tasks.some(task => task.parentId === id)) {
+      notify({ tone: "warning", message: "全体の件数より多くなっています。全体の件数を見直してください。" });
+    }
+    // 全体・単位・削除は時間に触れない。件数到達による完了を取り消す場合だけ再導出する。
     if (Object.keys(updates).length > 0 && Object.keys(updates).every(key => QUANTITY_FIELDS.some(field => field === key))) {
       set(state => ({ tasks: state.tasks.map(task => {
         if (task.id !== id) return task;
@@ -2945,13 +2956,16 @@ export const useStore = create<State>((rawSet, get): State => {
         if (usedIds.has(id)) id = uuidv4();
         usedIds.add(id);
         const { name, duration, actualDuration } = row;
+        const quantityStatus = row.quantityTotal !== undefined
+          ? deriveQuantityStatus(0, row.quantityTotal, actualDuration, duration) : null;
         return {
           id, name, duration, actualDuration, type: "regular",
           ...(row.quantityTotal !== undefined ? { quantityTotal: row.quantityTotal, ...(row.quantityUnit ? { quantityUnit: row.quantityUnit } : {}) } : {}),
           ...(unestimatedRows.has(rowIndex) ? { isUnestimated: true } : {}),
-          status: actualDuration >= duration ? "done" : actualDuration > 0 ? "in_progress" : "todo",
-          progress: duration > 0 ? Math.min(100, Math.round(actualDuration / duration * 100)) : 0,
-          remainingDuration: Math.max(0, duration - actualDuration),
+          status: quantityStatus ? actualDuration > 0 ? "in_progress" : "todo"
+            : actualDuration >= duration ? "done" : actualDuration > 0 ? "in_progress" : "todo",
+          progress: quantityStatus?.progress ?? (duration > 0 ? Math.min(100, Math.round(actualDuration / duration * 100)) : 0),
+          remainingDuration: quantityStatus?.remainingDuration ?? Math.max(0, duration - actualDuration),
           parentId: row.parentNo ? idMap.get(row.parentNo) : undefined,
           predecessors: row.predecessorNos.map((no, index) => idMap.get(no)
             ?? (mode === "append" ? current.tasks.find((task) => task.id === row.predecessorLabels[index] || task.name === row.predecessorLabels[index])?.id : undefined))
