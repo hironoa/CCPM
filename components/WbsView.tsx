@@ -21,18 +21,20 @@ import {
   CheckCircle2
 } from "lucide-react";
 import React, { useState, useMemo, useCallback, useEffect, useRef } from "react";
+import { createPortal } from "react-dom";
+import { filterAssignees, resolveAssigneeDraft } from "@/lib/assigneeInput";
+import { getFillRows } from "@/lib/wbsFill";
 import { ConflictIndicator } from "@/components/ConflictIndicator";
 import { taskFieldsForEditor } from "@/lib/collaboration/editing-guard";
 import { TASK_STATUS_LABEL, TASK_STATUS_TEXT_CLASS } from "@/lib/taskStatus";
 import {
   getWbsClearUpdates,
-  resolveAssigneePaste,
   resolveProgressForStatus,
   resolveStatusPaste,
 } from "@/lib/wbsClipboard";
 
 import { parseDurationInput, resolveDurationDraft } from "@/lib/durationInput";
-import { notify } from "@/lib/notifications";
+import { describeError, notify } from "@/lib/notifications";
 import { selectTopmostTasks } from "@/lib/wbsSelection";
 
 const formatDate = (date?: Date) => {
@@ -154,8 +156,87 @@ function DurationEditor({ task, field, row, col, hoursPerDay, initialText, onCom
   />;
 }
 
+function AssigneeEditor({ task, resources, initialText, row, col, onFinish, onCommit }: {
+  task: Task;
+  resources: { id: string; name: string }[];
+  initialText: string | null;
+  row: number;
+  col: number;
+  onFinish: (key?: string, shift?: boolean) => void;
+  onCommit: (name: string, resourceId?: string, existing?: boolean) => void;
+}) {
+  const [draft, setDraft] = useState(initialText ?? resources.find((item) => item.id === task.resourceId)?.name ?? "");
+  const [selectedId, setSelectedId] = useState<string | null>(initialText === null ? task.resourceId ?? "" : null);
+  const [position, setPosition] = useState<{ top: number; left: number; width: number; maxHeight: number } | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const finished = useRef(false);
+  const [edited, setEdited] = useState(initialText !== null);
+  const candidates = filterAssignees(resources, edited ? draft : "");
+  const options = [{ id: "", name: "未割当" }, ...candidates];
+  const listId = `wbs-assignees-${task.id}`;
+  useEffect(() => {
+    const update = () => {
+      const rect = input.current?.getBoundingClientRect();
+      if (!rect) return;
+      const below = window.innerHeight - rect.bottom;
+      const height = Math.min(220, Math.max(below, rect.top) - 8);
+      setPosition({ left: Math.min(rect.left, Math.max(0, window.innerWidth - 220)),
+        top: below >= Math.min(220, rect.top) ? rect.bottom : Math.max(0, rect.top - height),
+        width: Math.max(rect.width, 220), maxHeight: Math.max(40, height) });
+    };
+    update();
+    window.addEventListener("scroll", update, true);
+    window.addEventListener("resize", update);
+    return () => { window.removeEventListener("scroll", update, true); window.removeEventListener("resize", update); };
+  }, []);
+  const commit = (choice = selectedId) => {
+    if (finished.current) return;
+    finished.current = true;
+    if (input.current?.dataset.discardDraft === "true" || (!edited && choice === (task.resourceId ?? ""))) return;
+    const result = resolveAssigneeDraft(draft, resources, task.resourceId, choice);
+    if (result.kind === "create") onCommit(result.name);
+    else if (result.kind === "assign") onCommit("", result.resourceId, true);
+  };
+  return <>
+    <input ref={input} autoFocus data-assignee-editor data-row={row} data-col={col}
+      role="combobox" aria-autocomplete="list" aria-expanded={true} aria-controls={listId}
+      aria-activedescendant={selectedId === null ? undefined : `${listId}-${options.findIndex((item) => item.id === selectedId)}`}
+      className="w-full h-full min-h-[30px] bg-white ring-1 ring-blue-500 outline-none px-2 py-1 text-slate-600 text-[11px]"
+      value={draft} onFocus={(e) => { if (initialText === null) e.target.select(); }}
+      onChange={(e) => { setEdited(true); setDraft(e.target.value); setSelectedId(null); }}
+      onBlur={() => { commit(); onFinish(); }}
+      onPaste={(e) => { if (/[\t\r\n]/.test(e.clipboardData.getData("text"))) finished.current = true; }}
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        if (e.nativeEvent.isComposing) return;
+        if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+          e.preventDefault();
+          const index = options.findIndex((item) => item.id === selectedId);
+          const next = index < 0 ? (e.key === "ArrowDown" ? 0 : options.length - 1)
+            : (index + (e.key === "ArrowDown" ? 1 : -1) + options.length) % options.length;
+          setSelectedId(options[next].id);
+          document.getElementById(`${listId}-${next}`)?.scrollIntoView({ block: "nearest" });
+        } else if (e.key === "Enter" || e.key === "Tab" || e.key === "Escape") {
+          e.preventDefault();
+          if (e.key === "Escape") finished.current = true;
+          else commit();
+          onFinish(e.key, e.shiftKey);
+        }
+      }} />
+    {position && createPortal(<div data-assignee-options className="wbs-table-container fixed z-[100] bg-white border border-slate-200 shadow-lg rounded text-[11px] text-slate-600 overflow-auto"
+      style={position} role="listbox" id={listId} onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); }}>
+      {options.map((item, index) => <div role="option" id={`${listId}-${index}`} key={item.id}
+        aria-selected={selectedId === item.id} className={`px-3 py-1.5 cursor-pointer hover:bg-blue-50 ${selectedId === item.id ? "bg-blue-100" : ""}`}
+        onClick={() => { commit(item.id); onFinish(); }}>{item.name}</div>)}
+      {candidates.length === 0 && draft.trim() && draft.trim() !== "未割当" && <div role="option" aria-selected={false}
+        className="px-3 py-1.5 text-blue-600 cursor-pointer hover:bg-blue-50"
+        onClick={() => { commit(null); onFinish(); }}>『{draft.trim()}』を担当者に追加</div>}
+    </div>, document.body)}
+  </>;
+}
+
 export default function WbsView() {
-  const { tasks, resources, addTask, addTasks, updateTask, deleteTask, workingHoursPerDay } =
+  const { tasks, resources, addTask, updateTask, deleteTask, workingHoursPerDay } =
     useStore();
 
   const [columns, setColumns] = useState<ColumnDef[]>(() => {
@@ -362,6 +443,41 @@ export default function WbsView() {
     };
   }, [selectionStart, selectionEnd]);
 
+  const [fillPreview, setFillPreview] = useState<{ top: number; bottom: number; left: number; right: number } | null>(null);
+  const fillDrag = useRef<{
+    rect: { top: number; bottom: number; left: number; right: number };
+    row: number;
+    apply: (rows: { source: number; target: number }[], rect: { left: number; right: number }) => void;
+  } | null>(null);
+  useEffect(() => {
+    const move = (event: MouseEvent) => {
+      const drag = fillDrag.current;
+      if (!drag) return;
+      event.preventDefault();
+      const cell = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>("td[data-fill-row]");
+      if (!cell) return;
+      drag.row = Number(cell.dataset.fillRow);
+      const top = drag.row < drag.rect.top ? drag.row : drag.rect.bottom + 1;
+      const bottom = drag.row > drag.rect.bottom ? drag.row : drag.rect.top - 1;
+      setFillPreview(top <= bottom ? { ...drag.rect, top, bottom } : null);
+    };
+    const finish = () => {
+      const drag = fillDrag.current;
+      fillDrag.current = null;
+      setFillPreview(null);
+      if (drag) drag.apply(getFillRows(drag.rect.top, drag.rect.bottom, Math.min(drag.row, drag.rect.top), Math.max(drag.row, drag.rect.bottom)), drag.rect);
+    };
+    const cancel = () => { fillDrag.current = null; setFillPreview(null); };
+    window.addEventListener("mousemove", move);
+    window.addEventListener("mouseup", finish);
+    window.addEventListener("blur", cancel);
+    return () => {
+      window.removeEventListener("mousemove", move);
+      window.removeEventListener("mouseup", finish);
+      window.removeEventListener("blur", cancel);
+    };
+  }, []);
+
   useEffect(() => {
     const handleMouseUp = () => {
       /* keep selection */
@@ -402,6 +518,7 @@ export default function WbsView() {
   };
 
   const handleCellMouseEnter = (e: React.MouseEvent, r: number, c: number) => {
+    if (fillDrag.current) return;
     if (e.buttons === 1 && selectionStart) {
       e.preventDefault();
       setSelectionEnd({ r, c });
@@ -710,14 +827,14 @@ export default function WbsView() {
     c: number;
   } | null>(null);
 
-  const [durationInitialText, setDurationInitialText] = useState<string | null>(null);
+  const [editingInitialText, setEditingInitialText] = useState<string | null>(null);
   const beginEditing = useCallback((cell: { r: number; c: number }, initialText: string | null = null) => {
     // 文字キー以外の開始では、前の編集の初期入力を必ず捨てる。
-    setDurationInitialText(initialText);
+    setEditingInitialText(initialText);
     setEditingCell(cell);
   }, []);
   const endEditing = useCallback(() => {
-    setDurationInitialText(null);
+    setEditingInitialText(null);
     setEditingCell(null);
   }, []);
   const [insertedTaskId, setInsertedTaskId] = useState<string | null>(null);
@@ -827,6 +944,12 @@ export default function WbsView() {
     // 行追加欄など、editingCellを持たない入力要素の標準キー操作も保つ。
     if (target.closest("input, textarea, select") || target.isContentEditable) return;
 
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "d") {
+      e.preventDefault();
+      if (activeRect) fillCells(getFillRows(activeRect.top, activeRect.top, activeRect.top + 1, activeRect.bottom), activeRect);
+      return;
+    }
+
     // 行操作はセル自体にフォーカスがあるときだけ処理する。
     if (target === closest && !e.nativeEvent.isComposing) {
       const selectedRows = visibleTasks.filter(({ index }) =>
@@ -912,7 +1035,7 @@ export default function WbsView() {
         nextCol = col + 1;
       }
       handled = true;
-    } else if (e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey) {
+    } else if (!e.nativeEvent.isComposing && e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey) {
       const visibleCols = columns.filter((c) => c.visible);
       const taskObj = visibleTasks[row]?.task;
       const isParentRow = taskObj
@@ -920,7 +1043,7 @@ export default function WbsView() {
         : false;
       const colId = visibleCols[col]?.id;
       if (colId !== "actualDuration" && (!isParentRow || colId === "name")) {
-        const isDurationColumn = colId === "duration" || colId === "remainingDuration";
+        const isDurationColumn = colId === "duration" || colId === "remainingDuration" || colId === "assignee";
         if (isDurationColumn) e.preventDefault();
         beginEditing({ r: row, c: col }, isDurationColumn ? e.key : null);
       }
@@ -991,7 +1114,7 @@ export default function WbsView() {
         break;
       }
       case "actualDuration":
-        updates.actualDuration = valStr === "" ? undefined : Number(valStr);
+        if (valStr === "" || (Number.isFinite(Number(valStr)) && Number(valStr) >= 0)) updates.actualDuration = valStr === "" ? undefined : Number(valStr);
         break;
       case "remainingDuration": {
         const value = parseDurationInput(valStr, workingHoursPerDay, { allowZero: true });
@@ -999,11 +1122,14 @@ export default function WbsView() {
         break;
       }
       case "startDate":
-        updates.manualStartDate = parseDateString(valStr);
+      case "endDate": {
+        const parsed = parseDateString(valStr);
+        if (valStr === "" || (/^\d{4}-\d{2}-\d{2}$/.test(valStr) && parsed && formatDate(parsed) === valStr)) {
+          if (colId === "startDate") updates.manualStartDate = parsed;
+          else updates.manualEndDate = parseEndDateString(valStr);
+        }
         break;
-      case "endDate":
-        updates.manualEndDate = parseEndDateString(valStr);
-        break;
+      }
       case "predecessors":
         if (valStr) {
           const parts = valStr
@@ -1019,7 +1145,7 @@ export default function WbsView() {
         }
         break;
       case "progress":
-        updates.progress = Number(valStr) || 0;
+        if (Number.isFinite(Number(valStr)) && Number(valStr) >= 0 && Number(valStr) <= 100) updates.progress = Number(valStr);
         break;
       case "status": {
         const status = resolveStatusPaste(valStr);
@@ -1033,13 +1159,101 @@ export default function WbsView() {
         break;
       }
       case "assignee": {
-        const resourceId = resolveAssigneePaste(valStr, resources);
-        if (resourceId !== null) updates.resourceId = resourceId;
+        // 担当名は applyCells が集め、ストアの同じ追加・割当経路で解決する。
         break;
       }
     }
     // 空の残工数は、全列の更新値が揃ってから計算する。
     return colId === "remainingDuration" && valStr === "";
+  };
+
+  const serializeCell = (task: Task, colId: string | undefined): string => {
+    let val = "";
+    switch (colId) {
+      case "name":
+        val = task.name;
+        break;
+      case "duration":
+        val = String(task.duration);
+        break;
+      case "remainingDuration":
+        val = task.remainingDuration === undefined ? "" : String(task.remainingDuration);
+        break;
+      case "actualDuration":
+        val =
+          task.actualDuration !== undefined
+            ? String(task.actualDuration)
+            : "";
+        break;
+      case "predecessors":
+        val =
+          task.predecessors
+            ?.map((pid) => wbsNumbers.get(pid))
+            .filter(Boolean)
+            .join(", ") || "";
+        break;
+      case "startDate":
+        val = formatDate(
+          task.manualStartDate || task.earlyStart || task.startDate,
+        );
+        break;
+      case "endDate":
+        val = formatEndDate(
+          task.manualEndDate || task.earlyFinish || task.endDate,
+        );
+        break;
+      case "progress":
+        val = String(task.progress || 0);
+        break;
+      case "status":
+        val = TASK_STATUS_LABEL[task.status];
+        break;
+      case "assignee":
+        const assignee = resources.find(
+          (rx) => rx.id === task.resourceId,
+        );
+        val = assignee ? assignee.name : "";
+        break;
+    }
+    return val;
+  };
+
+  const applyCells = (cells: { row: number; col: number; value: string }[], allowNew = false, parentId?: string) => {
+    const visibleCols = columns.filter((column) => column.visible);
+    const grouped = new Map<number, typeof cells>();
+    for (const cell of cells) grouped.set(cell.row, [...(grouped.get(cell.row) ?? []), cell]);
+    const entries: Parameters<ReturnType<typeof useStore.getState>["applyWbsUpdates"]>[0] = [];
+    for (const [row, values] of grouped) {
+      const task = visibleTasks[row]?.task;
+      if (!task && !allowNew) continue;
+      if (task && tasks.some((item) => item.parentId === task.id)) continue;
+      const updates: Partial<Task> = task ? {} : { name: "新規タスク", duration: 8, type: "regular", parentId };
+      let assigneeName: string | undefined;
+      let resetRemaining = false;
+      for (const cell of values) {
+        const colId = visibleCols[cell.col]?.id;
+        if (!colId) continue;
+        const value = cell.value.trim();
+        if (colId === "assignee") assigneeName = value;
+        resetRemaining = parsePastedValue(colId, value, updates, task) || resetRemaining;
+      }
+      if (resetRemaining) Object.assign(updates, getWbsClearUpdates(["remainingDuration"], task ?? { duration: 8 }, updates));
+      entries.push({ taskId: task?.id, updates, assigneeName });
+    }
+    void useStore.getState().applyWbsUpdates(entries).then((count) => {
+      if (count) notify({ tone: "success", message: `担当者を${count}人追加しました` });
+    }).catch((error: unknown) => notify({ tone: "error", message: "担当者の追加に失敗しました", detail: describeError(error) }));
+  };
+
+  const fillCells = (rows: { source: number; target: number }[], rect: { left: number; right: number }) => {
+    const visibleCols = columns.filter((column) => column.visible);
+    const cells: { row: number; col: number; value: string }[] = [];
+    for (const { source, target } of rows) {
+      const task = visibleTasks[source]?.task;
+      if (!task) continue;
+      for (let col = rect.left; col <= rect.right; col++) cells.push({ row: target, col, value: serializeCell(task, visibleCols[col]?.id) });
+    }
+    applyCells(cells);
   };
 
   const handlePaste = (e: React.ClipboardEvent<HTMLTableSectionElement>) => {
@@ -1094,82 +1308,17 @@ export default function WbsView() {
       rows.pop();
     }
 
-    const visibleCols = columns.filter((c) => c.visible);
-
-    if (
-      rows.length === 1 &&
-      rows[0].length === 1 &&
-      activeRect &&
-      (activeRect.bottom > activeRect.top || activeRect.right > activeRect.left)
-    ) {
-      e.preventDefault();
-      const valTrimmed = rows[0][0].trim();
-      for (let r = activeRect.top; r <= activeRect.bottom; r++) {
-        const task = visibleTasks[r]?.task;
-        if (!task || tasks.some((t) => t.parentId === task.id)) continue;
-        const updates: Partial<Task> = {};
-        let resetRemaining = false;
-        for (let c = activeRect.left; c <= activeRect.right; c++) {
-          const colId = visibleCols[c]?.id;
-          if (colId) resetRemaining = parsePastedValue(colId, valTrimmed, updates, task) || resetRemaining;
-        }
-        if (resetRemaining) Object.assign(updates, getWbsClearUpdates(["remainingDuration"], task, updates));
-        if (Object.keys(updates).length > 0) updateTask(task.id, updates);
-      }
-      return;
-    }
-
     e.preventDefault();
-
-    const parentId = visibleTasks[currentRowIndex]?.task?.parentId;
-    const newTasksToAdd: Partial<Task>[] = [];
-
-    rows.forEach((cols, rIndex) => {
-      if (
-        !cols ||
-        cols.length === 0 ||
-        (cols.length === 1 && cols[0].trim() === "")
-      )
-        return;
-
-      const targetWbsRow = visibleTasks[currentRowIndex + rIndex];
-
-      if (targetWbsRow) {
-        const task = targetWbsRow.task;
-        if (tasks.some((t) => t.parentId === task.id)) return;
-        const updates: Partial<Task> = {};
-        let resetRemaining = false;
-
-        cols.forEach((val, cIndex) => {
-          const valTrimmed = val.trim();
-          const actualCol = currentColIndex + cIndex;
-          const colId = visibleCols[actualCol]?.id;
-          if (colId) resetRemaining = parsePastedValue(colId, valTrimmed, updates, task) || resetRemaining;
-        });
-
-        if (resetRemaining) Object.assign(updates, getWbsClearUpdates(["remainingDuration"], task, updates));
-        if (Object.keys(updates).length > 0) {
-          updateTask(task.id, updates);
-        }
-      } else {
-        const updates: Partial<Task> = { name: "新規タスク", duration: 8 };
-        let resetRemaining = false;
-
-        cols.forEach((val, cIndex) => {
-          let valTrimmed = val.trim();
-          const actualCol = currentColIndex + cIndex;
-          const colId = visibleCols[actualCol]?.id;
-          if (colId) resetRemaining = parsePastedValue(colId, valTrimmed, updates) || resetRemaining;
-        });
-
-        if (resetRemaining) Object.assign(updates, getWbsClearUpdates(["remainingDuration"], { duration: 8 }, updates));
-        newTasksToAdd.push({ ...updates, type: "regular", parentId });
+    const cells: { row: number; col: number; value: string }[] = [];
+    if (rows.length === 1 && rows[0].length === 1 && activeRect &&
+      (activeRect.bottom > activeRect.top || activeRect.right > activeRect.left)) {
+      for (let r = activeRect.top; r <= activeRect.bottom; r++) {
+        for (let c = activeRect.left; c <= activeRect.right; c++) cells.push({ row: r, col: c, value: rows[0][0] });
       }
-    });
-
-    if (newTasksToAdd.length > 0) {
-      addTasks(newTasksToAdd);
+    } else {
+      rows.forEach((cols, r) => cols.forEach((value, c) => cells.push({ row: currentRowIndex + r, col: currentColIndex + c, value })));
     }
+    applyCells(cells, true, visibleTasks[currentRowIndex]?.task?.parentId);
   };
 
   const handleCopy = (e: React.ClipboardEvent) => {
@@ -1183,50 +1332,7 @@ export default function WbsView() {
         if (!task) continue;
         for (let c = activeRect.left; c <= activeRect.right; c++) {
           const colId = visibleCols[c]?.id;
-          let val = "";
-          switch (colId) {
-            case "name":
-              val = task.name;
-              break;
-            case "duration":
-              val = String(task.duration);
-              break;
-            case "actualDuration":
-              val =
-                task.actualDuration !== undefined
-                  ? String(task.actualDuration)
-                  : "";
-              break;
-            case "predecessors":
-              val =
-                task.predecessors
-                  ?.map((pid) => wbsNumbers.get(pid))
-                  .filter(Boolean)
-                  .join(", ") || "";
-              break;
-            case "startDate":
-              val = formatDate(
-                task.manualStartDate || task.earlyStart || task.startDate,
-              );
-              break;
-            case "endDate":
-              val = formatEndDate(
-                task.manualEndDate || task.earlyFinish || task.endDate,
-              );
-              break;
-            case "progress":
-              val = String(task.progress || 0);
-              break;
-            case "status":
-              val = TASK_STATUS_LABEL[task.status];
-              break;
-            case "assignee":
-              const assignee = resources.find(
-                (rx) => rx.id === task.resourceId,
-              );
-              val = assignee ? assignee.name : "";
-              break;
-          }
+          const val = serializeCell(task, colId);
           rowData.push(val);
         }
         text += rowData.join("\t") + "\n";
@@ -1278,7 +1384,7 @@ export default function WbsView() {
       onMouseDownCapture={(e) => {
         // セルのmousedownが編集欄を取り除く前に下書きを確定する。
         const active = document.activeElement;
-        if (active instanceof HTMLInputElement && (active.hasAttribute("data-duration-editor") || active.hasAttribute("data-blur-editor")) && active !== e.target) active.blur();
+        if (active instanceof HTMLInputElement && (active.hasAttribute("data-duration-editor") || active.hasAttribute("data-blur-editor") || active.hasAttribute("data-assignee-editor")) && active !== e.target && !(e.target as HTMLElement).closest("[data-assignee-options]")) active.blur();
       }}
     >
       <div
@@ -1618,6 +1724,7 @@ export default function WbsView() {
                       const baseZ = isSticky ? (isSelected ? "z-[45]" : "z-40") : (isSelected ? "z-20" : "");
                       const cellClass = `p-0 border-r border-slate-100 ${stickyClass} ${baseZ} ${isSelected ? "bg-blue-100/40 ring-2 ring-inset ring-blue-500/60" : ""}`;
                       const cellStyle = { left: isSticky ? stickyInfo.left : undefined };
+                      const renderCell = () => {
                       switch (col.id) {
                         case "name":
                           return (
@@ -1753,7 +1860,7 @@ export default function WbsView() {
                                       row={index}
                                       col={cIndex}
                                       hoursPerDay={workingHoursPerDay}
-                                      initialText={durationInitialText}
+                                      initialText={editingInitialText}
                                       onCommit={handleUpdate}
                                       onFinish={() => endEditing()}
                                     />
@@ -1869,7 +1976,7 @@ export default function WbsView() {
                                       row={index}
                                       col={cIndex}
                                       hoursPerDay={workingHoursPerDay}
-                                      initialText={durationInitialText}
+                                      initialText={editingInitialText}
                                       onCommit={handleUpdate}
                                       onFinish={() => endEditing()}
                                     />
@@ -2026,26 +2133,20 @@ export default function WbsView() {
                               {!isParent ? (
                                 editingCell?.r === index &&
                                 editingCell?.c === cIndex ? (
-                                  <select
-                                    data-row={index}
-                                    data-col={cIndex}
-                                    autoFocus
-                                    className="appearance-none bg-white ring-1 ring-blue-500 outline-none w-full h-full min-h-[30px] px-2 py-1 text-slate-600 text-[11px] cursor-pointer"
-                                    value={task.resourceId || ""}
-                                    onChange={(e) =>
-                                      handleUpdate(task.id, {
-                                        resourceId: e.target.value || undefined,
-                                      })
-                                    }
-                                    onBlur={() => endEditing()}
-                                  >
-                                    <option value="">未割当</option>
-                                    {resources.map((res) => (
-                                      <option key={res.id} value={res.id}>
-                                        {res.name}
-                                      </option>
-                                    ))}
-                                  </select>
+                                  <AssigneeEditor task={task} resources={resources} initialText={editingInitialText} row={index} col={cIndex}
+                                    onCommit={(name, resourceId, existing) => {
+                                      void useStore.getState().applyWbsUpdates([{ taskId: task.id, updates: existing ? { resourceId } : {}, assigneeName: existing ? undefined : name }]).then((count) => {
+                                        if (count) notify({ tone: "success", message: `担当者『${name}』を追加しました` });
+                                      }).catch((error: unknown) => notify({ tone: "error", message: "担当者の追加に失敗しました", detail: describeError(error) }));
+                                    }}
+                                    onFinish={(key, shift) => {
+                                      endEditing();
+                                      if (!key) return;
+                                      const cell = { r: key === "Enter" ? index + 1 : index,
+                                        c: key === "Tab" ? Math.max(0, cIndex + (shift ? -1 : 1)) : cIndex };
+                                      setSelectionStart(cell); setSelectionEnd(cell);
+                                      setTimeout(() => document.querySelector<HTMLElement>(`[data-row="${cell.r}"][data-col="${cell.c}"]`)?.focus({ preventScroll: true }), 0);
+                                    }} />
                                 ) : (
                                   <div
                                     data-row={index}
@@ -2435,6 +2536,24 @@ export default function WbsView() {
                         default:
                           return null;
                       }
+                      };
+                      const cell = renderCell();
+                      if (!cell) return null;
+                      const preview = fillPreview && index >= fillPreview.top && index <= fillPreview.bottom && cIndex >= fillPreview.left && cIndex <= fillPreview.right;
+                      const handle = !editingCell && activeRect && index === activeRect.bottom && cIndex === activeRect.right;
+                      return React.cloneElement(cell, { "data-fill-row": index }, <>
+                        {cell.props.children}
+                        {preview && <span className="absolute inset-0 pointer-events-none border-dashed border-blue-500 z-30"
+                          style={{ borderTopWidth: index === fillPreview.top ? 2 : 0, borderBottomWidth: index === fillPreview.bottom ? 2 : 0,
+                            borderLeftWidth: cIndex === fillPreview.left ? 2 : 0, borderRightWidth: cIndex === fillPreview.right ? 2 : 0 }} />}
+                        {handle && <span role="button" aria-label="下または上へドラッグしてコピー" draggable={false}
+                          className="absolute right-0 bottom-0 w-2 h-2 bg-blue-500 border border-white cursor-crosshair z-30"
+                          onMouseDown={(e) => {
+                            if (e.button !== 0) return;
+                            e.preventDefault(); e.stopPropagation();
+                            fillDrag.current = { rect: { ...activeRect }, row: activeRect.bottom, apply: fillCells };
+                          }} onDragStart={(e) => { e.preventDefault(); e.stopPropagation(); }} />}
+                      </>);
                     })}
                   <td className="p-0 border-b border-slate-100" />
                 </tr>
