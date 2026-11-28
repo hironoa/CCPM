@@ -30,3 +30,19 @@ test("小数第2位に丸め、丸め後0や非有限の換算結果を受け付
     assert.equal(parseDurationInput("半日", hours), null);
   }
 });
+
+for (const text of ["0", "0h", "0d", "０Ｈ", "0人日"]) {
+  test(`${text}はallowZero指定時だけ0として受け付ける`, () => {
+    for (const hoursPerDay of [6, 8]) {
+      assert.equal(parseDurationInput(text, hoursPerDay, { allowZero: true }), 0);
+      assert.equal(parseDurationInput(text, hoursPerDay), null);
+      assert.equal(parseDurationInput(text, hoursPerDay, { allowZero: false }), null);
+    }
+  });
+}
+for (const text of ["-1", "-1h", "-1d", "-0.001h"]) {
+  test(`${text}はallowZeroに関わらず拒否する`, () => {
+    assert.equal(parseDurationInput(text, 8), null);
+    assert.equal(parseDurationInput(text, 8, { allowZero: true }), null);
+  });
+}

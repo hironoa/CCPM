@@ -40,6 +40,7 @@ export const resolveProgressForStatus = (
 export const getWbsClearUpdates = (
   columns: readonly string[],
   task: Pick<Task, "duration" | "actualDuration">,
+  overrides: Partial<Pick<Task, "duration" | "actualDuration">> = {},
 ): Partial<Task> => {
   const updates: Partial<Task> = {};
   for (const column of columns) {
@@ -49,7 +50,7 @@ export const getWbsClearUpdates = (
       case "startDate": updates.manualStartDate = undefined; break;
       case "endDate": updates.manualEndDate = undefined; break;
       // 未設定は状態ログと食い違うため、既定値の数値へ戻す。
-      case "remainingDuration": updates.remainingDuration = Math.max(0, task.duration - (task.actualDuration ?? 0)); break;
+      case "remainingDuration": updates.remainingDuration = Math.max(0, (overrides.duration ?? task.duration) - (overrides.actualDuration ?? task.actualDuration ?? 0)); break;
     }
   }
   return updates;

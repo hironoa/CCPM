@@ -120,7 +120,7 @@ function DurationEditor({ task, field, row, col, hoursPerDay, initialText, onCom
       onCommit(task.id, getWbsClearUpdates(["remainingDuration"], task));
       return;
     }
-    const value = parseDurationInput(draft, hoursPerDay);
+    const value = parseDurationInput(draft, hoursPerDay, { allowZero: field === "remainingDuration" });
     if (value === null) {
       notify({ tone: "warning", message: "時間として読み取れませんでした", detail: "例: 8、8h、2d、0.5人日" });
     } else {
@@ -970,12 +970,8 @@ export default function WbsView() {
         updates.actualDuration = valStr === "" ? undefined : Number(valStr);
         break;
       case "remainingDuration": {
-        const value = parseDurationInput(valStr, workingHoursPerDay);
-        if (valStr === "") {
-          const target = task ?? { duration: updates.duration ?? 8, actualDuration: updates.actualDuration };
-          Object.assign(updates, getWbsClearUpdates(["remainingDuration"], target));
-        }
-        else if (value !== null) updates.remainingDuration = value;
+        const value = parseDurationInput(valStr, workingHoursPerDay, { allowZero: true });
+        if (valStr !== "" && value !== null) updates.remainingDuration = value;
         break;
       }
       case "startDate":
@@ -1018,6 +1014,8 @@ export default function WbsView() {
         break;
       }
     }
+    // 空の残工数は、全列の更新値が揃ってから計算する。
+    return colId === "remainingDuration" && valStr === "";
   };
 
   const handlePaste = (e: React.ClipboardEvent<HTMLTableSectionElement>) => {
@@ -1068,10 +1066,12 @@ export default function WbsView() {
         const task = visibleTasks[r]?.task;
         if (!task || tasks.some((t) => t.parentId === task.id)) continue;
         const updates: Partial<Task> = {};
+        let resetRemaining = false;
         for (let c = activeRect.left; c <= activeRect.right; c++) {
           const colId = visibleCols[c]?.id;
-          if (colId) parsePastedValue(colId, valTrimmed, updates, task);
+          if (colId) resetRemaining = parsePastedValue(colId, valTrimmed, updates, task) || resetRemaining;
         }
+        if (resetRemaining) Object.assign(updates, getWbsClearUpdates(["remainingDuration"], task, updates));
         if (Object.keys(updates).length > 0) updateTask(task.id, updates);
       }
       return;
@@ -1096,27 +1096,31 @@ export default function WbsView() {
         const task = targetWbsRow.task;
         if (tasks.some((t) => t.parentId === task.id)) return;
         const updates: Partial<Task> = {};
+        let resetRemaining = false;
 
         cols.forEach((val, cIndex) => {
           const valTrimmed = val.trim();
           const actualCol = currentColIndex + cIndex;
           const colId = visibleCols[actualCol]?.id;
-          if (colId) parsePastedValue(colId, valTrimmed, updates, task);
+          if (colId) resetRemaining = parsePastedValue(colId, valTrimmed, updates, task) || resetRemaining;
         });
 
+        if (resetRemaining) Object.assign(updates, getWbsClearUpdates(["remainingDuration"], task, updates));
         if (Object.keys(updates).length > 0) {
           updateTask(task.id, updates);
         }
       } else {
         const updates: Partial<Task> = { name: "新規タスク", duration: 8 };
+        let resetRemaining = false;
 
         cols.forEach((val, cIndex) => {
           let valTrimmed = val.trim();
           const actualCol = currentColIndex + cIndex;
           const colId = visibleCols[actualCol]?.id;
-          if (colId) parsePastedValue(colId, valTrimmed, updates);
+          if (colId) resetRemaining = parsePastedValue(colId, valTrimmed, updates) || resetRemaining;
         });
 
+        if (resetRemaining) Object.assign(updates, getWbsClearUpdates(["remainingDuration"], { duration: 8 }, updates));
         newTasksToAdd.push({ ...updates, type: "regular", parentId });
       }
     });

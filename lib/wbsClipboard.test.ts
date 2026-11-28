@@ -86,3 +86,22 @@ test("名前・見積・実績・進捗・状態・操作はDeleteで変更し�
   assert.deepEqual(getWbsClearUpdates([], { duration: 8 }), {});
   assert.deepEqual(getWbsClearUpdates(["duration", "assignee"], { duration: 8 }), { resourceId: undefined });
 });
+
+for (const [overrides, expected] of [
+  [{ duration: 16, actualDuration: 4 }, 12],
+  [{ duration: 16 }, 14],
+  [{ actualDuration: 20 }, 0],
+] as const) {
+  test(`残工数リセットは今回の更新${JSON.stringify(overrides)}を重ねて${expected}にする`, () => {
+    const task = { duration: 8, actualDuration: 2 };
+    assert.deepEqual(getWbsClearUpdates(["remainingDuration"], task, overrides), { remainingDuration: expected });
+    assert.deepEqual(task, { duration: 8, actualDuration: 2 });
+  });
+}
+test("残工数リセットは更新値の列順に依存せず、明示的な実績0も使う", () => {
+  const task = { duration: 8, actualDuration: 2 };
+  const forward = { duration: 16, actualDuration: 4 };
+  const reverse = { actualDuration: 4, duration: 16 };
+  assert.deepEqual(getWbsClearUpdates(["remainingDuration"], task, forward), getWbsClearUpdates(["remainingDuration"], task, reverse));
+  assert.deepEqual(getWbsClearUpdates(["remainingDuration"], task, { actualDuration: 0 }), { remainingDuration: 8 });
+});
