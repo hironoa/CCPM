@@ -164,7 +164,7 @@ for (const hoursPerDay of [6, 8]) {
   });
 }
 test("日当たり時間を省略すると8時間/日、読み取れない工数は8時間", () => {
-  const text = tsv(["1", "設計", "2d"], ["2", "実装", "0.5人日"], ["3", "確認", "不明"], ["4", "試験", "8"]);
+  const text = tsv(["No", "タスク名", "予定"], ["1", "設計", "2d"], ["2", "実装", "0.5人日"], ["3", "確認", "不明"], ["4", "試験", "8"]);
   assert.deepEqual(parseTaskImportTsv(text).rows.map((row) => row.duration), [16, 4, 8, 8]);
 });
 
@@ -250,3 +250,85 @@ test("従来の7列は重複Noや文字列の先行指定でも列順を保持�
   assert.deepEqual(result.rows[0].predecessorLabels, ["既存の名前"]);
   assert.equal(result.rows[0].actualDuration, 2);
 });
+
+// origin/main の rows と突き合わせた従来形式。期待値は旧実装に依存させない。
+for (const width of [2, 3, 4, 5, 6, 7]) {
+  for (const withHeader of [false, true]) {
+    test(`従来の${width}列・見出し${withHeader ? "あり" : "なし"}は空セルと先行指定を保持する`, () => {
+      for (const predecessor of ["1", "1, 3", "既存工程", "existing-task-id", "１"]) {
+        for (const trimTrailing of [false, true]) {
+          const data = [
+            ["1", "設計", "16", "8", "", "既存工程", "佐藤"],
+            ["2", "実装", "1日", "", "1", predecessor, "鈴木"],
+            ["3", "確認", "", "0", "", "", ""],
+          ].map((row) => {
+            const cells = row.slice(0, width);
+            if (trimTrailing) while (cells.at(-1) === "") cells.pop();
+            return cells;
+          });
+          const header = ["番号", "作業名", "見積", "実績", "親番号", "先行タスク", "担当"];
+          const result = parseTaskImportTsv(tsv(...(withHeader ? [header.slice(0, width), ...data] : data)));
+          const labels = predecessor.split(",").map((label) => label.trim());
+          assert.equal(result.inferred, false);
+          assert.equal(result.mappedByHeader, withHeader);
+          assert.deepEqual(result.rows, [
+            {
+              no: "1", name: "設計", duration: width >= 3 ? 16 : 8,
+              actualDuration: width >= 4 ? 8 : 0, parentNo: undefined, parentInferred: false,
+              predecessorNos: width >= 6 ? ["既存工程"] : [],
+              predecessorLabels: width >= 6 ? ["既存工程"] : [],
+              resourceName: width >= 7 ? "佐藤" : "",
+            },
+            {
+              no: "2", name: "実装", duration: 8, actualDuration: 0,
+              parentNo: width >= 5 ? "1" : undefined, parentInferred: false,
+              predecessorNos: width >= 6 ? (predecessor === "１" ? ["1"] : labels) : [],
+              predecessorLabels: width >= 6 ? labels : [],
+              resourceName: width >= 7 ? "鈴木" : "",
+            },
+            {
+              no: "3", name: "確認", duration: 8, actualDuration: 0,
+              parentNo: undefined, parentInferred: false,
+              predecessorNos: [], predecessorLabels: [], resourceName: "",
+            },
+          ], `先行=${predecessor}, 末尾空セル省略=${trimTrailing}`);
+        }
+      }
+    });
+  }
+}
+
+test("担当者列を省いた従来形式で既存タスク名の先行指定と実績を失わない", () => {
+  const result = parseTaskImportTsv("1\t設計\t16\t8\t\t既存工程\n2\t実装\t24\t0\t\t1");
+  assert.equal(result.inferred, false);
+  assert.deepEqual(result.rows, [
+    {
+      no: "1", name: "設計", duration: 16, actualDuration: 8,
+      parentNo: undefined, parentInferred: false,
+      predecessorNos: ["既存工程"], predecessorLabels: ["既存工程"], resourceName: "",
+    },
+    {
+      no: "2", name: "実装", duration: 24, actualDuration: 0,
+      parentNo: undefined, parentInferred: false,
+      predecessorNos: ["1"], predecessorLabels: ["1"], resourceName: "",
+    },
+  ]);
+});
+
+test("予定の数値0も従来形式と判定し、既定の8時間で補う", () => {
+  const result = parseTaskImportTsv("1\t設計\t0\t2\t\t既存工程");
+  assert.equal(result.inferred, false);
+  assert.deepEqual(result.rows.map((row) => [row.name, row.duration, row.actualDuration, row.predecessorLabels]),
+    [["設計", 8, 2, ["既存工程"]]]);
+});
+
+for (const [label, cells] of [
+  ["予定が時間でも数値でもない", ["1", "設計", "参考"]],
+  ["実績が数値でない", ["1", "設計", "8", "8h"]],
+  ["親NoがNoでない", ["1", "設計", "8", "0", "担当者"]],
+  ["親Noが複数指定", ["1", "設計", "8", "0", "2,3"]],
+] as const) {
+  test(`${label}短い行は従来形式と判定せず推測する`, () => {
+    assert.equal(parseTaskImportTsv(tsv([...cells])).inferred, true);
+  });
+}

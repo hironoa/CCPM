@@ -197,10 +197,12 @@ export const parseTaskImportTsv = (text: string, hoursPerDay = 8, options: TaskI
   };
   const isTime = (value: string) => parseDurationInput(value, hoursPerDay) !== null;
   // 従来の列順と整合する短い行・空セルも維持する。担当者が4列目の自由形式は除く。
+  const isNumeric = (value: string) => !Number.isNaN(Number(value));
   const legacy = width === TASK_IMPORT_FIELDS.length || (width > 1 && width < TASK_IMPORT_FIELDS.length && mostly(values(0), isNo)
     && values(1).some((value) => !isNo(value) && !isTime(value))
-    && (width <= 3 || [3, 4, 5].every((index) =>
-      values(index).every((value) => index === 3 ? !Number.isNaN(parseFloat(value)) : /^[\d.０-９．,、，\s]+$/.test(value)))));
+    && values(2).every((value) => isTime(value) || isNumeric(value))
+    && values(3).every(isNumeric)
+    && values(4).every(isNo)); // 先行Noは名前・ID・複数指定も許すため制限しない。
   let inferred = false;
   if (mappedByHeader) {
     headerMatches.forEach(([field, index]) => { columns[field] = index; });
