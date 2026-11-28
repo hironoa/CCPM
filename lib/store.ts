@@ -165,6 +165,7 @@ export interface State {
   activeView:
     | "today"
     | "meeting"
+    | "watch"
     | "dashboard"
     | "wbs"
     | "gantt"
@@ -283,7 +284,7 @@ export interface State {
   syncDailyScrumRecord: (date: string, today: string) => void;
   updateDailyScrumPlan: (date: string, resourceId: string, plannedTaskIds: string[], blockedTaskIds: string[]) => void;
   updateDailyScrumGoal: (date: string, resourceId: string, taskId: string, goal: string) => void;
-  addCountermeasure: (input: { taskId?: string; action: string; owner: string; dueDate?: string; createdDate: string }) => void;
+  addCountermeasure: (input: { taskId?: string; action: string; owner: string; dueDate?: string; createdDate: string; escalated?: boolean }) => void;
   /** doneDate に null を渡すと、済んでいない状態へ戻す。 */
   setCountermeasureDone: (id: string, doneDate: string | null) => void;
   deleteCountermeasure: (id: string) => void;
@@ -3311,6 +3312,7 @@ export const useStore = create<State>((rawSet, get): State => {
       id: uuidv4(), action, owner: input.owner.trim(), createdDate: input.createdDate,
       ...(input.taskId ? { taskId: input.taskId } : {}),
       ...(input.dueDate ? { dueDate: input.dueDate } : {}),
+      ...(input.escalated === true ? { escalated: true } : {}),
     };
     set(state => ({ countermeasures: [...state.countermeasures, item] }));
     get().saveData();

@@ -2,7 +2,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { endUndoGroup, setUndoGroupKeyProvider, useStore } from '@/lib/store';
 import { describeBufferConfigChange } from '@/lib/bufferConfigNotice';
-import { Sun, ClipboardCheck, LayoutDashboard, GanttChartSquare, Network, KanbanSquare, TrendingUp, Users, ListTree, LineChart, MessageCircle, Clock, Wand2, History, CheckCircle2, ChevronLeft, ChevronRight, ChevronDown, Settings, AlertTriangle, Undo2, Redo2 } from 'lucide-react';
+import { Sun, Eye, ClipboardCheck, LayoutDashboard, GanttChartSquare, Network, KanbanSquare, TrendingUp, Users, ListTree, LineChart, MessageCircle, Clock, Wand2, History, CheckCircle2, ChevronLeft, ChevronRight, ChevronDown, Settings, AlertTriangle, Undo2, Redo2 } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import KanbanView from '@/components/KanbanView';
 import FeverView from '@/components/FeverView';
@@ -11,6 +11,7 @@ import WbsView from '@/components/WbsView';
 import DashboardView from '@/components/DashboardView';
 import TodayView from '@/components/TodayView';
 import MorningMeetingView from '@/components/MorningMeetingView';
+import WatchView from '@/components/WatchView';
 import DailyScrumView from '@/components/DailyScrumView';
 import ImportModal from '@/components/ImportModal';
 import { useImportUiStore } from '@/lib/importUiStore';
@@ -196,6 +197,7 @@ export default function Home() {
   const navItems = [
     { id: 'today', label: 'きょう', icon: Sun },
     { id: 'meeting', label: '朝会', icon: ClipboardCheck },
+    { id: 'watch', label: '見守り', icon: Eye },
     { id: 'dashboard', label: 'ダッシュボード', icon: LayoutDashboard },
     { id: 'wbs', label: 'WBS', icon: ListTree },
     { id: 'pert', label: 'PERT図', icon: Network },
@@ -401,6 +403,7 @@ export default function Home() {
         <div className="flex-1 flex flex-col min-h-0 relative bg-white">
            {activeView === 'today' && <TodayView />}
            {activeView === 'meeting' && <MorningMeetingView />}
+           {activeView === 'watch' && <WatchView />}
            {activeView === 'dashboard' && <DashboardView />}
            {activeView === 'wbs' && <WbsView />}
            {activeView === 'gantt' && <GanttView />}

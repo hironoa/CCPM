@@ -29,7 +29,7 @@ const measures = () => useStore.getState().countermeasures;
 test("対策を足す。前後の空白を落とし、空の項目は持たない。何をするかが空なら足さない", () => {
   const store = useStore.getState();
   store.addCountermeasure({ taskId: "a", action: " 回路担当に同席を頼む ", owner: " 佐藤 ", dueDate: "2026-12-02", createdDate: date });
-  store.addCountermeasure({ action: "上に相談する", owner: "", createdDate: date });
+  store.addCountermeasure({ action: "上に相談する", owner: "", createdDate: date, escalated: false });
   store.addCountermeasure({ action: "   ", owner: "佐藤", createdDate: date });
   assert.equal(measures().length, 2);
   const [first, second] = measures();
@@ -52,7 +52,7 @@ test("済んだ日を入れる・戻す・対策を消す", () => {
 
 test("対策の追加と済みは、それぞれ1手で元に戻せる", async () => {
   const store = useStore.getState();
-  store.addCountermeasure({ action: "順番を入れ替える", owner: "佐藤", createdDate: date });
+  store.addCountermeasure({ action: "順番を入れ替える", owner: "佐藤", createdDate: date, escalated: true });
   await Promise.resolve(); endUndoGroup();
   store.setCountermeasureDone(measures()[0].id, "2026-12-01");
   await Promise.resolve(); endUndoGroup();
@@ -62,6 +62,7 @@ test("対策の追加と済みは、それぞれ1手で元に戻せる", async (
   assert.deepEqual(measures(), []);
   useStore.getState().redo();
   assert.equal(measures()[0].action, "順番を入れ替える");
+  assert.equal(measures()[0].escalated, true);
 });
 
 test("残りが増えた理由は、その日の記録にだけ残す。残り時間・進捗・状態は変えない", () => {
@@ -118,7 +119,7 @@ class MemoryFiles implements CollaborationFileStore {
   async remove(path: string) { this.files.delete(path); }
 }
 const saved: Countermeasure[] = [
-  { id: "m1", taskId: "a", action: "回路担当に同席を頼む", owner: "佐藤", dueDate: "2026-12-02", createdDate: date },
+  { id: "m1", taskId: "a", action: "回路担当に同席を頼む", owner: "佐藤", dueDate: "2026-12-02", createdDate: date, escalated: true },
   { id: "m2", action: "上に相談する", owner: "", createdDate: date, doneDate: "2026-12-01" },
 ];
 
@@ -151,6 +152,15 @@ for (const mode of ["local", "file", "collaborative"] as const) test(`${mode}: �
   useStore.setState({ countermeasures: [] });
   await useStore.getState().restoreBackup(backup.backup);
   assertRestored();
+  // 相談フラグのない既存の対策も、そのまま読み込める。
+  const legacy = saved.map(({ escalated: omittedEscalated, ...item }) => {
+    assert.ok(omittedEscalated === undefined || omittedEscalated === true);
+    return item;
+  });
+  await adapter.saveProject("legacy", "legacy", { ...payload, countermeasures: legacy });
+  await useStore.getState().switchProject("legacy");
+  assert.deepEqual(measures(), legacy);
+  assert.ok(measures().every(item => !Object.hasOwn(item, "escalated")));
   // この機能より前に保存されたデータには、対策の項目そのものが無い。
   const { countermeasures: omitted, ...old } = payload;
   assert.equal(omitted.length, 2);
@@ -177,7 +187,7 @@ test("版の復元で対策を復元する。対策の無い古い版では空�
 
 test("共同編集: 対策の追加・済み・済みの取り消し・削除と、理由の付け外しを項目ごとの操作で運ぶ", () => {
   const base = { tasks: [], taskStatusLogs: [{ id: "s", taskId: "a", date, progress: 17, remainingDuration: 20 }], countermeasures: [] as Record<string, unknown>[] };
-  const added = { ...base, countermeasures: [{ id: "m1", taskId: "a", action: "人を足す", owner: "佐藤", dueDate: "2026-12-02", createdDate: date }],
+  const added = { ...base, countermeasures: [{ id: "m1", taskId: "a", action: "人を足す", owner: "佐藤", dueDate: "2026-12-02", createdDate: date, escalated: true }],
     taskStatusLogs: [{ ...base.taskStatusLogs[0], remainingIncreaseReason: "待ちが発生した" }] };
   const finished = { ...added, countermeasures: [{ ...added.countermeasures[0], doneDate: "2026-12-01" }] };
   const reopened = { ...added, countermeasures: [{ id: "m1", taskId: "a", action: "人を足す", owner: "佐藤", createdDate: date }], taskStatusLogs: base.taskStatusLogs };
@@ -194,7 +204,7 @@ test("共同編集: 対策の追加・済み・済みの取り消し・削除と
   });
   // 済みの取り消しと期限・理由の削除は null で運び、受け取った側では項目ごと消える。
   const cleared = diffProjectData({ actorId: "u", deviceId: "d1", projectId: "p", revision: {}, nextSequence: () => ++deviceSequence }, finished, reopened);
-  assert.deepEqual(cleared.find(operation => operation.entityType === "countermeasure")?.changes, { dueDate: null, doneDate: null });
+  assert.deepEqual(cleared.find(operation => operation.entityType === "countermeasure")?.changes, { dueDate: null, doneDate: null, escalated: null });
   assert.deepEqual(cleared.find(operation => operation.entityType === "taskStatusLog")?.changes, { remainingIncreaseReason: null });
 });
 

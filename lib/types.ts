@@ -122,6 +122,8 @@ export interface TaskStatusLog {
 
 /** 朝会で決めた対策。誰が・何を・いつまでに、と済んだ日を残す。日付は YYYY-MM-DD。 */
 export interface Countermeasure {
+  /** 上に相談するときだけ true を持つ。 */
+  escalated?: boolean;
   id: string;
   /** 対策の対象の作業。作業に結びつかない対策では省略。 */
   taskId?: string;

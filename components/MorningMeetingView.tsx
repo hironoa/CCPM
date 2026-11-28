@@ -30,6 +30,7 @@ const longDate = (date: string): string => {
 function CountermeasureLine({ item, taskName }: { item: Countermeasure; taskName?: string }) {
   return <span className="break-words">
     {item.action}
+    {item.escalated && <span className="ml-2 text-sm text-slate-500">上に相談</span>}
     <span className="text-slate-500">（{[item.owner || "担当は未定", item.dueDate ? `${shortDate(item.dueDate)} まで` : "期限は未定"].join("、")}）</span>
     {taskName && <span className="block text-xs text-slate-500">{taskName}</span>}
   </span>;
@@ -43,11 +44,12 @@ function CountermeasureForm({ taskId, date, defaultOwner, onDone }: {
   const [action, setAction] = useState("");
   const [owner, setOwner] = useState(defaultOwner ?? "");
   const [dueDate, setDueDate] = useState("");
+  const [escalated, setEscalated] = useState(false);
   const [error, setError] = useState("");
   const listId = `meeting-owners-${taskId ?? "general"}`;
   const submit = () => {
     if (!action.trim()) { setError("何をするかを入れてください。"); return; }
-    addCountermeasure({ taskId, action, owner, dueDate: dueDate || undefined, createdDate: date });
+    addCountermeasure({ taskId, action, owner, dueDate: dueDate || undefined, createdDate: date, escalated });
     onDone();
   };
   return <form className="mt-3 max-w-2xl space-y-3" onSubmit={event => { event.preventDefault(); submit(); }}>
@@ -65,6 +67,7 @@ function CountermeasureForm({ taskId, date, defaultOwner, onDone }: {
         <input type="date" className={inputClass} value={dueDate} min={date} onChange={event => setDueDate(event.target.value)} />
       </label>
     </div>
+    <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={escalated} onChange={event => setEscalated(event.target.checked)} />上に相談する</label>
     {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
     <p className="text-xs text-slate-500">打てる手の例：人を足す、順番を入れ替える、範囲を減らす、上に相談する</p>
     <div className="flex flex-wrap items-center gap-5 text-sm">
