@@ -21,9 +21,9 @@ const setupCompleted = (previous: TaskStatusLog[] = []) => {
   return current;
 };
 
-test("純関数: 未完了は残り0.01以上、進捗1〜99、全体到達時のみ100", () => {
+test("純関数: 全体到達後も未完了用の残り0.01以上・進捗99以下を返す", () => {
   assert.deepEqual(deriveQuantityStatus(199, 200, 4, 16), { progress: 99, remainingDuration: 0.02 });
-  assert.deepEqual(deriveQuantityStatus(200, 200, 4, 16), { progress: 100, remainingDuration: 0 });
+  assert.deepEqual(deriveQuantityStatus(200, 200, 4, 16), { progress: 99, remainingDuration: 0.01 });
   assert.deepEqual(deriveQuantityStatus(1, 1000, 0.1, 16), { progress: 1, remainingDuration: 99.9 });
   assert.equal(deriveQuantityRemaining(999, 1000, 0.01, 16), 0.01);
   assert.equal(deriveQuantityStatus(1, 0, 4, 16), null);
@@ -37,9 +37,9 @@ test("199/200は進行中・進捗99で残り0.02を保持し、きょうの候�
   assert.deepEqual(state.taskStatusLogs.map(({ id, ...log }) => log), [{ taskId: "a", date: "2026-11-30", quantityDone: 199, progress: 99, remainingDuration: 0.02 }]);
   assert.equal(selectTodayTasks(state.tasks, "r").active[0]?.id, "a");
   useStore.getState().updateTask("a", { quantityDone: 200, asOfDate: "2026-11-30" });
-  assert.equal(useStore.getState().tasks[0].status, "done");
-  assert.equal(useStore.getState().tasks[0].progress, 100);
-  assert.equal(useStore.getState().tasks[0].remainingDuration, 0);
+  assert.equal(useStore.getState().tasks[0].status, "in_progress");
+  assert.equal(useStore.getState().tasks[0].progress, 99);
+  assert.equal(useStore.getState().tasks[0].remainingDuration, 0.01);
 });
 test("1/1000・実績0.1は進捗0へ丸まらず、未着手に戻らない", () => {
   useStore.setState({ tasks: [task({ quantityTotal: 1000, actualDuration: 0.1, status: "in_progress" })] });
@@ -53,11 +53,11 @@ test("残りが小数第2位で0に丸まる件数報告も0.01を保持する",
   assert.equal(useStore.getState().tasks[0].remainingDuration, 0.01);
   assert.equal(useStore.getState().tasks[0].status, "in_progress");
 });
-for (const manual of ["status", "remainingDuration"] as const) test(`件数未達でも手動の${manual}による完了を妨げない`, () => {
+for (const manual of ["status", "remainingDuration"] as const) test(`件数未達では${manual}が状態の完了を指定した場合だけ完了にする`, () => {
   useStore.getState().updateTask("a", { quantityDone: 199, asOfDate: "2026-11-30" });
   useStore.getState().updateTask("a", manual === "status" ? { status: "done", asOfDate: "2026-11-30" } : { remainingDuration: 0, asOfDate: "2026-11-30" });
-  assert.equal(useStore.getState().tasks[0].status, "done");
-  assert.equal(useStore.getState().tasks[0].remainingDuration, 0);
+  assert.equal(useStore.getState().tasks[0].status, manual === "status" ? "done" : "in_progress");
+  assert.equal(useStore.getState().tasks[0].remainingDuration, manual === "status" ? 0 : 0.01);
 });
 test("件数なしの進捗丸め・完了連動を変えない", () => {
   useStore.setState({ tasks: [task({ quantityTotal: undefined })] });

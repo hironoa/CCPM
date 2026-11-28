@@ -31,11 +31,11 @@ for (const actual of [0, 4]) test(`件数・残り・状態ログを一度で更
   useStore.getState().redo();
   assert.equal(useStore.getState().tasks[0].quantityDone, 24);
 });
-for (const actual of [0, 4]) test(`全体以上で完了（実績${actual}）と時間の手直しは件数を保持`, () => {
+for (const actual of [0, 4]) test(`全体以上でも未完了（実績${actual}）で時間の手直しは件数を保持`, () => {
   useStore.setState({ tasks: [task(actual)] });
   useStore.getState().updateTask("a", quantityProgressUpdates(task(actual), 61, "2026-01-06", [])!);
-  assert.equal(useStore.getState().tasks[0].status, "done");
-  assert.equal(useStore.getState().tasks[0].progress, 100);
+  assert.equal(useStore.getState().tasks[0].status, "in_progress");
+  assert.equal(useStore.getState().tasks[0].progress, 99);
   assert.equal(useStore.getState().taskStatusLogs[0].quantityDone, 61);
   useStore.getState().updateTask("a", { remainingDuration: 3, asOfDate: "2026-01-06" });
   assert.equal(useStore.getState().tasks[0].quantityDone, 61);

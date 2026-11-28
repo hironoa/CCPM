@@ -57,13 +57,13 @@ test("親への件数報告APIでも子の集計を件数から上書きしな�
   useStore.getState().updateTask("a", { quantityDone: 40, asOfDate: date });
   assert.deepEqual(byId(), before);
 });
-for (const route of ["today", "wbs"] as const) test(`${route}: 70/60の全体を120へ増やすと再開し、印を外してログを更新。Undo一度で完了へ戻る`, async () => {
+for (const route of ["today", "wbs"] as const) test(`${route}: 70/60から120への変更でも未完了を保ち、再導出とUndoを行う`, async () => {
   useStore.getState().updateTask("a", { quantityDone: 70, asOfDate: date });
-  useStore.getState().updateTask("a", { remainingDuration: 0, asOfDate: date }); // 印があっても解除する。
   await Promise.resolve(); endUndoGroup();
   const beforeLogs = structuredClone(useStore.getState().taskStatusLogs);
-  assert.equal(byId().status, "done");
-  assert.equal(byId().remainingOverridden, true);
+  assert.equal(byId().status, "in_progress");
+  assert.equal(byId().remainingDuration, 0.01);
+  assert.equal(Object.hasOwn(byId(), "remainingOverridden"), false);
   if (route === "today") useStore.getState().updateTask("a", { quantityTotal: 120 });
   else await useStore.getState().applyWbsUpdates([{ taskId: "a", updates: { quantityTotal: 120, quantityUnit: "件" } }]);
   await Promise.resolve(); endUndoGroup();
@@ -78,10 +78,10 @@ for (const route of ["today", "wbs"] as const) test(`${route}: 70/60の全体を
   assert.equal(latest.remainingDuration, byId().remainingDuration);
   useStore.getState().undo();
   assert.equal(byId().quantityTotal, 60);
-  assert.equal(byId().status, "done");
-  assert.equal(byId().progress, 100);
-  assert.equal(byId().remainingDuration, 0);
-  assert.equal(byId().remainingOverridden, true);
+  assert.equal(byId().status, "in_progress");
+  assert.equal(byId().progress, 99);
+  assert.equal(byId().remainingDuration, 0.01);
+  assert.equal(Object.hasOwn(byId(), "remainingOverridden"), false);
   assert.deepEqual(useStore.getState().taskStatusLogs, beforeLogs);
 });
 test("24/60で明示的に完了した作業の全体を80へ増やしても完了を保つ", () => {
@@ -94,16 +94,13 @@ test("24/60で明示的に完了した作業の全体を80へ増やしても完�
   assert.equal(byId().remainingDuration, 0);
   assert.deepEqual(useStore.getState().taskStatusLogs, beforeLogs);
 });
-for (const total of [25, 30]) test(`30/60の全体を${total}へ減らしても状態・時間・ログを変えない`, () => {
+for (const total of [25, 30]) test(`30/60の全体を${total}へ減らしても完了にはせず、未完了用の値を導く`, () => {
   useStore.getState().updateTask("a", { quantityDone: 30, asOfDate: date });
-  const before = structuredClone(byId());
-  const beforeLogs = structuredClone(useStore.getState().taskStatusLogs);
   useStore.getState().updateTask("a", { quantityTotal: total });
-  assert.equal(byId().status, before.status);
-  assert.equal(byId().progress, before.progress);
-  assert.equal(byId().remainingDuration, before.remainingDuration);
-  assert.ok(byId().remainingDuration! > 0);
-  assert.deepEqual(useStore.getState().taskStatusLogs, beforeLogs);
+  assert.equal(byId().status, "in_progress");
+  assert.equal(byId().progress, 99);
+  assert.equal(byId().remainingDuration, 0.01);
+  assert.equal(useStore.getState().taskStatusLogs.at(-1)?.remainingDuration, 0.01);
   if (total < 30) assert.ok(getNotifications().some(notice => notice.message === "全体の件数より多くなっています。全体の件数を見直してください。"));
 });
 for (const actual of [0, 16, 1000000]) test(`量あり取り込み（実績${actual}）は0/60件の規則で初期化し完了にしない`, async () => {

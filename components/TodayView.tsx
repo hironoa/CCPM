@@ -127,6 +127,7 @@ function TaskEditor({ task, date, resourceId, waiting, primary, onNotice, onComp
   const derived = deriveQuantityRemaining(done, task.quantityTotal ?? 0, actual, task.duration);
   const unit = task.quantityUnit || "件";
   const isDone = task.status === "done";
+  const quantityFinished = task.quantityTotal !== undefined && done >= task.quantityTotal;
   const remaining = remainingForDate(task, date, dailyLogs, taskStatusLogs);
   const logs = dailyLogs.filter(log => log.taskId === task.id && log.date === date && log.resourceId === resourceId);
   const hours = logs.length ? logs.reduce((sum, log) => sum + log.hours, 0) : undefined;
@@ -138,7 +139,9 @@ function TaskEditor({ task, date, resourceId, waiting, primary, onNotice, onComp
       : latest.dailyLogs.filter(log => log.taskId === task.id && log.date <= date).reduce((sum, log) => sum + log.hours, 0);
     const remaining = remainingForDate(updatedTask, date, latest.dailyLogs, latest.taskStatusLogs);
     const pace = quantityPace(latest.taskStatusLogs.filter(log => log.taskId === task.id && log.date <= date));
-    onNotice(updatedTask.quantityTotal !== undefined && pace !== null && pace > 0
+    onNotice(updatedTask.quantityTotal !== undefined && updatedTask.status !== "done" && (updatedTask.quantityDone ?? 0) >= updatedTask.quantityTotal
+      ? "全部終わりました。『終わった』を押してください。"
+      : updatedTask.quantityTotal !== undefined && pace !== null && pace > 0
       ? `1日あたり ${Number(pace.toFixed(2))} ${updatedTask.quantityUnit || "件"}のペースです。あと約 ${Math.ceil(Math.max(0, updatedTask.quantityTotal - (updatedTask.quantityDone ?? 0)) / pace)} 日で終わる見込みです。`
       : progressMessage(updatedTask.duration, actual, remaining, latest.workingHoursPerDay));
     if (updatedTask.status === "done") onCompleted(task.id);
@@ -186,19 +189,20 @@ function TaskEditor({ task, date, resourceId, waiting, primary, onNotice, onComp
           if (updates) { latest.updateTask(task.id, updates); reportProgress(); }
         }} />
       <p className="text-xs text-slate-500">きのうまで {previousDone} {unit}</p>
-      {derived !== null && <p className="text-xs text-slate-500">残りは約 {remaining} 時間（1件あたり {Number((done > 0 && actual > 0 ? actual / done : task.duration / task.quantityTotal).toFixed(2))} 時間）
+      {!isDone && quantityFinished && <p role="status" className="text-sm text-blue-700">全部終わりました。『終わった』を押してください。</p>}
+      {derived !== null && !quantityFinished && !isDone && <p className="text-xs text-slate-500">残りは約 {remaining} 時間（1件あたり {Number((done > 0 && actual > 0 ? actual / done : task.duration / task.quantityTotal).toFixed(2))} 時間）
         <button type="button" className={`${textButton} ml-3`} onClick={() => setShowRemaining(value => !value)}>残り時間を直す</button>
       </p>}
-      <p className="text-xs text-slate-500">{pace !== null && pace > 0
+      {!quantityFinished && !isDone && <p className="text-xs text-slate-500">{pace !== null && pace > 0
         ? `1日あたり ${Number(pace.toFixed(2))} ${unit}のペースです。あと約 ${Math.ceil(Math.max(0, task.quantityTotal - done) / pace)} 日で終わる見込みです。`
-        : progressMessage(task.duration, actual, remaining, workingHoursPerDay)}</p>
+        : progressMessage(task.duration, actual, remaining, workingHoursPerDay)}</p>}
       {done > task.quantityTotal && <>
         <p role="alert" className="text-sm text-amber-700">全体の件数より多くなっています。全体の件数を見直してください。</p>
         <QuantityField label="全体の件数" value={task.quantityTotal} suffix={unit} taskId={task.id} field="quantityTotal"
           onCommit={value => store.updateTask(task.id, { quantityTotal: value })} />
       </>}
     </div>}
-    {(!isDone && task.quantityTotal === undefined || task.quantityTotal !== undefined && showRemaining) && <div className="space-y-3">
+    {(!isDone && task.quantityTotal === undefined || task.quantityTotal !== undefined && showRemaining && !quantityFinished) && <div className="space-y-3">
       <DurationField label="あとどれくらいで終わりそうですか" value={remaining} taskId={task.id}
         field="remainingDuration" hoursPerDay={workingHoursPerDay} commitUnchanged={task.quantityTotal !== undefined && task.remainingOverridden !== true} onCommit={saveRemaining} />
       <div className="flex flex-wrap gap-4 text-sm">
@@ -221,7 +225,7 @@ function TaskEditor({ task, date, resourceId, waiting, primary, onNotice, onComp
         onClick={() => changeTodayTaskStatus(useStore.getState(), task.id, date, "in_progress")}>始める</button>}
       {task.status === "on_hold" && <button type="button" className={cn(textButton, primary && primaryButton)}
         onClick={() => changeTodayTaskStatus(useStore.getState(), task.id, date, "in_progress")}>再開する</button>}
-      <button type="button" className={cn(textButton, primary && task.status === "in_progress" && primaryButton)} onClick={() => {
+      <button type="button" className={cn(textButton, (quantityFinished || primary && task.status === "in_progress") && primaryButton)} onClick={() => {
         changeTodayTaskStatus(useStore.getState(), task.id, date, "done");
         onCompleted(task.id);
         onNotice(`「${task.name}」が終わりました。上部の「元に戻す」または入力欄の外で Ctrl+Z で戻せます。`);

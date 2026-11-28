@@ -10,11 +10,12 @@ export const deriveQuantityRemaining = (done: number, total: number, actual: num
   return Math.max(0.01, Math.round((done > 0 && actual > 0 ? (total - done) * actual / done : duration * (total - done) / total) * 100) / 100);
 };
 
-/** 件数報告の丸めで完了・未着手へ逆戻りしない。手動の時間・状態変更には適用しない。 */
+/** 未完了の作業の時間・進捗を見積もる。完了はストアの明示的な状態操作だけが決める。 */
 export const deriveQuantityStatus = (done: number, total: number, actual: number, duration: number): Pick<TaskStatusLog, "progress" | "remainingDuration"> | null => {
-  const remainingDuration = deriveQuantityRemaining(done, total, actual, duration);
-  if (remainingDuration === null) return null;
-  const progress = done >= total ? 100
+  const estimate = deriveQuantityRemaining(done, total, actual, duration);
+  if (estimate === null) return null;
+  const remainingDuration = Math.max(0.01, estimate);
+  const progress = done >= total ? 99
     : Math.min(99, Math.max(done > 0 ? 1 : 0, Math.round(actual / (actual + remainingDuration) * 100)));
   return { progress, remainingDuration };
 };

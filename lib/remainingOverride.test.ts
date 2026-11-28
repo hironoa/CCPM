@@ -110,16 +110,24 @@ test("量の削除は印も消し、Undoで件数・印・状態ログを一度�
   assert.deepEqual(useStore.getState().tasks, before.tasks);
   assert.deepEqual(useStore.getState().taskStatusLogs, before.logs);
 });
-for (const method of ["today", "kanban", "remaining"] as const) test(`24/60での${method}明示完了を日報・完了欄に表示しあしたから除外`, () => {
+for (const method of ["today", "kanban", "remaining"] as const) test(`24/60で${method}の状態指定だけを明示完了とする`, () => {
   reportQuantity(24);
   if (method === "today") changeTodayTaskStatus(useStore.getState(), "a", date, "done");
   else useStore.getState().updateTask("a", method === "kanban" ? { status: "done", asOfDate: date } : { remainingDuration: 0, asOfDate: date });
   const state = useStore.getState();
   const text = buildDailyReport({ ...state, date, resourceId: "r", resourceName: "担当" });
-  assert.match(text, /24 \/ 60 件、完了/);
-  assert.equal(selectTodayTasks(state.tasks, "r").active.length, 0);
-  assert.equal(selectCompletedTodayTasks(state.tasks, "r", date, state.dailyLogs, state.taskStatusLogs)[0]?.id, "a");
-  assert.equal(text.split("■ あしたの予定\n")[1].split("\n■")[0], "・なし");
+  if (method === "remaining") {
+    assert.match(text, /24 \/ 60 件（きょう 24 件）/);
+    assert.equal(current().status, "in_progress");
+    assert.equal(current().remainingDuration, 0.01);
+    assert.equal(selectCompletedTodayTasks(state.tasks, "r", date, state.dailyLogs, state.taskStatusLogs).length, 0);
+    assert.equal(selectTodayTasks(state.tasks, "r").active[0]?.id, "a");
+  } else {
+    assert.match(text, /24 \/ 60 件、完了/);
+    assert.equal(selectTodayTasks(state.tasks, "r").active.length, 0);
+    assert.equal(selectCompletedTodayTasks(state.tasks, "r", date, state.dailyLogs, state.taskStatusLogs)[0]?.id, "a");
+    assert.equal(text.split("■ あしたの予定\n")[1].split("\n■")[0], "・なし");
+  }
 });
 test("状態ログへ残りを入力するAPIも手動指定として扱う", () => {
   reportQuantity();
