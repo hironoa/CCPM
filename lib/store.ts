@@ -2423,20 +2423,30 @@ export const useStore = create<State>((rawSet, get): State => {
         notify({ tone: "warning", message: `あとの日（${month}月${day}日）の件数より多くなっています` });
       }
       if (derived.remainingDuration === undefined) {
-        // 過去日の件数だけを直す。現在の時間・進捗・状態と過去の時間記録は保つ。
+        const laterLogs = state.taskStatusLogs.filter(log => log.taskId === id && log.date > date)
+          .sort((a, b) => b.date.localeCompare(a.date));
+        const isLatestQuantity = !laterLogs.some(log => log.quantityDone !== undefined);
+        const updatesCurrent = isLatestQuantity && laterLogs.length > 0;
+        // 後日に件数記録があれば従来どおり履歴だけを変更する。
+        // 累計が現在まで届く場合は入力日の時間と現在の時間を別々に導く。
         set(state => {
           const existing = state.taskStatusLogs.find(log => log.taskId === id && log.date === date);
-          const historical = existing ?? quantityStatusForDate(task, updates.quantityDone!, date, state.dailyLogs, state.taskStatusLogs);
+          const actualOnDate = state.dailyLogs.filter(log => log.taskId === id && log.date <= date)
+            .reduce((sum, log) => sum + log.hours, 0);
+          const historical = updatesCurrent && !(existing && task.remainingOverridden === true)
+            ? deriveQuantityStatus(updates.quantityDone!, task.quantityTotal!, actualOnDate, task.duration)
+            : existing ?? quantityStatusForDate(task, updates.quantityDone!, date, state.dailyLogs, state.taskStatusLogs);
           if (!historical) return state;
-          const logs = existing ? state.taskStatusLogs.map(log => log === existing ? { ...log, quantityDone: updates.quantityDone } : log)
+          const logs = existing ? state.taskStatusLogs.map(log => log === existing ? { ...log, ...historical, quantityDone: updates.quantityDone } : log)
             : [...state.taskStatusLogs, { id: uuidv4(), taskId: id, date, progress: historical.progress,
               remainingDuration: historical.remainingDuration, quantityDone: updates.quantityDone }];
-          const isLatest = !state.taskStatusLogs.some(log => log.taskId === id && log.date > date && log.quantityDone !== undefined);
-          return { taskStatusLogs: logs, ...(isLatest ? { tasks: state.tasks.map(item => {
+          return { taskStatusLogs: logs, ...(isLatestQuantity && !updatesCurrent ? { tasks: state.tasks.map(item => {
             if (item.id !== id) return item;
             const next = { ...item }; delete next.remainingOverridden; return next;
           }) } : {}) };
-        }, { taskId: id, status: updates.status, date, historical: updates.status === undefined && state.taskStatusLogs.some(log => log.taskId === id && log.date > date) });
+        }, { taskId: id, status: updates.status, date: updatesCurrent ? laterLogs[0].date : date,
+          historical: updates.status === undefined && !isLatestQuantity });
+        if (updatesCurrent) get().recalculateSchedule(get().projectStartDate);
         get().saveData();
         return;
       }

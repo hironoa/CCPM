@@ -95,7 +95,8 @@ export const laterQuantityConflict = (taskId: string, date: string, done: number
 
 export const quantityProgressUpdates = (task: Task, done: number, date: string, logs: TaskStatusLog[]): (Partial<Task> & { asOfDate: string }) | null => {
   if (!Number.isSafeInteger(done) || done < 0 || task.quantityTotal === undefined) return null;
-  if (task.status === "done" || logs.some(log => log.taskId === task.id && log.date > date && log.quantityDone !== undefined)) return { quantityDone: done, asOfDate: date };
+  // 後日に時間だけのログがあっても、入力日の時間は現在の総実績から導かない。
+  if (task.status === "done" || logs.some(log => log.taskId === task.id && log.date > date)) return { quantityDone: done, asOfDate: date };
   const remaining = deriveQuantityRemaining(done, task.quantityTotal, task.actualDuration ?? 0, task.duration);
   return remaining === null ? null : { quantityDone: done, remainingDuration: remaining, asOfDate: date };
 };
