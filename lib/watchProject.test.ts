@@ -140,3 +140,29 @@ test("保存データは再計算してから集計する。計算結果が古�
   const cyclic = { ...saved, tasks: saved.tasks.map(task => task.id === "t" ? { ...task, predecessors: ["next"] } : task) };
   assert.throws(() => buildSavedProjectWatch(cyclic, date));
 });
+
+test("スナップショットがあれば、そのリビジョンより後の変更だけを適用する", async () => {
+  const { CollaborativeFileStorageAdapter } = await import("./storage/collaborative-file-adapter.ts");
+  const { diffProjectData } = await import("./collaboration/shared-change.ts");
+  const files = new Map<string, string>();
+  const store = { read: async (path: string) => files.get(path) ?? null, write: async (path: string, text: string) => { files.set(path, text); },
+    list: async (prefix: string) => [...files.keys()].filter(path => path.startsWith(prefix)), remove: async (path: string) => { files.delete(path); } };
+  const measure = project().countermeasures[0];
+  const plain = json({ ...project(), countermeasures: [{ ...measure, escalated: undefined }] }) as Record<string, unknown>;
+  const escalated = json(project()) as Record<string, unknown>;
+  const base = { loadProject: async () => null } as unknown as ConstructorParameters<typeof CollaborativeFileStorageAdapter>[0];
+  const adapter = new CollaborativeFileStorageAdapter(base, store, "d1");
+  // d1 の古い変更（相談を外した）はログに残っている。そのあと別の端末が相談を付け、
+  // その結果を含むスナップショットが作られ、別の端末のログだけが回収された。
+  let sequence = 0;
+  const context = { actorId: "u", deviceId: "d1", projectId: "p", revision: {}, nextSequence: () => ++sequence };
+  await adapter.appendOperations({ kind: "project", projectId: "p" }, diffProjectData(context, escalated, plain));
+  // 通し番号は端末ごとに続くので、実際にログへ書かれた番号を使う。
+  const [old] = await adapter.readOperations({ kind: "project", projectId: "p" }, {});
+  await adapter.writeSnapshot({ snapshotId: "s", projectId: "p", schemaVersion: 2, syncGeneration: 1, revision: { d1: old.deviceSequence, d2: 1 },
+    appliedOperationIds: [], data: escalated, createdAt: "2026-12-01T00:00:00Z" });
+  assert.equal(hydrateWatchProject(await loadWatchProjectData(adapter, "p"))?.countermeasures[0].escalated, true);
+  // スナップショットより後の変更は適用する。
+  await adapter.appendOperations({ kind: "project", projectId: "p" }, diffProjectData(context, escalated, { ...escalated, countermeasures: [] }));
+  assert.deepEqual(hydrateWatchProject(await loadWatchProjectData(adapter, "p"))?.countermeasures, []);
+});

@@ -104,8 +104,12 @@ export default function WatchView() {
   // 読み込みが済むまで、また読めないものがある間は「どのプロジェクトも大丈夫」と言い切らない。
   const pending = rows.some(row => row.state === "loading");
   const failed = rows.some(row => row.state === "error");
-  const headline = rows.length === 1
-    ? attention.length ? `出番が${attention[0].status?.reasons.length}件あります` : "見守るだけで大丈夫です"
+  // 1件だけのときも、出番の有無を判定できていない状態を「大丈夫」と言わない。
+  const only = rows.length === 1 ? rows[0] : null;
+  const headline = only
+    ? attention.length ? `出番が${attention[0].status?.reasons.length}件あります`
+      : only.state === "error" ? "読み込めませんでした" : only.state === "empty" ? "まだ計画がありません"
+        : only.state === "loading" ? "読み込み中です" : "見守るだけで大丈夫です"
     : attention.length ? `出番のあるプロジェクトが${attention.length}件あります`
       : pending ? "ほかのプロジェクトを読み込んでいます"
         : failed ? "読み込めたプロジェクトは、見守るだけで大丈夫です" : "どのプロジェクトも、見守るだけで大丈夫です";

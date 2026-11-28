@@ -5,6 +5,7 @@ import { calculateSchedule } from "./scheduling/cpm.ts";
 import { toLocalDateStr } from "./todayTasks.ts";
 import { buildWatchStatus, recentWorkingDates, WATCH_RULES } from "./watchStatus.ts";
 import { applyProjectOperations } from "./collaboration/shared-change.ts";
+import { selectSnapshot } from "./collaboration/snapshots.ts";
 import { isCollaborativeAdapter } from "./storage/collaborative-types.ts";
 import type { PersistenceAdapter } from "./storage/types.ts";
 
@@ -64,6 +65,9 @@ const optionalArray = <T>(value: unknown, guard: (item: unknown) => item is T): 
   return Array.isArray(value) && value.every(guard) ? value : null;
 };
 
+// collaborative-file-adapter の loadProject が選ぶスナップショットと同じ版。
+const SNAPSHOT_SCHEMA_VERSION = 2;
+
 /**
  * 開いていないプロジェクトの保存データを、読むだけで取り出す。
  * 共同編集の保存先では、loadProject が返すのはスナップショットまでで、そのあとの変更は
@@ -71,9 +75,14 @@ const optionalArray = <T>(value: unknown, guard: (item: unknown) => item is T): 
  * 「上に相談する」や進捗を見落とす。書き込みはしない。
  */
 export const loadWatchProjectData = async (adapter: PersistenceAdapter, id: string): Promise<unknown> => {
-  const data: unknown = await adapter.loadProject(id);
-  if (!isCollaborativeAdapter(adapter) || !record(data)) return data;
-  const operations = await adapter.readOperations({ kind: "project", projectId: id }, {});
+  if (!isCollaborativeAdapter(adapter)) return adapter.loadProject(id);
+  // 適用するのは、選んだスナップショットのリビジョンより後の変更だけ。変更ログは一部だけ
+  // 回収されることがあり、最初から読み直すと、残っている古い変更がスナップショットの新しい値を
+  // 上書きしてしまう。スナップショットが無い（移行前の）データは、保存データに全部を適用する。
+  const snapshot = selectSnapshot(await adapter.listSnapshots(id), id, SNAPSHOT_SCHEMA_VERSION);
+  const data: unknown = snapshot ? snapshot.data : await adapter.loadProject(id);
+  if (!record(data)) return data;
+  const operations = await adapter.readOperations({ kind: "project", projectId: id }, snapshot?.revision ?? {});
   return operations.length ? applyProjectOperations(data, operations).data : data;
 };
 
