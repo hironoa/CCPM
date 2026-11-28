@@ -124,3 +124,72 @@ test("行の全更新値が現在値と同じなら更新せず、Undo履歴も�
   assert.equal(useStore.getState().tasks, before.tasks);
   assert.equal(useStore.getState().undoRevision, before.undoRevision);
 });
+
+const deferGlobalUser = (): (() => void) => {
+  let resume!: () => void;
+  const gate = new Promise<void>((resolve) => { resume = resolve; });
+  const addGlobalUser = useStore.getState().addGlobalUser;
+  useStore.setState({ addGlobalUser: async (user) => { await gate; return addGlobalUser(user); } });
+  return resume;
+};
+
+test("登録待ち中に変更した担当は上書きせず、他のエントリとリソース追加は適用する", async () => {
+  useStore.setState({ resources: [{ id: "bob", name: "Bob", capacity: 8 }] });
+  const resume = deferGlobalUser();
+  const pending = useStore.getState().applyWbsUpdates([
+    { taskId: "a", updates: {}, assigneeName: "Alice" },
+    { taskId: "b", updates: {}, assigneeName: "Alice" },
+  ]);
+  await useStore.getState().applyWbsUpdates([{ taskId: "a", updates: {}, assigneeName: "Bob" }]);
+  // 書き込み対象でないフィールドの変更だけでは、担当の更新を落とさない。
+  useStore.getState().updateTask("b", { name: "後から変更した名前" });
+  resume();
+  assert.equal(await pending, 1);
+  const state = useStore.getState();
+  const alice = state.resources.find((resource) => resource.name === "Alice");
+  assert.ok(alice);
+  assert.equal(state.tasks.find((item) => item.id === "a")?.resourceId, "bob");
+  assert.equal(state.tasks.find((item) => item.id === "b")?.resourceId, alice.id);
+  assert.equal(state.tasks.find((item) => item.id === "b")?.name, "後から変更した名前");
+});
+test("登録待ち中に削除した対象は例外なく無視し、リソースは追加する", async () => {
+  const resume = deferGlobalUser();
+  const pending = useStore.getState().applyWbsUpdates([{ taskId: "a", updates: {}, assigneeName: "Alice" }]);
+  useStore.getState().deleteTask("a");
+  resume();
+  assert.equal(await pending, 1);
+  assert.equal(useStore.getState().tasks.some((item) => item.id === "a"), false);
+  assert.ok(useStore.getState().resources.some((resource) => resource.name === "Alice"));
+});
+test("登録待ち中に直接変更した更新対象フィールドがあれば、エントリ全体を適用しない", async () => {
+  const resume = deferGlobalUser();
+  const pending = useStore.getState().applyWbsUpdates([{ taskId: "a", updates: { name: "古い名前", duration: 16 }, assigneeName: "Alice" }]);
+  useStore.getState().updateTask("a", { name: "新しい名前" });
+  resume();
+  await pending;
+  const after = useStore.getState().tasks.find((item) => item.id === "a")!;
+  assert.equal(after.name, "新しい名前");
+  assert.equal(after.duration, 8);
+  assert.equal(after.resourceId, undefined);
+});
+test("担当者登録待ちがなければ、Promiseの完了を待たず同期で更新する", async () => {
+  useStore.setState({ resources: [{ id: "bob", name: "Bob", capacity: 8 }] });
+  const pending = useStore.getState().applyWbsUpdates([{ taskId: "a", updates: { name: "同期変更" }, assigneeName: "Bob" }]);
+  assert.equal(useStore.getState().tasks[0].resourceId, "bob");
+  assert.equal(useStore.getState().tasks[0].name, "同期変更");
+  assert.equal(created, 0);
+  await pending;
+});
+test("登録待ち中に別の行を追加しても、taskIdのないエントリは上書きせず新規行を追加する", async () => {
+  const resume = deferGlobalUser();
+  const pending = useStore.getState().applyWbsUpdates([{ updates: { name: "貼り付けた新規行", duration: 8, type: "regular" }, assigneeName: "Alice" }]);
+  useStore.getState().addTask({ name: "待機中に追加した行", duration: 8, type: "regular" });
+  resume();
+  assert.equal(await pending, 1);
+  const state = useStore.getState();
+  assert.equal(state.tasks.length, 4);
+  assert.ok(state.tasks.some((item) => item.name === "待機中に追加した行"));
+  const added = state.tasks.find((item) => item.name === "貼り付けた新規行");
+  assert.ok(added);
+  assert.equal(added.resourceId, state.resources.find((resource) => resource.name === "Alice")?.id);
+});
