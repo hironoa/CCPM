@@ -1,4 +1,5 @@
 "use client";
+import { getDisplayEndDate } from "@/lib/endDateDisplay";
 import { getProjectBufferStatus } from "@/lib/scheduling/buffers";
 import { useStore, Task, addWorkingHoursMs, isWorkingDay, ColumnDef, defaultGanttColumns, getTaskPredecessorIds } from "@/lib/store";
 import { Plus, GripVertical, ArrowRight, Columns, Check, ArrowUp, ArrowDown } from "lucide-react";
@@ -21,23 +22,8 @@ const formatDate = (date?: Date | string | null) => {
   return `${year}-${month}-${day}`;
 };
 
-const formatEndDate = (date?: Date | string | null) => {
-  if (!date) return "";
-  const d = new Date(date);
-  if (isNaN(d.getTime())) return "";
-  if (
-    d.getHours() === 0 &&
-    d.getMinutes() === 0 &&
-    d.getSeconds() === 0 &&
-    d.getMilliseconds() === 0
-  ) {
-    d.setDate(d.getDate() - 1);
-  }
-  const year = d.getFullYear();
-  const month = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-};
+const formatEndDate = (date?: Date | string | null) =>
+  date ? formatDate(getDisplayEndDate(date)) : "";
 
 const parseDateString = (val: string) => {
   if (!val) return undefined;

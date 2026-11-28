@@ -1,7 +1,10 @@
 "use client";
+import { getDisplayEndDate } from "@/lib/endDateDisplay";
 import { getEstimateStatus, isTaskUnestimated } from "@/lib/estimateStatus";
 import { cn } from "@/lib/utils";
 import { useImportUiStore } from "@/lib/importUiStore";
+import { useScheduleUiStore } from "@/lib/scheduleUiStore";
+import { formatPlanDate, getPlanSummary } from "@/lib/planSummary";
 import { useStore, Task, TaskStatus } from "@/lib/store";
 import {
   Plus,
@@ -50,17 +53,8 @@ const formatDate = (date?: Date) => {
   return `${year}-${month}-${day}`;
 };
 
-const formatEndDate = (date?: Date) => {
-  if (!date) return "";
-  const d = new Date(date);
-  if (d.getHours() === 0 && d.getMinutes() === 0 && d.getSeconds() === 0 && d.getMilliseconds() === 0) {
-    d.setDate(d.getDate() - 1);
-  }
-  const year = d.getFullYear();
-  const month = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-};
+const formatEndDate = (date?: Date) =>
+  date ? formatDate(getDisplayEndDate(date)) : "";
 
 const parseDateString = (val: string) => {
   if (!val) return undefined;
@@ -242,7 +236,7 @@ function AssigneeEditor({ task, resources, initialText, row, col, onFinish, onCo
 }
 
 export default function WbsView() {
-  const { tasks, resources, addTask, updateTask, deleteTask, workingHoursPerDay } =
+  const { tasks, resources, addTask, updateTask, deleteTask, workingHoursPerDay, setActiveView } =
     useStore();
 
   const [columns, setColumns] = useState<ColumnDef[]>(() => {
@@ -662,6 +656,7 @@ export default function WbsView() {
   }, []);
 
   const estimateStatus = useMemo(() => getEstimateStatus(tasks), [tasks]);
+  const planSummary = useMemo(() => getPlanSummary(tasks), [tasks]);
   const hasFilters = advFilters.unestimatedOnly || advFilters.statuses.length > 0 || advFilters.assignees.length > 0 || advFilters.periodMode !== "all";
 
   // Flatten the tree for excel-like indexing
@@ -1607,6 +1602,39 @@ export default function WbsView() {
             </div>
           </div>
         </div>
+        {tasks.length > 0 && (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-y border-slate-200 py-3 mb-2 text-sm text-slate-700 shrink-0 min-w-0">
+            <p>
+              {planSummary.endDate ? <>この計画だと <span className="font-semibold text-slate-900">{formatPlanDate(planSummary.endDate)}</span> に終わる見込みです。
+                {planSummary.bufferEndDate && planSummary.bufferEndDate > planSummary.endDate && <>バッファを含めると <span className="font-semibold text-slate-900">{formatPlanDate(planSummary.bufferEndDate)}</span> です。</>}
+              </> : "日程がまだ計算されていません。"}
+            </p>
+            <span className="text-xs text-slate-500">作業 {planSummary.taskCount} 件・合計 {planSummary.totalHours} 時間</span>
+            {planSummary.unestimatedCount > 0 && (
+              <button type="button" aria-pressed={advFilters.unestimatedOnly}
+                onClick={() => setAdvFilters((previous) => ({ ...previous, unestimatedOnly: !previous.unestimatedOnly }))}
+                className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded px-2 py-1 hover:bg-amber-100">
+                見積もりが仮 {planSummary.unestimatedCount} 件
+              </button>
+            )}
+            {planSummary.unassignedCount > 0 && (
+              <button type="button" onClick={() => setAdvFilters((previous) => ({ ...previous, assignees: ["未設定"] }))}
+                className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded px-2 py-1 hover:bg-amber-100">
+                担当なし {planSummary.unassignedCount} 件
+              </button>
+            )}
+            {planSummary.overlappingCount > 0 && (
+              <div className="flex flex-wrap items-center gap-2 text-xs text-amber-700"
+                title="同じ人が同時に2つの作業をすることになっています。『日程を組む』で、重ならないように並べ直せます。">
+                <span>同じ人の作業が重なっています {planSummary.overlappingCount} 件</span>
+                <button type="button" onClick={() => useScheduleUiStore.getState().openSchedule()}
+                  className="text-amber-700 bg-amber-50 border border-amber-200 rounded px-2 py-1 hover:bg-amber-100">日程を組む</button>
+              </div>
+            )}
+            <button type="button" onClick={() => setActiveView("gantt")}
+              className="ml-auto text-xs text-blue-600 hover:text-blue-800 underline underline-offset-2">ガントチャートで見る</button>
+          </div>
+        )}
         <div className="bg-white rounded-xl shadow-sm border border-slate-200 flex-1 overflow-hidden flex flex-col min-h-0">
           <div className="flex-1 overflow-auto hide-scrollbar relative">
             <div className="inline-block min-w-full align-top">

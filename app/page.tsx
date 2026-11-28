@@ -12,6 +12,7 @@ import DashboardView from '@/components/DashboardView';
 import DailyScrumView from '@/components/DailyScrumView';
 import ImportModal from '@/components/ImportModal';
 import { useImportUiStore } from '@/lib/importUiStore';
+import { useScheduleUiStore } from '@/lib/scheduleUiStore';
 import ProjectSettingsModal from '@/components/ProjectSettingsModal';
 import LogsView from '@/components/LogsView';
 import VersionsView from '@/components/VersionsView';
@@ -56,7 +57,7 @@ export default function Home() {
   const { canUndo, canRedo, undo, redo, isLoading, restoreStorageProvider, activeView, setActiveView, storageProviderId, projects, currentProjectId, currentProjectName, switchProject, createProject, updateProjectName, deleteProject } = useStore();
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const { isOpen: isImportModalOpen, initialText: importInitialText, openImport, closeImport } = useImportUiStore();
-  const [isScheduleModalOpen, setIsScheduleModalOpen] = useState(false);
+  const { isOpen: isScheduleModalOpen, openSchedule, closeSchedule } = useScheduleUiStore();
   const [isSettingsModalOpen, setIsSettingsModalOpen] = useState(false);
   const [isNewProjectModalOpen, setIsNewProjectModalOpen] = useState(false);
   const [isRenameProjectModalOpen, setIsRenameProjectModalOpen] = useState(false);
@@ -377,7 +378,7 @@ export default function Home() {
              <WorkspaceMenu />
              <DataMenu onImport={() => openImport()} />
              <button
-                onClick={() => setIsScheduleModalOpen(true)}
+                onClick={openSchedule}
                 className="px-3 py-1.5 flex items-center gap-1.5 text-sm font-medium bg-blue-600 border border-blue-600 rounded-md hover:bg-blue-700 text-white transition-colors shadow-sm"
              >
                 <Wand2 className="w-4 h-4" />
@@ -423,7 +424,7 @@ export default function Home() {
 
         <Dialog
           isOpen={isScheduleModalOpen}
-          onClose={() => setIsScheduleModalOpen(false)}
+          onClose={closeSchedule}
           title="自動計画の実行"
           width="md"
         >
@@ -477,7 +478,7 @@ export default function Home() {
 
                 <div className="flex justify-end gap-3">
                   <button
-                    onClick={() => setIsScheduleModalOpen(false)}
+                    onClick={closeSchedule}
                     className="px-4 py-2 rounded-md border border-slate-200 font-medium text-slate-700 hover:bg-slate-50 transition-colors"
                   >
                     キャンセル
@@ -496,7 +497,7 @@ export default function Home() {
                          // 事前提示した比率設定を使って自動計画を続行する。
                       }
                       store.autoSchedule(ratioObj);
-                      setIsScheduleModalOpen(false);
+                      closeSchedule();
                     }}
                     className="px-4 py-2 rounded-md bg-blue-600 font-medium text-white hover:bg-blue-700 transition-colors"
                   >
