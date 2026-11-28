@@ -764,15 +764,16 @@ function finalizeQuantityUpdate(state: State, changes: Partial<State>, intent: Q
       ? { ...task, actualDuration: dailyLogs.filter(log => log.taskId === task.id).reduce((sum, log) => sum + log.hours, 0) } : task);
   }
   tasks = synchronizeQuantityDone(tasks, logs);
+  // 読み込み・同期・版の復元・Undoは、保存された値をそのまま再生する。
+  // 導き直すと、開くだけで明示的な開始・保留・手で直した値とその記録が失われる。
+  if (restoring) return { ...changes, tasks };
   const previousTasks = new Map(state.tasks.map(task => [task.id, task]));
   tasks = tasks.map(task => {
     if (task.quantityTotal === undefined || parentIds.has(task.id)) return task;
     const previous = previousTasks.get(task.id);
     const explicitStatus = intent.taskId === task.id ? intent.status : undefined;
     const historical = intent.taskId === task.id && intent.historical === true;
-    // 保存・同期・Undoは、保存された明示状態を再生する。値から完了の理由を推測しない。
-    const completed = restoring ? task.status === "done"
-      : explicitStatus !== undefined ? explicitStatus === "done" : previous?.status === "done";
+    const completed = explicitStatus !== undefined ? explicitStatus === "done" : previous?.status === "done";
     const actualChanged = previous?.actualDuration !== task.actualDuration || changedLogTasks.has(task.id);
     const totalChanged = previous?.quantityTotal !== undefined && previous.quantityTotal !== task.quantityTotal;
     const durationChanged = previous?.duration !== task.duration;
@@ -780,8 +781,8 @@ function finalizeQuantityUpdate(state: State, changes: Partial<State>, intent: Q
     const resumed = previous?.status === "done" && explicitStatus !== undefined && explicitStatus !== "done";
     const overrideCleared = previous?.remainingOverridden === true && task.remainingOverridden !== true;
     const derive = !completed && !historical && !intent.replay && task.remainingOverridden !== true
-      && (actualChanged || totalChanged || durationChanged || quantityChanged || resumed || overrideCleared || restoring);
-    const retainRemaining = !restoring && explicitStatus === undefined
+      && (actualChanged || totalChanged || durationChanged || quantityChanged || resumed || overrideCleared);
+    const retainRemaining = explicitStatus === undefined
       && !(intent.taskId === task.id && intent.remainingSpecified === true)
       && previous?.remainingOverridden === true && task.remainingOverridden === true
       && previous.remainingDuration !== undefined;
@@ -795,8 +796,10 @@ function finalizeQuantityUpdate(state: State, changes: Partial<State>, intent: Q
         ? Math.round((task.actualDuration ?? 0) / ((task.actualDuration ?? 0) + remaining) * 100) : previous?.progress;
       const progress = remaining <= 0 ? 99 : Math.min(99, Math.max(0,
         retainRemaining ? retainedProgress! : derived?.progress ?? task.progress));
+      // 自動で起きてよい状態の変化は 未着手→進行中 だけ。保留・進行中は明示的な操作でしか変えない。
       const status = explicitStatus === "on_hold" || task.status === "on_hold"
-        || !restoring && explicitStatus === undefined && previous?.status === "on_hold" ? "on_hold"
+        || explicitStatus === undefined && previous?.status === "on_hold" ? "on_hold"
+        : explicitStatus === "in_progress" || explicitStatus === undefined && previous?.status === "in_progress" ? "in_progress"
         : derive || remaining <= 0 || task.status === "done" ? progress > 0 ? "in_progress" : "todo" : task.status;
       next = { ...task, progress, remainingDuration: Math.max(0.01, remaining), status };
     }
@@ -807,8 +810,8 @@ function finalizeQuantityUpdate(state: State, changes: Partial<State>, intent: Q
     if (!historical && (derive || metricsChanged || datedInput)) {
       const latest = logs.filter(log => log.taskId === task.id).sort((a, b) => b.date.localeCompare(a.date))[0];
       const actualDate = dailyLogs.filter(log => log.taskId === task.id).map(log => log.date).sort().at(-1);
-      // 実績更新・復元は従来の日付を使い、日付指定のない設定変更は今日に記録する。
-      const date = datedInput ? intent.date! : restoring || changedLogTasks.has(task.id) || !derive
+      // 実績更新は従来の日付を使い、日付指定のない設定変更は今日に記録する。
+      const date = datedInput ? intent.date! : changedLogTasks.has(task.id) || !derive
         ? [latest?.date, actualDate].filter((value): value is string => value !== undefined).sort().at(-1) ?? toLocalDateStr(new Date())
         : toLocalDateStr(new Date());
       const current = logs.find(log => log.taskId === task.id && log.date === date);

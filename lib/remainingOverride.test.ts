@@ -171,12 +171,15 @@ test("翌日の実績ではその日に状態ログを作り、残り時間を�
   assert.deepEqual(useStore.getState().taskStatusLogs[0], previous);
   assert.equal(remainingForDate(current(), "2026-12-01", useStore.getState().dailyLogs, useStore.getState().taskStatusLogs), 4);
 });
-test("印の無い旧データは復元時も自動扱いとし、印のある残りは保持する", () => {
+test("復元は保存された残りをそのまま再生し、印の無い作業は次の入力から自動で導き直す", () => {
   const oldTask = { ...task(), actualDuration: 4, quantityDone: 30, remainingDuration: 8, progress: 1, status: "in_progress" as const };
   const oldLog = { id: "s", taskId: "a", date, quantityDone: 30, progress: 1, remainingDuration: 8 };
   useStore.setState({ versions: [{ id: "v", timestamp: "2026-11-30T00:00:00Z", author: "test", message: "test", data: { tasks: [oldTask], taskStatusLogs: [oldLog] } }] });
   useStore.getState().restoreVersion("v");
-  assertAutomatic(4, 4);
+  assert.equal(current().remainingDuration, 8);
+  assert.deepEqual(useStore.getState().taskStatusLogs, [oldLog]);
+  useStore.getState().updateTask("a", { quantityDone: 40, asOfDate: date });
+  assertAutomatic(4, 2);
   useStore.setState({ versions: [{ id: "manual", timestamp: "2026-11-30T00:00:00Z", author: "test", message: "test", data: {
     tasks: [{ ...oldTask, remainingOverridden: true, remainingDuration: 10 }], taskStatusLogs: [{ ...oldLog, remainingDuration: 10 }],
   } }] });

@@ -82,22 +82,19 @@ test("Undoの通常の復元は過去の時間ログを再導出も追加もし�
   assert.deepEqual(useStore.getState().taskStatusLogs, before);
 });
 
-// 調査対象の既存の復元挙動を記録する。この依頼では復元の再導出規則は変えない。
-for (const hasLog of [true, false]) test(`版復元の既存挙動: ${hasLog ? "過去の時間ログを再導出する" : "ログがなければ今日の時間ログを追加する"}`, t => {
+// 復元は保存された値をそのまま再生する。導き直しも、状態ログの追加・更新もしない。
+for (const hasLog of [true, false]) test(`版の復元は${hasLog ? "過去の時間ログを導き直さない" : "ログがなくても時間ログを追加しない"}`, t => {
   t.mock.timers.enable({ apis: ["Date"], now: new Date(2026, 10, 30, 12) });
   const oldLog = { ...previousLog(), remainingDuration: 8, progress: 1 };
   useStore.setState({ versions: [{ id: "v", timestamp: "2026-11-29T00:00:00Z", author: "test", message: "test",
     data: { tasks: [{ ...task(), remainingDuration: 8, progress: 1 }], taskStatusLogs: hasLog ? [oldLog] : [] } }] });
   useStore.getState().restoreVersion("v");
-  const logs = useStore.getState().taskStatusLogs;
-  assert.equal(logs.length, 1);
-  assert.equal(logs[0].date, hasLog ? yesterday : today);
-  assert.equal(logs[0].remainingDuration, hasLog ? 4 : 16);
-  assert.equal(logs[0].progress, hasLog ? 50 : 20);
-  assert.equal(Object.hasOwn(logs[0], "quantityDone"), hasLog);
+  assert.deepEqual(useStore.getState().taskStatusLogs, hasLog ? [oldLog] : []);
+  assert.equal(useStore.getState().tasks[0].remainingDuration, 8);
+  assert.equal(useStore.getState().tasks[0].progress, 1);
 });
 
-for (const route of ["load", "sync"] as const) test(`${route}の既存の復元処理も過去の時間ログを再導出する`, async t => {
+for (const route of ["load", "sync"] as const) test(`${route}の復元処理も過去の時間ログを導き直さない`, async t => {
   t.mock.timers.enable({ apis: ["Date"], now: new Date(2026, 10, 30, 12) });
   const oldLog = { ...previousLog(), remainingDuration: 8, progress: 1 };
   if (route === "load") {
@@ -112,5 +109,5 @@ for (const route of ["load", "sync"] as const) test(`${route}の既存の復元�
       scope: { kind: "project" as const, projectId: useStore.getState().currentProjectId! } };
     useStore.getState().applyRemoteOperations([createUpdateOperation(context, "task", "a", { name: "QAC" }, { name: "QAC変更" })]);
   }
-  assert.deepEqual(useStore.getState().taskStatusLogs, [{ ...oldLog, remainingDuration: 4, progress: 50 }]);
+  assert.deepEqual(useStore.getState().taskStatusLogs, [oldLog]);
 });
