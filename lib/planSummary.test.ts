@@ -108,6 +108,28 @@ test("入力配列とタスクを変更しない", () => {
 });
 
 for (const timezone of ["Asia/Tokyo", "America/Los_Angeles"]) {
+  test(`${timezone}: 通常タスクと終了日指定バッファの深夜の終了境界を補正して表示する`, () => {
+    const previous = process.env.TZ;
+    try {
+      process.env.TZ = timezone;
+      const endDate = new Date(2026, 11, 4);
+      const bufferEndDate = new Date(2026, 11, 11);
+      const result = getPlanSummary([
+        task("a", { endDate }),
+        task("pb", { type: "project_buffer", endDate: bufferEndDate, manualEndDate: bufferEndDate }),
+      ]);
+      assert.ok(result.endDate);
+      assert.ok(result.bufferEndDate);
+      assert.equal(formatPlanDate(result.endDate), "12月3日（木）");
+      assert.equal(formatPlanDate(result.bufferEndDate), "12月10日（木）");
+      assert.equal(result.endDate, endDate);
+      assert.equal(result.bufferEndDate, bufferEndDate);
+    } finally {
+      if (previous === undefined) delete process.env.TZ;
+      else process.env.TZ = previous;
+    }
+  });
+
   test(`${timezone}: 返すDateの時刻・参照を維持し、表示はローカルの日付にする`, () => {
     const previous = process.env.TZ;
     try {

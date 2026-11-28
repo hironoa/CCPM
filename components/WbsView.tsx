@@ -1,4 +1,5 @@
 "use client";
+import { getDisplayEndDate } from "@/lib/endDateDisplay";
 import { getEstimateStatus, isTaskUnestimated } from "@/lib/estimateStatus";
 import { cn } from "@/lib/utils";
 import { useImportUiStore } from "@/lib/importUiStore";
@@ -52,17 +53,8 @@ const formatDate = (date?: Date) => {
   return `${year}-${month}-${day}`;
 };
 
-const formatEndDate = (date?: Date) => {
-  if (!date) return "";
-  const d = new Date(date);
-  if (d.getHours() === 0 && d.getMinutes() === 0 && d.getSeconds() === 0 && d.getMilliseconds() === 0) {
-    d.setDate(d.getDate() - 1);
-  }
-  const year = d.getFullYear();
-  const month = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-};
+const formatEndDate = (date?: Date) =>
+  date ? formatDate(getDisplayEndDate(date)) : "";
 
 const parseDateString = (val: string) => {
   if (!val) return undefined;

@@ -1,3 +1,4 @@
+import { getDisplayEndDate } from "./endDateDisplay.ts";
 import type { Task } from "./types.ts";
 import { getEstimateStatus } from "./estimateStatus.ts";
 
@@ -67,5 +68,7 @@ export const getPlanSummary = (tasks: readonly Task[]): PlanSummary => {
   return result;
 };
 
-export const formatPlanDate = (date: Date): string =>
-  `${date.getMonth() + 1}月${date.getDate()}日（${"日月火水木金土"[date.getDay()]}）`;
+export const formatPlanDate = (date: Date): string => {
+  const displayDate = getDisplayEndDate(date);
+  return `${displayDate.getMonth() + 1}月${displayDate.getDate()}日（${"日月火水木金土"[displayDate.getDay()]}）`;
+};
