@@ -28,3 +28,22 @@ export const changeTodayTaskStatus = (
   if (status === "on_hold") blocked.push(taskId);
   store.updateDailyScrumPlan(date, task.resourceId, planned, blocked);
 };
+
+/** 完了ログのない旧データでも、実績の追記だけで完了を取り消さない。 */
+export const updateTodayDailyLog = (
+  getState: () => Pick<State, "tasks" | "taskStatusLogs" | "updateDailyLog" | "updateTask">,
+  taskId: string, date: string, hours: number, startTime: number | undefined, resourceId: string,
+): void => {
+  const before = getState();
+  const wasDone = before.tasks.find(task => task.id === taskId)?.status === "done";
+  before.updateDailyLog(taskId, date, hours, startTime, resourceId);
+  if (!wasDone) return;
+  const after = getState();
+  const task = after.tasks.find(task => task.id === taskId);
+  if (!task || task.status === "done" && task.progress === 100 && task.remainingDuration === 0) return;
+  const completionLog = before.taskStatusLogs
+    .filter(log => log.taskId === taskId && log.progress === 100 && log.remainingDuration === 0)
+    .sort((a, b) => b.date.localeCompare(a.date))[0];
+  // 通常の完了ログがあれば再適用は不要。欠落している場合だけ既存の完了操作で補う。
+  after.updateTask(taskId, { status: "done", asOfDate: completionLog?.date ?? date });
+};

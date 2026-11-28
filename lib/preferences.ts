@@ -134,3 +134,23 @@ export const resolveResourceId = <
 ): string | null =>
   resources.find((resource) => resource.globalUserId === globalUserId)?.id ??
   null;
+
+// プロジェクトの保存形式や既存の設定JSONは変えず、端末上の表示設定として保持する。
+const todayResourceKey = (userId: string, projectId: string) =>
+  `${preferenceKey(userId, projectId)}_today_resource`;
+
+export const loadTodayResourceId = (storage: Storage, userId: string, projectId: string): string | null => {
+  try {
+    return storage.getItem(todayResourceKey(userId, projectId));
+  } catch {
+    return null;
+  }
+};
+
+export const saveTodayResourceId = (storage: Storage, userId: string, projectId: string, resourceId: string): void => {
+  try {
+    storage.setItem(todayResourceKey(userId, projectId), resourceId);
+  } catch {
+    // ストレージが使えない場合も、現在のセッションの選択は維持する。
+  }
+};

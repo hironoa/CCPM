@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
-import { selectTodayResource } from "./todayResource.ts";
+import { resolveTodayResourceId, selectTodayResource } from "./todayResource.ts";
 import { clearNotifications, getNotifications } from "./notifications.ts";
 import { useStore } from "./store.ts";
-import type { GlobalUser } from "./types.ts";
+import { resolveResourceId } from "./preferences.ts";
+import { selectTodayTasks } from "./todayTasks.ts";
+import { updateTodayDailyLog } from "./todayActions.ts";
+import type { GlobalUser, Task } from "./types.ts";
 
 const initial = useStore.getState();
 let sequence = 0;
@@ -107,4 +110,48 @@ test("失敗後には選択を再試行できる", async () => {
   assert.equal(await selectTodayResource("r"), true);
   assert.equal(creations.length, 1);
   assert.equal(useStore.getState().currentUserId, created.id);
+});
+
+test("同名の利用者が別の担当者に使用済みなら新規作成してBへ紐づける", async () => {
+  useStore.setState({ resources: [{ id: "a", name: "別の担当者", capacity: 8, globalUserId: "used" },
+    { id: "b", name: created.name, capacity: 6 }], globalUsers: [{ id: "used", name: created.name }] });
+  assert.equal(await selectTodayResource("b"), true);
+  const state = useStore.getState();
+  assert.equal(state.resources[0].globalUserId, "used");
+  assert.equal(state.resources[1].globalUserId, created.id);
+  assert.equal(state.currentUserId, created.id);
+  assert.equal(resolveTodayResourceId(state.resources, state.currentUserId, state.currentProjectId), "b");
+  assert.equal(creations.length, 1);
+});
+test("使用済みの同名候補より未使用の同名利用者を再利用する", async () => {
+  useStore.setState({ resources: [{ id: "a", name: "A", capacity: 8, globalUserId: "used" },
+    { id: "b", name: "B", capacity: 6 }], globalUsers: [{ id: "used", name: "B" }, { id: "free", name: "Ｂ" }] });
+  assert.equal(await selectTodayResource("b"), true);
+  assert.equal(useStore.getState().resources[1].globalUserId, "free");
+  assert.equal(creations.length, 0);
+});
+test("旧データで同じ利用者にA・Bが紐づいていてもBを選べば表示・実績入力はBになる", async () => {
+  const tasks: Task[] = ["a", "b"].map(id => ({ id: `task-${id}`, name: id, resourceId: id,
+    type: "regular", status: "todo", progress: 0, duration: 16, predecessors: [] }));
+  useStore.setState({ resources: [{ id: "a", name: "A", capacity: 8, globalUserId: "shared" },
+    { id: "b", name: "B", capacity: 6, globalUserId: "shared" }], globalUsers: [{ id: "shared", name: "既存" }],
+    tasks, dailyLogs: [], taskStatusLogs: [], currentUserId: "shared" });
+  assert.equal(resolveTodayResourceId(useStore.getState().resources, "shared", useStore.getState().currentProjectId), null);
+  assert.equal(await selectTodayResource("b"), true);
+  const state = useStore.getState();
+  const resourceId = resolveTodayResourceId(state.resources, state.currentUserId, state.currentProjectId)!;
+  assert.equal(resourceId, "b");
+  const displayed = selectTodayTasks(state.tasks, resourceId).active;
+  assert.deepEqual(displayed.map(task => task.id), ["task-b"]);
+  updateTodayDailyLog(useStore.getState, displayed[0].id, "2026-11-30", 3, undefined, resourceId);
+  assert.equal(useStore.getState().dailyLogs[0].resourceId, "b");
+  assert.equal(useStore.getState().dailyLogs[0].taskId, "task-b");
+  assert.equal(resolveResourceId(state.resources, "shared"), "a");
+  assert.equal(creations.length, 0);
+});
+test("選んだ担当者の紐づけが変わったら古い選択を表示に使わない", async () => {
+  await selectTodayResource("r");
+  const state = useStore.getState();
+  assert.equal(resolveTodayResourceId(state.resources, state.currentUserId, state.currentProjectId), "r");
+  assert.equal(resolveTodayResourceId([{ id: "r", globalUserId: "other" }], state.currentUserId, state.currentProjectId), null);
 });

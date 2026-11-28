@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
 import { endUndoGroup, useStore } from "./store.ts";
-import { changeTodayTaskStatus } from "./todayActions.ts";
+import { changeTodayTaskStatus, updateTodayDailyLog } from "./todayActions.ts";
+import { selectCompletedTodayTasks } from "./todayTasks.ts";
+import { buildDailyReport } from "./dailyReport.ts";
 import type { Task } from "./types.ts";
 
 const initial = useStore.getState();
@@ -98,4 +100,75 @@ test("同じ保留理由で確定し直しても保存・状態ログ・朝会�
   assert.equal(saves, 0);
   assert.deepEqual(useStore.getState().taskStatusLogs, []);
   assert.deepEqual(useStore.getState().dailyScrumRecords, {});
+});
+
+for (const logDate of ["2026-11-29", "2026-11-30", "2026-12-01"]) {
+  test(`完了ログのある作業の${logDate}の実績を追記・削除しても完了・残り0・進捗100を維持する`, () => {
+    changeTodayTaskStatus(useStore.getState(), "a", date, "done");
+    const statuses = structuredClone(useStore.getState().taskStatusLogs);
+    for (const hours of [4, 2, 0]) {
+      // 既存ストアそのものの連動を確認。通常の完了データでは補正不要。
+      useStore.getState().updateDailyLog("a", logDate, hours, undefined, "r");
+      const updated = useStore.getState().tasks[0];
+      assert.equal(updated.status, "done");
+      assert.equal(updated.remainingDuration, 0);
+      assert.equal(updated.progress, 100);
+      assert.equal(updated.actualDuration, hours);
+      assert.deepEqual(useStore.getState().taskStatusLogs, statuses);
+    }
+  });
+}
+test("完了ログが欠落した旧データは既存実績更新で再開するが、きょうの入力では完了を維持する", () => {
+  const old = task({ status: "done", progress: 100, remainingDuration: 0 });
+  useStore.setState({ tasks: [old] });
+  useStore.getState().updateDailyLog("a", date, 4, undefined, "r");
+  assert.equal(useStore.getState().tasks[0].status, "in_progress");
+  useStore.setState({ tasks: [old], dailyLogs: [], taskStatusLogs: [] });
+  updateTodayDailyLog(useStore.getState, "a", date, 4, undefined, "r");
+  const updated = useStore.getState().tasks[0];
+  assert.equal(updated.status, "done");
+  assert.equal(updated.progress, 100);
+  assert.equal(updated.remainingDuration, 0);
+  assert.equal(updated.actualDuration, 4);
+});
+test("終わった→実績→コメントが完了区画と日報に反映される", () => {
+  changeTodayTaskStatus(useStore.getState(), "a", date, "done");
+  let state = useStore.getState();
+  assert.deepEqual(selectCompletedTodayTasks(state.tasks, "r", date, state.dailyLogs, state.taskStatusLogs).map(task => task.id), ["a"]);
+  updateTodayDailyLog(useStore.getState, "a", date, 4, undefined, "r");
+  useStore.getState().addTaskComment("a", "確認まで終わりました");
+  state = useStore.getState();
+  const reportDate = state.tasks[0].comments![0].createdAt;
+  const commentDay = new Date(reportDate);
+  const localDate = `${commentDay.getFullYear()}-${String(commentDay.getMonth() + 1).padStart(2, "0")}-${String(commentDay.getDate()).padStart(2, "0")}`;
+  const build = (selectedDate: string) => buildDailyReport({ date: selectedDate, resourceId: "r", resourceName: "高橋", ...state });
+  assert.match(build(date), /・作業：4.0 時間、完了/);
+  assert.match(build(date), /・作業時間 4.0 時間/);
+  // コメントは既存アクションの投稿日時で記録される。
+  assert.match(build(localDate), /・作業：確認まで終わりました/);
+});
+test("残り0で自動完了した作業も完了区画から実績を追記できる", () => {
+  useStore.getState().updateDailyLog("a", "2026-11-29", 4, undefined, "r");
+  useStore.getState().updateTask("a", { remainingDuration: 0, asOfDate: date });
+  let state = useStore.getState();
+  assert.equal(state.tasks[0].status, "done");
+  assert.equal(selectCompletedTodayTasks(state.tasks, "r", date, state.dailyLogs, state.taskStatusLogs).length, 1);
+  updateTodayDailyLog(useStore.getState, "a", date, 3, undefined, "r");
+  state = useStore.getState();
+  assert.equal(state.tasks[0].status, "done");
+  assert.equal(state.tasks[0].remainingDuration, 0);
+  assert.equal(state.tasks[0].progress, 100);
+  assert.equal(state.tasks[0].actualDuration, 7);
+});
+test("終わっていなかったは再開と同じ経路で進行中へ戻り、Undoで完了へ戻る", async () => {
+  changeTodayTaskStatus(useStore.getState(), "a", date, "done");
+  await Promise.resolve(); endUndoGroup();
+  changeTodayTaskStatus(useStore.getState(), "a", date, "in_progress");
+  let state = useStore.getState();
+  assert.equal(state.tasks[0].status, "in_progress");
+  assert.equal(selectCompletedTodayTasks(state.tasks, "r", date, state.dailyLogs, state.taskStatusLogs).length, 0);
+  assert.deepEqual(state.dailyScrumRecords[date].resourcePlans.r.plannedTaskIds, ["a"]);
+  await Promise.resolve();
+  state.undo();
+  assert.equal(useStore.getState().tasks[0].status, "done");
 });

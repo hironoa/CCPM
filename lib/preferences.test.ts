@@ -4,10 +4,12 @@ import {
   defaultPreferences,
   getOrCreateDeviceId,
   loadPreferences,
+  loadTodayResourceId,
   loadSidebarOpen,
   preferenceKey,
   resolveResourceId,
   savePreferences,
+  saveTodayResourceId,
   saveSidebarOpen,
 } from "./preferences.ts";
 
@@ -125,4 +127,17 @@ test("サイドバーの開閉状態の保存が例外でも送出しない", ()
   }
 
   assert.doesNotThrow(() => saveSidebarOpen(new ThrowingSetStorage(), false));
+});
+
+test("きょうの選択担当者は既存の設定JSONを変えず、利用者・プロジェクト別に保存する", () => {
+  const storage = new MemoryStorage();
+  savePreferences(storage, "u1", "p1", defaultPreferences);
+  const before = storage.getItem(preferenceKey("u1", "p1"));
+  saveTodayResourceId(storage, "u1", "p1", "b");
+  assert.equal(loadTodayResourceId(storage, "u1", "p1"), "b");
+  assert.equal(loadTodayResourceId(storage, "u2", "p1"), null);
+  assert.equal(loadTodayResourceId(storage, "u1", "p2"), null);
+  assert.equal(storage.getItem(preferenceKey("u1", "p1")), before);
+  savePreferences(storage, "u1", "p1", { ...defaultPreferences, activeView: "today" });
+  assert.equal(loadTodayResourceId(storage, "u1", "p1"), "b");
 });

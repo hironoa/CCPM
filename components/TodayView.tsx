@@ -3,12 +3,11 @@
 import { useEffect, useRef, useState } from "react";
 import { useStore, type Task } from "@/lib/store";
 import { cn } from "@/lib/utils";
-import { selectTodayResource } from "@/lib/todayResource";
-import { resolveResourceId } from "@/lib/preferences";
+import { resolveTodayResourceId, selectTodayResource } from "@/lib/todayResource";
 import { resolveDurationDraft } from "@/lib/durationInput";
 import { buildDailyReport, commentsForDate } from "@/lib/dailyReport";
-import { changeTodayTaskStatus } from "@/lib/todayActions";
-import { ownLeafTasks, parseLocalDate, progressMessage, remainingForDate, selectTodayTasks, toLocalDateStr } from "@/lib/todayTasks";
+import { changeTodayTaskStatus, updateTodayDailyLog } from "@/lib/todayActions";
+import { ownLeafTasks, parseLocalDate, progressMessage, remainingForDate, selectCompletedTodayTasks, selectTodayTasks, toLocalDateStr } from "@/lib/todayTasks";
 
 const inputClass = "w-full min-w-0 border-b border-slate-300 bg-transparent py-2 text-slate-800 outline-none focus:border-blue-600";
 const primaryButton = "rounded-md bg-blue-600 px-4 py-2 text-white hover:bg-blue-700";
@@ -35,9 +34,9 @@ function useEditingGuard(entityType: string, entityIds: string, field: string) {
   return { begin, end };
 }
 
-function DurationField({ label, value, hoursPerDay, taskId, field, logIds, onCommit }: {
+function DurationField({ label, value, hoursPerDay, taskId, field, logIds, autoFocus, onCommit }: {
   label: string; value: number | undefined; hoursPerDay: number; taskId: string;
-  field: "remainingDuration" | "actualDuration"; logIds?: string; onCommit: (value: number) => void;
+  field: "remainingDuration" | "actualDuration"; logIds?: string; autoFocus?: boolean; onCommit: (value: number) => void;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
   const [error, setError] = useState("");
@@ -61,7 +60,7 @@ function DurationField({ label, value, hoursPerDay, taskId, field, logIds, onCom
   return <label className="block space-y-2">
     <span className="block font-medium">{label}</span>
     <span className="flex items-center gap-2">
-    <input aria-invalid={Boolean(error)} aria-label={label} className={inputClass}
+    <input autoFocus={autoFocus} aria-invalid={Boolean(error)} aria-label={label} className={inputClass}
       value={draft ?? (value === undefined ? "" : String(value))} placeholder="例：8、8h、2d、0.5人日、半日"
       onFocus={() => { guard.begin(); logsGuard.begin(); }}
       onChange={event => { edited.current = true; setDraft(event.target.value); }} onBlur={commit}
@@ -78,12 +77,13 @@ function DurationField({ label, value, hoursPerDay, taskId, field, logIds, onCom
   </label>;
 }
 
-function TaskEditor({ task, date, waiting, primary, onNotice }: {
-  task: Task; date: string; waiting: boolean; primary: boolean; onNotice: (text: string) => void;
+function TaskEditor({ task, date, resourceId, waiting, primary, onNotice, onCompleted }: {
+  task: Task; date: string; resourceId: string; waiting: boolean; primary: boolean;
+  onNotice: (text: string) => void; onCompleted: (taskId: string) => void;
 }) {
   const store = useStore();
-  const { dailyLogs, taskStatusLogs, workingHoursPerDay, currentUserId, resources } = store;
-  const resourceId = resolveResourceId(resources, currentUserId);
+  const { dailyLogs, taskStatusLogs, workingHoursPerDay } = store;
+  const isDone = task.status === "done";
   const remaining = remainingForDate(task, date, dailyLogs, taskStatusLogs);
   const logs = dailyLogs.filter(log => log.taskId === task.id && log.date === date && log.resourceId === resourceId);
   const hours = logs.length ? logs.reduce((sum, log) => sum + log.hours, 0) : undefined;
@@ -94,6 +94,7 @@ function TaskEditor({ task, date, waiting, primary, onNotice }: {
     const actual = latest.dailyLogs.filter(log => log.taskId === task.id && log.date <= date).reduce((sum, log) => sum + log.hours, 0);
     const remaining = remainingForDate(updatedTask, date, latest.dailyLogs, latest.taskStatusLogs);
     onNotice(progressMessage(updatedTask.duration, actual, remaining, latest.workingHoursPerDay));
+    if (updatedTask.status === "done") onCompleted(task.id);
   };
   const [showReason, setShowReason] = useState(false);
   const [reason, setReason] = useState(task.onHoldReason ?? "");
@@ -128,35 +129,37 @@ function TaskEditor({ task, date, waiting, primary, onNotice }: {
       {waiting && <p className="mt-1 text-sm text-slate-500">前の作業待ち</p>}
       {task.status === "on_hold" && <p className="mt-2 text-sm text-slate-600">{task.onHoldReason || "理由は未入力"}</p>}
     </div>
-    <div className="space-y-3">
+    {!isDone && <div className="space-y-3">
       <DurationField label="あとどれくらいで終わりそうですか" value={remaining} taskId={task.id}
         field="remainingDuration" hoursPerDay={workingHoursPerDay} onCommit={saveRemaining} />
       <div className="flex flex-wrap gap-4 text-sm">
         {[0.5, 1, 2, 3].map(days => <button key={days} type="button" className={textButton}
           onClick={() => saveRemaining(days * workingHoursPerDay)}>{days === 0.5 ? "半日" : `${days}日`}</button>)}
       </div>
-    </div>
+    </div>}
     <div className="border-t border-slate-200 pt-5">
-      <DurationField label="きょうかけた時間" value={hours} taskId={task.id} field="actualDuration"
+      <DurationField autoFocus={isDone} label="きょうかけた時間" value={hours} taskId={task.id} field="actualDuration"
         logIds={logs.map(log => log.id).join(",")} hoursPerDay={workingHoursPerDay}
         onCommit={value => {
-          if (!resourceId) return;
-          store.updateDailyLog(task.id, date, value, logs[0]?.startTime, resourceId);
+          updateTodayDailyLog(useStore.getState, task.id, date, value, logs[0]?.startTime, resourceId);
           reportProgress();
         }} />
     </div>
-    <div className="flex flex-wrap gap-5 text-sm">
+    {isDone ? <button type="button" className={textButton}
+      onClick={() => changeTodayTaskStatus(useStore.getState(), task.id, date, "in_progress")}>終わっていなかった（やり直す）</button>
+      : <div className="flex flex-wrap gap-5 text-sm">
       {task.status === "todo" && <button type="button" className={cn(textButton, primary && primaryButton)}
         onClick={() => changeTodayTaskStatus(useStore.getState(), task.id, date, "in_progress")}>始める</button>}
       {task.status === "on_hold" && <button type="button" className={cn(textButton, primary && primaryButton)}
         onClick={() => changeTodayTaskStatus(useStore.getState(), task.id, date, "in_progress")}>再開する</button>}
       <button type="button" className={cn(textButton, primary && task.status === "in_progress" && primaryButton)} onClick={() => {
         changeTodayTaskStatus(useStore.getState(), task.id, date, "done");
+        onCompleted(task.id);
         onNotice(`「${task.name}」が終わりました。上部の「元に戻す」または入力欄の外で Ctrl+Z で戻せます。`);
       }}>終わった</button>
       <button type="button" className={textButton} onClick={() => setShowReason(value => !value)}>{task.status === "on_hold" ? "理由を直す" : "困っている"}</button>
-    </div>
-    {showReason && <div className="space-y-3 border-t border-slate-200 pt-5">
+    </div>}
+    {!isDone && showReason && <div className="space-y-3 border-t border-slate-200 pt-5">
       <label className="block">どんなことで困っていますか
         <input className={inputClass} value={reason} onFocus={reasonGuard.begin}
           onChange={event => { reasonEdited.current = true; setReason(event.target.value); }}
@@ -205,6 +208,7 @@ function TodayWorkspace({ resourceId, onSwitchPerson }: { resourceId: string; on
   const reportRef = useRef<HTMLTextAreaElement>(null);
   const today = toLocalDateStr(new Date());
   const { active, blocked, waitingTaskIds } = selectTodayTasks(tasks, resourceId);
+  const completed = selectCompletedTodayTasks(tasks, resourceId, date, dailyLogs, taskStatusLogs);
   const current = active[0];
   const next = active.slice(1);
   const expandedTask = [...next.slice(0, 5), ...blocked].find(task => task.id === expanded);
@@ -218,8 +222,8 @@ function TodayWorkspace({ resourceId, onSwitchPerson }: { resourceId: string; on
     if (value > toLocalDateStr(new Date())) return;
     setDate(value); setExpanded(null); setNotice(""); setCopyMessage("");
   };
-  const editor = (task: Task) => <TaskEditor key={`${task.id}:${date}:${undoRevision}`} task={task} date={date}
-    waiting={waitingTaskIds.includes(task.id)} primary={primaryTaskId === task.id} onNotice={setNotice} />;
+  const editor = (task: Task) => <TaskEditor key={`${task.id}:${date}:${undoRevision}`} task={task} date={date} resourceId={resourceId}
+    onCompleted={setExpanded} waiting={waitingTaskIds.includes(task.id)} primary={primaryTaskId === task.id} onNotice={setNotice} />;
   return <div className="min-w-0 space-y-6">
     <div className="flex flex-wrap items-center gap-4">
       <h1 className="text-xl font-bold">きょう</h1>
@@ -261,6 +265,14 @@ function TodayWorkspace({ resourceId, onSwitchPerson }: { resourceId: string; on
               onClick={() => changeTodayTaskStatus(useStore.getState(), task.id, date, "in_progress")}>再開する</button>}
           </li>)}</ul> : <p className="text-sm text-slate-500">いまのところありません。</p>}
         </section>
+        {completed.length > 0 && <section className="border-t border-slate-200 pt-5">
+          <h2 className="mb-3 font-medium">この日に終えた作業</h2>
+          <ul className="space-y-4">{completed.map(task => <li key={task.id} className="min-w-0">
+            <button type="button" className={cn(textButton, "text-left break-words")} aria-expanded={expanded === task.id}
+              onClick={() => setExpanded(expanded === task.id ? null : task.id)}>{task.name}</button>
+            {expanded === task.id && editor(task)}
+          </li>)}</ul>
+        </section>}
         <section className="border-t border-slate-200 pt-5">
           <h2 className="mb-3 font-medium">この日に書いたひとこと</h2>
           {comments.length ? <ul className="space-y-3 text-sm">{comments.map(comment => <li className="whitespace-pre-wrap break-words" key={comment.id}>{comment.taskName}：{comment.text}</li>)}</ul>
@@ -290,7 +302,7 @@ function TodayWorkspace({ resourceId, onSwitchPerson }: { resourceId: string; on
 
 function TodayProjectView() {
   const { resources, currentUserId, currentProjectId, setActiveView } = useStore();
-  const resourceId = resolveResourceId(resources, currentUserId);
+  const resourceId = resolveTodayResourceId(resources, currentUserId, currentProjectId);
   const [choosingPerson, setChoosingPerson] = useState(false);
   const [isSelecting, setIsSelecting] = useState(false);
   const selecting = useRef(false);

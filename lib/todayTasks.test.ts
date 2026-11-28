@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Task } from "./types.ts";
-import { ownLeafTasks, progressMessage, remainingForDate, selectTodayTasks } from "./todayTasks.ts";
+import { ownLeafTasks, progressMessage, remainingForDate, selectCompletedTodayTasks, selectTodayTasks } from "./todayTasks.ts";
 import { resolveDurationDraft } from "./durationInput.ts";
 
 const task = (id: string, updates: Partial<Task> = {}): Task => ({
@@ -86,4 +86,29 @@ test("先行が完了すれば未着手は待ちの区分から着手できる�
   const result = selectTodayTasks(tasks.map(item => item.id === "previous" ? { ...item, status: "done" } : item), "r");
   assert.equal(result.active[0].id, "waiting");
   assert.deepEqual(result.waitingTaskIds, []);
+});
+
+test("選択日に完了した作業は完了ログの日付でこの日に終えた作業へ区分する", () => {
+  const done = task("done", { status: "done", progress: 100, remainingDuration: 0 });
+  const logs = [{ id: "s", taskId: "done", date: "2026-11-30", progress: 100, remainingDuration: 0 }];
+  assert.deepEqual(selectCompletedTodayTasks([done], "r", "2026-11-30", [], logs), [done]);
+  assert.deepEqual(selectTodayTasks([done], "r").active, []);
+});
+test("別の日に完了して選択日に実績のない作業はこの日に終えた作業へ入れない", () => {
+  const done = task("done", { status: "done" });
+  const logs = [{ id: "s", taskId: "done", date: "2026-11-29", progress: 100, remainingDuration: 0 }];
+  assert.deepEqual(selectCompletedTodayTasks([done], "r", "2026-11-30", [], logs), []);
+});
+test("完了日が別でも選択日に実績がある完了作業は入力を補える", () => {
+  const done = task("done", { status: "done" });
+  const statuses = [{ id: "s", taskId: "done", date: "2026-11-29", progress: 100, remainingDuration: 0 }];
+  const logs = [{ id: "l", taskId: "done", date: "2026-11-30", hours: 2, resourceId: "r" }];
+  assert.deepEqual(selectCompletedTodayTasks([done], "r", "2026-11-30", logs, statuses), [done]);
+});
+test("当日の完了ログがあっても他人・親・バッファ・再開済みは完了区画へ入れない", () => {
+  const tasks = [task("other", { status: "done", resourceId: "other" }), task("parent", { status: "done" }),
+    task("child", { parentId: "parent" }), task("buffer", { status: "done", type: "feeding_buffer" }),
+    task("resumed", { status: "in_progress" })];
+  const statuses = tasks.map(item => ({ id: item.id, taskId: item.id, date: "2026-11-30", progress: 100, remainingDuration: 0 }));
+  assert.deepEqual(selectCompletedTodayTasks(tasks, "r", "2026-11-30", [], statuses), []);
 });

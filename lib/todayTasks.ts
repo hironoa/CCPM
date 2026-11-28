@@ -28,6 +28,17 @@ export const selectTodayTasks = (tasks: Task[], resourceId: string) => {
   return { active, blocked, waitingTaskIds };
 };
 
+/** updateTask が asOfDate に記録した完了ログ、またはその日の実績から選ぶ。 */
+export const selectCompletedTodayTasks = (
+  tasks: Task[], resourceId: string, date: string, dailyLogs: DailyLog[], statusLogs: TaskStatusLog[],
+): Task[] => {
+  const recordedIds = new Set([
+    ...statusLogs.filter(log => log.date === date && log.progress === 100 && log.remainingDuration === 0).map(log => log.taskId),
+    ...dailyLogs.filter(log => log.date === date).map(log => log.taskId),
+  ]);
+  return ownLeafTasks(tasks, resourceId).filter(task => task.status === "done" && recordedIds.has(task.id));
+};
+
 /** TimesheetView.getRemainingForDate と同じ、指定日までの実績・状態ログによる残り。 */
 export const remainingForDate = (task: Task, date: string, dailyLogs: DailyLog[], statusLogs: TaskStatusLog[]): number => {
   const latest = statusLogs.filter(log => log.taskId === task.id && log.date <= date)
