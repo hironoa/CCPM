@@ -33,6 +33,7 @@ export default function ResourceView() {
   const [resourceCapacityDrafts, setResourceCapacityDrafts] = useState<
     Record<string, string>
   >({});
+  const [monthlyLimitDrafts, setMonthlyLimitDrafts] = useState<Record<string, string>>({});
   const [newResProd, setNewResProd] = useState("1.0");
   const [activeTab, setActiveTab] = useState<"daily" | "weekly">("daily");
   const [activeMainTab, setActiveMainTab] = useState<"manage" | "load">("load");
@@ -323,7 +324,7 @@ export default function ResourceView() {
                     <Trash2 className="w-4 h-4" />
                   </button>
                 </div>
-                <div className="flex justify-between items-center gap-2 mt-1">
+                <div className="flex flex-wrap justify-between items-center gap-2 mt-1">
                   <div className="flex items-center gap-2 shrink-0">
                     <span className="text-sm text-slate-500">稼働時間/日:</span>
                     <input
@@ -356,6 +357,23 @@ export default function ResourceView() {
                       className="w-16 bg-white px-2 py-1 rounded shadow-sm border border-slate-200 text-sm outline-none focus:border-blue-400"
                     />
                   </div>
+                  <label className="flex items-center gap-2 shrink-0 text-sm text-slate-500">月の上限（時間）:
+                    <input type="number" min={1} aria-label={`${res.name}の月の上限（時間）`}
+                      value={monthlyLimitDrafts[res.id] ?? (res.monthlyHourLimit === undefined ? "" : String(res.monthlyHourLimit))}
+                      onChange={event => setMonthlyLimitDrafts(drafts => ({ ...drafts, [res.id]: event.target.value }))}
+                      onKeyDown={event => { if (event.key === "Enter") event.currentTarget.blur(); }}
+                      onBlur={event => {
+                        const draft = monthlyLimitDrafts[res.id];
+                        if (draft === undefined) return;
+                        const limit = parseResourceCapacityDraft(draft);
+                        if (!event.currentTarget.validity.badInput) {
+                          if (!draft.trim()) updateResource(res.id, { monthlyHourLimit: undefined });
+                          else if (limit !== null) updateResource(res.id, { monthlyHourLimit: limit });
+                        }
+                        setMonthlyLimitDrafts(drafts => { const next = { ...drafts }; delete next[res.id]; return next; });
+                      }}
+                      className="w-20 bg-white px-2 py-1 rounded shadow-sm border border-slate-200 text-sm outline-none focus:border-blue-400" />
+                  </label>
                   <div className="flex items-center gap-2 shrink-0">
                     <span className="text-sm text-slate-500">生産性:</span>
                     <input

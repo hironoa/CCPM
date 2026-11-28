@@ -18,6 +18,7 @@ export type {
   TaskStatusLog,
   DailyScrumRecord,
   Countermeasure,
+  NonTaskLog,
   ColumnDef,
   ProjectVersion,
   ProjectInfo,
@@ -45,6 +46,7 @@ import type {
   TaskStatusLog,
   DailyScrumRecord,
   Countermeasure,
+  NonTaskLog,
   ColumnDef,
   ProjectVersion,
   ProjectInfo,
@@ -144,6 +146,8 @@ export interface State {
   taskStatusLogs: TaskStatusLog[];
   dailyScrumRecords: Record<string, DailyScrumRecord>;
   countermeasures: Countermeasure[];
+  nonTaskLogs: NonTaskLog[];
+  setNonTaskHours: (resourceId: string, date: string, hours: number | null) => void;
   feverHistory: {
     date: string;
     ccProgress: number;
@@ -452,6 +456,14 @@ function generateDiffMessage(oldData: any, newData: any): string {
   if (removedRes > 0) changes.push(`リソース削除(${removedRes})`);
   if (updatedRes > 0) changes.push(`リソース更新(${updatedRes})`);
 
+  // 対策と作業以外の時間だけを変えた保存も、版として残す。
+  // 残さないと、あとで古い版を復元したときに黙って失われる。
+  for (const [field, label] of [["countermeasures", "対策"], ["nonTaskLogs", "作業以外の時間"]] as const) {
+    const before = JSON.stringify(oldData[field] ?? []);
+    const after = JSON.stringify(newData[field] ?? []);
+    if (before !== after) changes.push(`${label}変更`);
+  }
+
   if (oldData.projectStartDate !== newData.projectStartDate) {
     changes.push(`開始日変更`);
   }
@@ -505,6 +517,7 @@ async function performSave(
     taskStatusLogs,
     dailyScrumRecords,
     countermeasures,
+    nonTaskLogs,
     feverHistory,
     feverZones,
     bufferConfig,
@@ -527,6 +540,7 @@ async function performSave(
       taskStatusLogs,
       dailyScrumRecords,
       countermeasures,
+      nonTaskLogs,
       feverHistory,
       feverZones,
       bufferConfig,
@@ -614,7 +628,7 @@ function cancelPendingSave(): void {
 
 // 自動記録・表示設定は巻き戻さない。保存payloadへ履歴を追加しない。
 const undoKeys = [
-  "tasks", "resources", "dailyLogs", "taskStatusLogs", "dailyScrumRecords", "countermeasures",
+  "tasks", "resources", "dailyLogs", "taskStatusLogs", "dailyScrumRecords", "countermeasures", "nonTaskLogs",
   "bufferConfig", "projectStartDate", "workingHoursPerDay",
 ] as const;
 type UndoSnapshot = Pick<State, typeof undoKeys[number]>;
@@ -637,7 +651,7 @@ function pickUndoSnapshot(state: State): UndoSnapshot {
   return {
     tasks: state.tasks, resources: state.resources, dailyLogs: state.dailyLogs,
     taskStatusLogs: state.taskStatusLogs, dailyScrumRecords: state.dailyScrumRecords,
-    countermeasures: state.countermeasures, bufferConfig: state.bufferConfig, projectStartDate: state.projectStartDate,
+    countermeasures: state.countermeasures, nonTaskLogs: state.nonTaskLogs, bufferConfig: state.bufferConfig, projectStartDate: state.projectStartDate,
     workingHoursPerDay: state.workingHoursPerDay,
   };
 }
@@ -877,6 +891,7 @@ export const useStore = create<State>((rawSet, get): State => {
   taskStatusLogs: [],
   dailyScrumRecords: {},
   countermeasures: [],
+  nonTaskLogs: [],
   feverHistory: [],
   feverZones: {
     startRed: 10,
@@ -1034,6 +1049,7 @@ export const useStore = create<State>((rawSet, get): State => {
         (data.dailyScrumRecords as Record<string, DailyScrumRecord>) ??
         get().dailyScrumRecords,
       countermeasures: (data.countermeasures as Countermeasure[]) ?? get().countermeasures,
+      nonTaskLogs: (data.nonTaskLogs as NonTaskLog[]) ?? get().nonTaskLogs,
       feverHistory: (data.feverHistory as State["feverHistory"]) ?? get().feverHistory,
       feverZones: (data.feverZones as State["feverZones"]) ?? get().feverZones,
       bufferConfig: (data.bufferConfig as State["bufferConfig"]) ?? get().bufferConfig,
@@ -1182,6 +1198,7 @@ export const useStore = create<State>((rawSet, get): State => {
       taskStatusLogs: [],
       dailyScrumRecords: {},
       countermeasures: [],
+      nonTaskLogs: [],
       feverHistory: [],
       feverZones: {
         startRed: 10,
@@ -1390,6 +1407,7 @@ export const useStore = create<State>((rawSet, get): State => {
         taskStatusLogs: data.taskStatusLogs || [],
         dailyScrumRecords: data.dailyScrumRecords || {},
         countermeasures: data.countermeasures || [],
+        nonTaskLogs: data.nonTaskLogs || [],
         feverHistory: data.feverHistory || [],
         feverZones: data.feverZones || { startRed: 10, startYellow: 5, endRed: 80, endYellow: 60 },
         versions: data.versions || [],
@@ -2227,6 +2245,7 @@ export const useStore = create<State>((rawSet, get): State => {
         taskStatusLogs: data.taskStatusLogs || [],
         dailyScrumRecords: data.dailyScrumRecords || {},
         countermeasures: data.countermeasures || [],
+        nonTaskLogs: data.nonTaskLogs || [],
         feverHistory: data.feverHistory || [],
         feverZones: data.feverZones || {
           startRed: 10,
@@ -2252,6 +2271,7 @@ export const useStore = create<State>((rawSet, get): State => {
       taskStatusLogs: data.taskStatusLogs || [],
       dailyScrumRecords: data.dailyScrumRecords || {},
       countermeasures: data.countermeasures || [],
+      nonTaskLogs: data.nonTaskLogs || [],
       feverHistory: data.feverHistory || [],
       feverZones: data.feverZones || {
         startRed: 10,
@@ -3039,7 +3059,7 @@ export const useStore = create<State>((rawSet, get): State => {
       endUndoGroup();
       // ここから await しない。取り込みと日程再計算を1回の Undo にまとめる。
       set({ tasks, resources, ...(mode === "replace" ? {
-        dailyLogs: [], taskStatusLogs: [], countermeasures: [], feverHistory: [],
+        dailyLogs: [], taskStatusLogs: [], countermeasures: [], nonTaskLogs: [], feverHistory: [],
         ganttSettings: { ...current.ganttSettings, collapsedTasks: [], selectedResources: [] },
       } : {}) });
       get().recalculateSchedule(get().projectStartDate);
@@ -3075,6 +3095,7 @@ export const useStore = create<State>((rawSet, get): State => {
   deleteResource: (id) => {
     set((state) => ({
       resources: state.resources.filter((r) => r.id !== id),
+      nonTaskLogs: state.nonTaskLogs.filter(log => log.resourceId !== id),
       tasks: state.tasks.map((t) =>
         t.resourceId === id ? { ...t, resourceId: undefined } : t,
       ),
@@ -3301,6 +3322,18 @@ export const useStore = create<State>((rawSet, get): State => {
           }
         }
       };
+    });
+    get().saveData();
+  },
+
+  setNonTaskHours: (resourceId, date, hours) => {
+    // 人と日から決まる id にする。共同編集で2人が同じ日を別々に入れても、1件にまとまる。
+    set(state => {
+      const previous = state.nonTaskLogs.find(log => log.resourceId === resourceId && log.date === date);
+      const logs = state.nonTaskLogs.filter(log => log.resourceId !== resourceId || log.date !== date);
+      const rounded = hours !== null && Number.isFinite(hours) ? Math.round(hours * 100) / 100 : 0;
+      return { nonTaskLogs: rounded > 0 && Number.isFinite(rounded)
+        ? [...logs, { id: previous?.id ?? `nontask:${resourceId}:${date}`, resourceId, date, hours: rounded }] : logs };
     });
     get().saveData();
   },

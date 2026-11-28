@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { useStore } from "@/lib/store";
 import type { Countermeasure, Task } from "@/lib/types";
+import { monthlyWorkSummary, formatMeetingWorkHours } from "@/lib/workHours";
 import { cn } from "@/lib/utils";
 import { resolveFeverZone, type FeverZone } from "@/lib/feverZone";
 import { getFeverMetricsAtDate } from "@/lib/scheduling/feverMetrics";
@@ -94,7 +95,7 @@ function CountermeasureSlot({ task, countermeasure, date, urgent, formKey, openF
 
 function MeetingBody() {
   const store = useStore();
-  const { tasks, resources, dailyLogs, taskStatusLogs, countermeasures, projectStartDate, workingHoursPerDay, bufferConfig, feverZones } = store;
+  const { tasks, resources, dailyLogs, nonTaskLogs, taskStatusLogs, countermeasures, projectStartDate, workingHoursPerDay, bufferConfig, feverZones } = store;
   const today = toLocalDateStr(new Date());
   const [date, setDate] = useState(today);
   const [openForm, setOpenForm] = useState<string | null>(null);
@@ -117,6 +118,10 @@ function MeetingBody() {
   const doneToday = countermeasures.filter(item => item.doneDate === date);
   const urgent = zone !== "safe";
   const delays = showAllDelays ? agenda.delays : agenda.delays.slice(0, VISIBLE_DELAYS);
+  const capacityWarnings = resources.flatMap(resource => {
+    const summary = monthlyWorkSummary({ resource, date, tasks, dailyLogs, nonTaskLogs });
+    return summary && (summary.atRisk || summary.exceeded) ? [{ resource, summary }] : [];
+  }).sort((a, b) => Number(b.summary.exceeded) - Number(a.summary.exceeded));
   const hasWork = tasks.some(task => task.type === "regular");
 
   return <div className="min-w-0 max-w-4xl space-y-6">
@@ -205,6 +210,11 @@ function MeetingBody() {
         <p className="text-sm text-slate-700">{agenda.missingReporters.length === 0
           ? `前の稼働日（${shortDate(agenda.reportDate)}）の入力がない人はいません。`
           : `前の稼働日（${shortDate(agenda.reportDate)}）の入力がまだの人：${agenda.missingReporters.map(resource => resource.name).join("、")}`}</p>
+        {capacityWarnings.length > 0 && <div className="mt-4 space-y-2 text-sm">
+          <h3 className="font-medium">稼働時間が上限を超えそうな人</h3>
+          {capacityWarnings.map(({ resource, summary }) => <p key={resource.id}
+            className={summary.exceeded ? signalClass.danger : signalClass.warning}>{formatMeetingWorkHours(resource.name, summary)}</p>)}
+        </div>}
       </section>
 
       <section className="border-t border-slate-200 pt-5">

@@ -109,3 +109,13 @@ test("担当が移った作業でも自分が当日記録した実績は日報�
   assert.match(report, /・引き継ぎ：2.0 時間/);
   assert.match(report, /・作業時間 2.0 時間/);
 });
+
+for (const withLimit of [false, true]) for (const withNonTask of [false, true]) test(`勤怠: 上限${withLimit}・作業以外${withNonTask}`, () => {
+  const report = buildDailyReport(input({ tasks: [task("a")],
+    dailyLogs: [{ id: "l", taskId: "a", resourceId: "r", date: "2026-11-30", hours: 4 }],
+    nonTaskLogs: withNonTask ? [{ id: "n", resourceId: "r", date: "2026-11-30", hours: 3.5 }] : [],
+    resources: [{ id: "r", name: "高橋", capacity: 8, ...(withLimit ? { monthlyHourLimit: 140 } : {}) }],
+  }));
+  const attendance = withNonTask ? "・稼働 7.5 時間（作業 4.0、作業以外 3.5）" : "・作業時間 4.0 時間";
+  assert.equal(report.split("■ 勤怠\n")[1], attendance + (withLimit ? `（今月 ${withNonTask ? "7.5" : "4.0"} / 140 時間）` : ""));
+});
