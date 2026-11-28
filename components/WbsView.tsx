@@ -1,4 +1,6 @@
 "use client";
+import { getEstimateStatus, isTaskUnestimated } from "@/lib/estimateStatus";
+import { cn } from "@/lib/utils";
 import { useImportUiStore } from "@/lib/importUiStore";
 import { useStore, Task, TaskStatus } from "@/lib/store";
 import {
@@ -132,6 +134,8 @@ function DurationEditor({ task, field, row, col, hoursPerDay, initialText, onCom
       notify({ tone: "warning", message: "時間として読み取れませんでした", detail: "例: 8、8h、2d、0.5人日" });
     } else if (result.kind === "update") {
       onCommit(task.id, { [field]: result.value });
+    } else if (field === "duration" && edited.current && task.isUnestimated === true) {
+      onCommit(task.id, { isUnestimated: undefined });
     }
   };
   return <input
@@ -629,12 +633,14 @@ export default function WbsView() {
   };
 
   const [advFilters, setAdvFilters] = useState<{
+    unestimatedOnly: boolean;
     statuses: string[];
     assignees: string[];
     periodMode: "all" | "today" | "this_week" | "last_week" | "this_month" | "last_month" | "custom";
     periodStart: string;
     periodEnd: string;
   }>({
+    unestimatedOnly: false,
     statuses: [],
     assignees: [],
     periodMode: "all",
@@ -655,12 +661,14 @@ export default function WbsView() {
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
-  const hasFilters = advFilters.statuses.length > 0 || advFilters.assignees.length > 0 || advFilters.periodMode !== "all";
+  const estimateStatus = useMemo(() => getEstimateStatus(tasks), [tasks]);
+  const hasFilters = advFilters.unestimatedOnly || advFilters.statuses.length > 0 || advFilters.assignees.length > 0 || advFilters.periodMode !== "all";
 
   // Flatten the tree for excel-like indexing
   const visibleTasks = useMemo(() => {
     const isMatch = (task: Task) => {
       if (!hasFilters) return true;
+      if (advFilters.unestimatedOnly && (!isTaskUnestimated(task) || tasks.some((item) => item.parentId === task.id))) return false;
 
       if (advFilters.statuses.length > 0) {
         if (!advFilters.statuses.includes(task.status || "todo")) return false;
@@ -965,7 +973,7 @@ export default function WbsView() {
         const current = visibleTasks[row]?.task;
         if (!current) return;
         const beforeIds = new Set(useStore.getState().tasks.map((task) => task.id));
-        addTask({ name: "新しいタスク", duration: 8, parentId: current.parentId, type: "regular" });
+        addTask({ name: "新しいタスク", duration: 8, isUnestimated: true, parentId: current.parentId, type: "regular" });
         const added = useStore.getState().tasks.find((task) => !beforeIds.has(task.id));
         if (added) {
           useStore.getState().reorderTask(added.id, current.id, "after");
@@ -1112,7 +1120,7 @@ export default function WbsView() {
         break;
       case "duration": {
         const value = parseDurationInput(valStr, workingHoursPerDay);
-        if (value !== null) updates.duration = value;
+        if (value !== null) { updates.duration = value; updates.isUnestimated = undefined; }
         break;
       }
       case "actualDuration":
@@ -1229,7 +1237,7 @@ export default function WbsView() {
       const task = visibleTasks[row]?.task;
       if (!task && !allowNew) continue;
       if (task && tasks.some((item) => item.parentId === task.id)) continue;
-      const updates: Partial<Task> = task ? {} : { name: "新規タスク", duration: 8, type: "regular", parentId };
+      const updates: Partial<Task> = task ? {} : { name: "新規タスク", duration: 8, isUnestimated: true, type: "regular", parentId };
       let assigneeName: string | undefined;
       let resetRemaining = false;
       for (const cell of values) {
@@ -1388,6 +1396,11 @@ export default function WbsView() {
               {/* ステータス等フィルター (左側) */}
               <div className="relative shrink-0" ref={filterMenuRef}>
                 <div className="flex items-center gap-2">
+                  <button
+                    aria-pressed={advFilters.unestimatedOnly}
+                    onClick={() => setAdvFilters((prev) => ({ ...prev, unestimatedOnly: !prev.unestimatedOnly }))}
+                    className={cn("text-slate-600 hover:text-slate-900 px-3 py-1.5 rounded-md border shadow-sm transition-colors text-xs font-medium h-[32px]", advFilters.unestimatedOnly ? "border-blue-500 bg-blue-50" : "border-slate-200 bg-white hover:bg-slate-50")}
+                  >未見積もりだけ表示</button>
                   <div className="relative">
                     <button
                       onClick={() => setActiveMenu(activeMenu === "status" ? null : "status")}
@@ -1500,7 +1513,7 @@ export default function WbsView() {
 
                   {hasFilters && (
                     <button
-                      onClick={() => setAdvFilters({ statuses: [], assignees: [], periodMode: "all", periodStart: "", periodEnd: "" })}
+                      onClick={() => setAdvFilters({ unestimatedOnly: false, statuses: [], assignees: [], periodMode: "all", periodStart: "", periodEnd: "" })}
                       className="text-red-500 hover:text-red-700 px-2 py-1.5 rounded-md hover:bg-red-50 text-[11px] font-medium flex items-center gap-1 border border-transparent transition-colors ml-1"
                       title="すべてのフィルタをクリア"
                     >
@@ -1819,7 +1832,8 @@ export default function WbsView() {
                           return (
                             <td
                               key={col.id}
-                              className={cellClass}
+                              className={cn(cellClass, !isParent && isTaskUnestimated(task) && "text-amber-700 bg-amber-50")}
+                              title={!isParent && isTaskUnestimated(task) ? "まだ見積もっていない作業です。時間を入力すると確定します。" : undefined}
                               style={cellStyle}
                               onMouseDown={(e) => {
                                 if (
@@ -1862,9 +1876,9 @@ export default function WbsView() {
                                       data-row={index}
                                       data-col={cIndex}
                                       tabIndex={0}
-                                      className="w-full h-full min-h-[30px] bg-transparent outline-none focus:ring-1 focus:ring-inset focus:ring-blue-400 px-2 py-1 text-right font-mono text-sm text-slate-600 truncate"
+                                      className={cn("w-full h-full min-h-[30px] bg-transparent outline-none focus:ring-1 focus:ring-inset focus:ring-blue-400 px-2 py-1 text-right font-mono text-sm truncate", isTaskUnestimated(task) ? "text-amber-700" : "text-slate-600")}
                                     >
-                                      {task.duration}
+                                      {task.duration}{isTaskUnestimated(task) && <span className="ml-1 text-xs">仮</span>}
                                     </div>
                                   )
                                 ) : (
@@ -1875,6 +1889,7 @@ export default function WbsView() {
                                     className="w-full outline-none focus:ring-1 focus:ring-inset focus:ring-blue-400 text-right px-2 py-1 font-mono text-sm text-slate-600 font-bold"
                                   >
                                     {task.duration}
+                                    {(estimateStatus.descendantCounts.get(task.id) ?? 0) > 0 && <span className="block text-xs text-amber-700 font-normal">配下に未見積もり {estimateStatus.descendantCounts.get(task.id)} 件</span>}
                                   </div>
                                 )}
                               </div>
@@ -2505,7 +2520,7 @@ export default function WbsView() {
                                   onClick={() => {
                                     addTask({
                                       name: "新しいタスク",
-                                      duration: 8,
+                                      duration: 8, isUnestimated: true,
                                       type: "regular",
                                       parentId: task.id,
                                     });
@@ -2608,7 +2623,7 @@ export default function WbsView() {
                                 if (val.trim()) {
                                   addTask({
                                     name: val.trim(),
-                                    duration: 8,
+                                    duration: 8, isUnestimated: true,
                                     type: "regular",
                                   });
                                   e.currentTarget.value = "";
@@ -2625,7 +2640,7 @@ export default function WbsView() {
                               if (val.trim()) {
                                 addTask({
                                   name: val.trim(),
-                                  duration: 8,
+                                  duration: 8, isUnestimated: true,
                                   type: "regular",
                                 });
                                 e.currentTarget.value = "";
@@ -2681,6 +2696,7 @@ export default function WbsView() {
                           style={cellStyle}
                         >
                           {Math.round(totalDuration * 10) / 10}
+                          {estimateStatus.unestimatedCount > 0 && <span className="block text-xs text-amber-700">未見積もり {estimateStatus.unestimatedCount} 件</span>}
                         </td>
                       );
                     case "actualDuration":

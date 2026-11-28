@@ -23,6 +23,8 @@ export interface Task {
   id: string;
   name: string;
   duration: number; // in hours (not days)
+  /** true のとき仮見積もり。省略は見積もり済み。 */
+  isUnestimated?: boolean;
   status: TaskStatus;
   type: TaskType;
   predecessors: string[]; // task ids

@@ -155,6 +155,9 @@ export function applyOperations<T extends CollaborationData>(
         entity[field] = value;
         if (operation.action === "resolve") conflicts.delete(fieldKey);
       }
+      if (operation.entityType === "task" && field === "isUnestimated" && entity[field] !== true) {
+        delete entity[field];
+      }
       fieldWrites.set(fieldKey, { operation, value, revision: nextRevision });
     }
   }

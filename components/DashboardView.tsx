@@ -1,4 +1,5 @@
 "use client";
+import { getEstimateStatus } from "@/lib/estimateStatus";
 import { useStore, Task } from "@/lib/store";
 import { BarChart3, CheckCircle2, Clock, PlayCircle, Flame } from "lucide-react";
 import { getFeverMetrics } from "@/lib/scheduling/feverMetrics";
@@ -9,6 +10,7 @@ import { FEVER_ZONE_LABEL, resolveFeverZone } from "@/lib/feverZone";
 export default function DashboardView() {
   const { tasks, resources, loadSampleData, workingHoursPerDay, feverZones, bufferConfig, projectStartDate } = useStore();
 
+  const estimateStatus = useMemo(() => getEstimateStatus(tasks), [tasks]);
   const metrics = useMemo(() => {
     const regularTasks = tasks.filter(
       (t) => t.type !== "project_buffer" && t.type !== "feeding_buffer",
@@ -161,6 +163,7 @@ export default function DashboardView() {
           </div>
           <h3 className="text-base font-bold text-slate-800">全体工数状況</h3>
         </div>
+        {estimateStatus.unestimatedCount > 0 && <p className="text-sm text-amber-700">見積もりが仮の作業が {estimateStatus.unestimatedCount} 件あります（全 {estimateStatus.totalCount} 件）。総見積工数には仮の時間が含まれます。</p>}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-6">
           <div className="flex flex-col">
             <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">
