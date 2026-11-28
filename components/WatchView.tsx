@@ -14,6 +14,9 @@ import {
 import { storageManager } from "@/lib/storage";
 import { buildProjectWatch, buildSavedProjectWatch, hydrateWatchProject, loadWatchProjectData, sortWatchRows, type ProjectWatchStatus, type WatchProject, type WatchRow } from "@/lib/watchProject";
 
+// ほかのプロジェクトを読み直す間隔。開いているプロジェクトの同期と同じく、急がない。
+const WATCH_REFRESH_MS = 60_000;
+
 const signalClass: Record<FeverZone, string> = { safe: "text-emerald-700", warning: "text-amber-600", danger: "text-red-600" };
 
 // 先行関係が循環しているなど、集計できない保存データがありうる。その1件だけを
@@ -65,6 +68,20 @@ export default function WatchView() {
   const projectIds = JSON.stringify(projects.map(project => project.id));
   const loadKey = JSON.stringify([projectIds, currentProjectId]);
   const [loaded, setLoaded] = useState<{ key: string; projects: Record<string, WatchProject | null> } | null>(null);
+  // 開いたままでも、ほかの人がほかのプロジェクトに保存した相談や進捗を拾う。
+  // 画面に戻ったときと、一定の間隔で読み直す。読み直しの間は前の結果を出したままにする。
+  const [refreshTick, setRefreshTick] = useState(0);
+  useEffect(() => {
+    const refresh = () => { if (document.visibilityState === "visible") setRefreshTick(tick => tick + 1); };
+    const timer = window.setInterval(refresh, WATCH_REFRESH_MS);
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, []);
   useEffect(() => {
     let cancelled = false;
     const ids: string[] = JSON.parse(projectIds);
@@ -79,7 +96,7 @@ export default function WatchView() {
       if (!cancelled) setLoaded({ key: loadKey, projects: Object.fromEntries(entries) });
     });
     return () => { cancelled = true; };
-  }, [projectIds, currentProjectId, loadKey]);
+  }, [projectIds, currentProjectId, loadKey, refreshTick]);
 
   const current = useMemo(() => ({ tasks, status: watchOrNull({ tasks, resources, dailyLogs, taskStatusLogs, countermeasures,
     projectStartDate, workingHoursPerDay, bufferConfig, feverZones }, date) }),
