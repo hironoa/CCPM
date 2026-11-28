@@ -1,3 +1,4 @@
+import { optionalFieldsForEntity } from "./optional-fields.ts";
 import type {
   CollaborationOperation,
   CollaborationScope,
@@ -73,9 +74,8 @@ export function createUpdateOperation(
     if (EXCLUDED_FIELDS.has(field) || equal(before[field], value)) continue;
     changes[field] = SET_FIELDS.has(field) ? setDelta(before[field], value) : value;
   }
-  // undefined はJSONで消えるため、この省略可能な印の削除は null で運ぶ。
-  if (entityType === "task" && before.isUnestimated === true && after.isUnestimated !== true) {
-    changes.isUnestimated = null;
+  for (const field of optionalFieldsForEntity(entityType)) {
+    if (before[field] !== undefined && (after[field] === undefined || field === "isUnestimated" && after[field] !== true)) changes[field] = null;
   }
   return createOperation(context, entityType, entityId, "update", changes);
 }

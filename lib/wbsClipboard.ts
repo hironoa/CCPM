@@ -45,6 +45,7 @@ export const getWbsClearUpdates = (
   const updates: Partial<Task> = {};
   for (const column of columns) {
     switch (column) {
+      case "quantity": Object.assign(updates, { quantityTotal: undefined, quantityUnit: undefined, quantityDone: undefined }); break;
       case "predecessors": updates.predecessors = []; break;
       case "assignee": updates.resourceId = undefined; break;
       case "startDate": updates.manualStartDate = undefined; break;

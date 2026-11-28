@@ -93,6 +93,7 @@ export default function ImportModal({ isOpen, initialText = "", onClose }: {
           <pre className="mt-2 text-xs overflow-x-auto">{"No\tタスク名\t予定(h)\t実績(h)\t親No\t先行No\t担当者\n1\t設計\t16\t0\t\t\t佐藤\n1.1\t画面設計\t8\t0\t\t\t佐藤"}</pre>
           <ul className="list-disc list-inside mt-2 space-y-1">
             <li>見出しの名前、またはセルの内容から列を推測します。列の選択で修正できます。</li>
+            <li>量は「60件」「60 テスト項目」などで入力できます。見出し（量・件数・数量・規模）か列の選択で指定してください。</li>
             <li>従来の列順の入力も使えます。予定には 2d・0.5人日・4h などを入力できます。</li>
             <li>親No が空なら No の階層（1.1 → 1）、No が無いなら先頭の空白で親子関係を補います。</li>
             <li>先行No はカンマで区切れます。Excel で 1.10 が変わらないよう No 列は文字列にしてください。</li>

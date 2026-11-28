@@ -40,6 +40,7 @@ import {
   resolveStatusPaste,
 } from "@/lib/wbsClipboard";
 
+import { parseQuantityInput, quantityInputText } from "@/lib/quantityProgress";
 import { parseDurationInput, resolveDurationDraft } from "@/lib/durationInput";
 import { describeError, notify } from "@/lib/notifications";
 import { selectTopmostTasks } from "@/lib/wbsSelection";
@@ -70,6 +71,7 @@ const parseEndDateString = (val: string) => {
 
 type ColumnId =
   | "name"
+  | "quantity"
   | "duration"
   | "actualDuration"
   | "remainingDuration"
@@ -91,6 +93,7 @@ interface ColumnDef {
 const defaultColumns: ColumnDef[] = [
   { id: "name", label: "タスク名", width: 260, visible: true },
   { id: "duration", label: "見積(h)", width: 70, visible: true },
+  { id: "quantity", label: "量", width: 130, visible: true },
   { id: "actualDuration", label: "実績(h)", width: 70, visible: true },
   { id: "remainingDuration", label: "残(h)", width: 70, visible: true },
   { id: "predecessors", label: "先行タスク", width: 100, visible: true },
@@ -104,7 +107,7 @@ const defaultColumns: ColumnDef[] = [
 
 function DurationEditor({ task, field, row, col, hoursPerDay, initialText, onCommit, onFinish }: {
   task: Task;
-  field: "duration" | "remainingDuration";
+  field: "duration" | "remainingDuration" | "quantity";
   row: number;
   col: number;
   hoursPerDay: number;
@@ -112,12 +115,19 @@ function DurationEditor({ task, field, row, col, hoursPerDay, initialText, onCom
   onCommit: (id: string, updates: Partial<Task>) => void;
   onFinish: () => void;
 }) {
-  const [draft, setDraft] = useState(initialText ?? String(task[field] ?? Math.max(0, task.duration - (task.actualDuration || 0))));
+  const [draft, setDraft] = useState(initialText ?? (field === "quantity" ? quantityInputText(task) : String(task[field] ?? Math.max(0, task.duration - (task.actualDuration || 0)))));
   const finished = useRef(false);
   const edited = useRef(initialText !== null);
   const commit = () => {
     if (finished.current) return;
     finished.current = true;
+    if (field === "quantity") {
+      if (!edited.current) return;
+      const updates = parseQuantityInput(draft);
+      if (updates === null) notify({ tone: "warning", message: "量を読み取れませんでした", detail: "例: 60、60件、60 テスト項目（正の整数）" });
+      else void useStore.getState().applyWbsUpdates([{ taskId: task.id, updates }]);
+      return;
+    }
     const resetValue = getWbsClearUpdates(["remainingDuration"], task).remainingDuration!;
     const result = resolveDurationDraft(draft, task[field] ?? resetValue, hoursPerDay, {
       allowZero: field === "remainingDuration",
@@ -128,6 +138,8 @@ function DurationEditor({ task, field, row, col, hoursPerDay, initialText, onCom
       notify({ tone: "warning", message: "時間として読み取れませんでした", detail: "例: 8、8h、2d、0.5人日" });
     } else if (result.kind === "update") {
       onCommit(task.id, { [field]: result.value });
+    } else if (field === "remainingDuration" && edited.current && task.quantityTotal !== undefined && task.remainingOverridden !== true) {
+      onCommit(task.id, { remainingDuration: task.remainingDuration ?? resetValue });
     } else if (field === "duration" && edited.current && task.isUnestimated === true) {
       onCommit(task.id, { isUnestimated: undefined });
     }
@@ -244,7 +256,13 @@ export default function WbsView() {
       const saved = localStorage.getItem("wbs-columns");
       if (saved) {
         try {
-          return JSON.parse(saved);
+          const restored: ColumnDef[] = JSON.parse(saved);
+          for (const column of defaultColumns) if (!restored.some(item => item.id === column.id)) {
+            const previous = defaultColumns[defaultColumns.indexOf(column) - 1];
+            const index = restored.findIndex(item => item.id === previous?.id);
+            restored.splice(index < 0 ? restored.length : index + 1, 0, column);
+          }
+          return restored;
         } catch (e) {
           // ignore
         }
@@ -1048,7 +1066,7 @@ export default function WbsView() {
         : false;
       const colId = visibleCols[col]?.id;
       if (colId !== "actualDuration" && (!isParentRow || colId === "name")) {
-        const isDurationColumn = colId === "duration" || colId === "remainingDuration" || colId === "assignee";
+        const isDurationColumn = colId === "duration" || colId === "remainingDuration" || colId === "quantity" || colId === "assignee";
         if (isDurationColumn) e.preventDefault();
         beginEditing({ r: row, c: col }, isDurationColumn ? e.key : null);
       }
@@ -1113,6 +1131,13 @@ export default function WbsView() {
       case "name":
         updates.name = valStr;
         break;
+      case "quantity": {
+        if (task && tasks.some(item => item.parentId === task.id)) break;
+        const parsed = parseQuantityInput(valStr);
+        if (parsed) Object.assign(updates, parsed);
+        else notify({ tone: "warning", message: "量を読み取れませんでした", detail: valStr });
+        break;
+      }
       case "duration": {
         const value = parseDurationInput(valStr, workingHoursPerDay);
         if (value !== null) { updates.duration = value; updates.isUnestimated = undefined; }
@@ -1177,6 +1202,9 @@ export default function WbsView() {
     switch (colId) {
       case "name":
         val = task.name;
+        break;
+      case "quantity":
+        val = quantityInputText(task);
         break;
       case "duration":
         val = String(task.duration);
@@ -1852,6 +1880,70 @@ export default function WbsView() {
                                     {task.name}
                                     <ConflictIndicator entityId={task.id} field="name" />
                                   </div>
+                                )}
+                              </div>
+                            </td>
+                          );
+                        case "quantity":
+                          return (
+                            <td
+                              key={col.id}
+                              className={cellClass}
+                              style={cellStyle}
+                              onMouseDown={(e) => {
+                                if (
+                                  editingCell?.r !== index ||
+                                  editingCell?.c !== cIndex
+                                ) {
+                                  handleCellMouseDown(e, index, cIndex);
+                                  endEditing();
+                                  setTimeout(() => {
+                                    const el = document.querySelector(
+                                      `[data-row="${index}"][data-col="${cIndex}"]`,
+                                    ) as HTMLElement;
+                                    if (el) el.focus();
+                                  }, 0);
+                                }
+                              }}
+                              onDoubleClick={() => {
+                                if (isParent) return;
+                                beginEditing({ r: index, c: cIndex });
+                              }}
+                              onMouseEnter={(e) =>
+                                handleCellMouseEnter(e, index, cIndex)
+                              }
+                            >
+                              <div className="flex justify-end w-full h-full min-h-[30px]">
+                                {!isParent ? (
+                                  editingCell?.r === index &&
+                                  editingCell?.c === cIndex ? (
+                                    <DurationEditor
+                                      task={task}
+                                      field="quantity"
+                                      row={index}
+                                      col={cIndex}
+                                      hoursPerDay={workingHoursPerDay}
+                                      initialText={editingInitialText}
+                                      onCommit={handleUpdate}
+                                      onFinish={() => endEditing()}
+                                    />
+                                  ) : (
+                                    <div
+                                      data-row={index}
+                                      data-col={cIndex}
+                                      tabIndex={0}
+                                      className="w-full h-full min-h-[30px] bg-transparent outline-none focus:ring-1 focus:ring-inset focus:ring-blue-400 px-2 py-1 text-right font-mono text-sm truncate text-slate-600"
+                                    >
+                                      {task.quantityTotal !== undefined ? `${task.quantityDone ?? 0} / ${task.quantityTotal} ${task.quantityUnit || "件"}` : ""}
+                                    </div>
+                                  )
+                                ) : (
+                                  <div
+                                    data-row={index}
+                                    data-col={cIndex}
+                                    tabIndex={0}
+                                    className="w-full outline-none focus:ring-1 focus:ring-inset focus:ring-blue-400 text-right px-2 py-1 font-mono text-sm text-slate-600 font-bold"
+                                  />
                                 )}
                               </div>
                             </td>

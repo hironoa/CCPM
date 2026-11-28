@@ -76,6 +76,7 @@ test("見出しの名前で列を対応づけ、並び順やWBSの列名の違�
     parentNo: undefined,
     predecessorNos: 5,
     resourceName: 0,
+    quantity: undefined,
   });
   assert.deepEqual(result.rows[1], {
     no: "2",

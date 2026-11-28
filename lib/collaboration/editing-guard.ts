@@ -25,6 +25,7 @@ export function partitionRemoteOperations(
 
 const WBS_FIELDS: Record<string, string[]> = {
   name: ["name"],
+  quantity: ["quantityTotal", "quantityUnit", "quantityDone"],
   duration: ["duration", "isUnestimated"],
   actualDuration: ["actualDuration"],
   remainingDuration: ["remainingDuration"],

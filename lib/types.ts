@@ -23,6 +23,9 @@ export interface Task {
   id: string;
   name: string;
   duration: number; // in hours (not days)
+  quantityTotal?: number;
+  quantityUnit?: string;
+  quantityDone?: number;
   /** true のとき仮見積もり。省略は見積もり済み。 */
   isUnestimated?: boolean;
   status: TaskStatus;
@@ -38,6 +41,8 @@ export interface Task {
   issues?: TaskIssue[];
   actualDuration?: number; // 実績工数
   remainingDuration?: number; // 残り工数
+  /** 件数管理中に利用者が残り時間を明示的に指定した。省略は件数から導出。 */
+  remainingOverridden?: boolean;
   originalEstimate?: number; // 自動計画前の元の見積もり(CCPMの安全余裕算出用)
   originalBufferDuration?: number; // Project buffer total hours (for UI)
   parentId?: string; // For nested WBS
@@ -105,6 +110,7 @@ export interface DailyLog {
 }
 
 export interface TaskStatusLog {
+  quantityDone?: number;
   id: string;
   taskId: string;
   date: string;
