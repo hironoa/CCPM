@@ -390,9 +390,11 @@ function TodayWorkspace({ resourceId, onSwitchPerson }: { resourceId: string; on
   // 対象外・空の固定を解決して保持し、次の並び替えや Undo で対象が戻っても切り替えない。
   if (pinnedId !== (current?.id ?? null)) setPinnedId(current?.id ?? null);
   const todayPlan = selectTodayPlan(tasks, resourceId, date, dailyScrumRecords, dailyLogs, taskStatusLogs);
-  const [scene, setScene] = useState<TodayScene>(() => initialTodayScene({
+  const [selectedScene, setScene] = useState<TodayScene>(() => initialTodayScene({
     date, today, planFixed: todayPlan.fixed, hasCandidates: todayPlan.candidates.length > 0,
   }));
+  // 開いたまま日付をまたぐと「朝」は過去の日を指す。予定は当日しか直せないので「作業中」として扱う。
+  const scene: TodayScene = selectedScene === "morning" && date !== today ? "work" : selectedScene;
   const workspaceRef = useRef<HTMLDivElement>(null);
   const changeScene = (value: TodayScene) => {
     setScene(value); setExpanded(null);
