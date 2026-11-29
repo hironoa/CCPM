@@ -6,13 +6,13 @@ export const taskGoal = (
   dailyScrumRecords: Record<string, DailyScrumRecord>, date: string, resourceId: string, taskId: string,
 ): string => dailyScrumRecords[date]?.goals?.[`${resourceId}-${taskId}`]?.trim() ?? "";
 
-export type TodayScene = "morning" | "work" | "closing";
+export type TodayScene = "plan" | "results" | "closing";
 
 export const initialTodayScene = (input: {
   date: string; today: string; planFixed: boolean; hasCandidates: boolean;
 }): TodayScene => {
-  if (input.date < input.today) return "work";
-  return input.date === input.today && !input.planFixed && input.hasCandidates ? "morning" : "work";
+  if (input.date < input.today) return "results";
+  return input.date === input.today && !input.planFixed && input.hasCandidates ? "plan" : "results";
 };
 
 // DailyScrumView と同じローカル日付の扱い。日付だけの文字列を UTC として解釈しない。
@@ -144,9 +144,23 @@ export const selectTodayWorkspaceTasks = (tasks: Task[], resourceId: string, pin
 export const hasTodayInput = (taskId: string, resourceId: string, date: string, dailyLogs: DailyLog[]): boolean =>
   dailyLogs.some(log => log.taskId === taskId && log.resourceId === resourceId && log.date === date);
 
-/** 次に入力する作業。その日の時間がまだ入っていない候補を先に選ぶ。 */
-export const selectNextInputTask = (next: Task[], resourceId: string, date: string, dailyLogs: DailyLog[]): Task | undefined =>
-  next.find(task => !hasTodayInput(task.id, resourceId, date, dailyLogs));
+/** 予定の現在位置より後ろだけを探し、先頭へは戻らない。 */
+export const nextPlannedInputTask = (planned: Task[], currentId: string, resourceId: string, date: string, dailyLogs: DailyLog[]): Task | undefined => {
+  const index = planned.findIndex(task => task.id === currentId);
+  return index < 0 ? undefined : planned.slice(index + 1).find(task => !hasTodayInput(task.id, resourceId, date, dailyLogs));
+};
+
+export const initialOpenTaskId = (planned: Task[], other: Task[], resourceId: string, date: string, dailyLogs: DailyLog[]): string | null =>
+  planned.find(task => !hasTodayInput(task.id, resourceId, date, dailyLogs))?.id ?? planned[0]?.id ?? other[0]?.id ?? null;
+
+/** 進行中と選択日に完了した自分の末端作業のうち、時間がまだの作業。 */
+export const missingInputTasks = (
+  tasks: Task[], resourceId: string, date: string, dailyLogs: DailyLog[], statusLogs: TaskStatusLog[],
+): Task[] => {
+  const completedIds = new Set(selectCompletedTodayTasks(tasks, resourceId, date, dailyLogs, statusLogs).map(task => task.id));
+  return ownLeafTasks(tasks, resourceId).filter(task => (task.status === "in_progress" || completedIds.has(task.id))
+    && !hasTodayInput(task.id, resourceId, date, dailyLogs));
+};
 
 /** 進行中と選択日に完了した自分の末端作業について、時間の記入状況を返す。 */
 export const todayInputStatus = (
@@ -155,10 +169,10 @@ export const todayInputStatus = (
   const completedIds = new Set(selectCompletedTodayTasks(tasks, resourceId, date, dailyLogs, statusLogs).map(task => task.id));
   const targets = ownLeafTasks(tasks, resourceId).filter(task => task.status === "in_progress" || completedIds.has(task.id));
   if (!targets.length) return "";
-  const missing = targets.filter(task => !hasTodayInput(task.id, resourceId, date, dailyLogs));
+  const missing = missingInputTasks(tasks, resourceId, date, dailyLogs, statusLogs);
   return missing.length
     ? `かけた時間がまだの作業が ${missing.length} 件あります：${missing.map(task => task.name).join("、")}`
-    : "きょうの入力はそろっています。「帰る前」で日報をコピーできます。";
+    : "きょうの入力はそろっています。「③ あしたの予定と日報」で日報をコピーできます。";
 };
 
 /** 状態で動く朝会の列とは別に、担当者が決めた予定と予定外の実績を選ぶ。 */
