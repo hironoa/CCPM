@@ -63,7 +63,7 @@ test("入力状況は自分の進行中と当日完了だけを数え、親・�
   const statuses = [{ id: "s", taskId: "B", date, progress: 100, remainingDuration: 0 }];
   assert.equal(todayInputStatus(tasks, "r", date, [], statuses), "かけた時間がまだの作業が 2 件あります：A、B");
   assert.equal(todayInputStatus(tasks, "r", date, [log("A")], statuses), "かけた時間がまだの作業が 1 件あります：B");
-  assert.equal(todayInputStatus(tasks, "r", date, [log("A"), log("B")], statuses), "きょうの入力はそろっています。日報をコピーできます。");
+  assert.equal(todayInputStatus(tasks, "r", date, [log("A"), log("B")], statuses), "きょうの入力はそろっています。「帰る前」で日報をコピーできます。");
 });
 
 test("対象が0件なら入力状況は表示しない", () => {

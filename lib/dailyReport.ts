@@ -2,7 +2,7 @@ import { monthlyWorkSummary, workedHoursOn } from "./workHours.ts";
 import { remainingIncreaseOn } from "./meetingAgenda.ts";
 import { quantityDoneForDate } from "./quantityProgress.ts";
 import type { DailyLog, DailyScrumRecord, NonTaskLog, Resource, Task, TaskStatusLog } from "./types.ts";
-import { ownLeafTasks, parseLocalDate, remainingForDate, selectTodayTasks, selectTomorrowPlan, toLocalDateStr } from "./todayTasks.ts";
+import { ownLeafTasks, parseLocalDate, remainingForDate, selectTodayTasks, selectTomorrowPlan, taskGoal, toLocalDateStr } from "./todayTasks.ts";
 
 export interface DailyReportInput {
   nonTaskLogs?: NonTaskLog[];
@@ -53,6 +53,10 @@ export const buildDailyReport = (input: DailyReportInput): string => {
   const planLines = planned.length ? [
     `・${planned.length} 件：終わった ${finished.length}、続き ${continued.length}、持ち越し ${carried.length}`,
     ...(carried.length ? [`・持ち越し：${carried.map(task => task.name).join("、")}`] : []),
+    ...planned.flatMap(task => {
+      const goal = taskGoal(dailyScrumRecords, date, resourceId, task.id);
+      return goal ? [`・${task.name}の目標：${goal}`] : [];
+    }),
   ] : ["・予定なし"];
   const workLines = worked.map(task => {
     const unplanned = planTaskIds !== undefined && !plannedIds.has(task.id) ? "（予定になかった作業）" : "";
@@ -68,7 +72,8 @@ export const buildDailyReport = (input: DailyReportInput): string => {
     }
     return `・${task.name}：${hours(task.id).toFixed(1)} 時間、${detail}${unplanned}`;
   });
-  const nextLines = selectTomorrowPlan(tasks, resourceId, date, dailyScrumRecords, dailyLogs, taskStatusLogs).tasks.map(task => `・${task.name}${task.quantityTotal !== undefined ? `（残り ${Math.max(0, task.quantityTotal - quantityDoneForDate(task, date, taskStatusLogs))} ${task.quantityUnit || "件"}）` : task.status === "in_progress" ? `（残り ${task.remainingDuration ?? remaining(task)} 時間）` : ""}`);
+  const tomorrow = selectTomorrowPlan(tasks, resourceId, date, dailyScrumRecords, dailyLogs, taskStatusLogs);
+  const nextLines = tomorrow.tasks.map(task => `・${task.name}${task.quantityTotal !== undefined ? `（残り ${Math.max(0, task.quantityTotal - quantityDoneForDate(task, date, taskStatusLogs))} ${task.quantityUnit || "件"}）` : task.status === "in_progress" ? `（残り ${task.remainingDuration ?? remaining(task)} 時間）` : ""}${taskGoal(dailyScrumRecords, tomorrow.date, resourceId, task.id) ? `：${taskGoal(dailyScrumRecords, tomorrow.date, resourceId, task.id)}` : ""}`);
   const notes = [
     ...commentsForDate(own, date).map(comment => `・${comment.taskName}：${comment.text}`),
     ...blocked.map(task => `・${task.name}（保留）：${task.onHoldReason?.trim() || "理由は未入力"}`),

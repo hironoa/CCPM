@@ -11,7 +11,7 @@ import { ensureTodayPlanFixed, setTodayPlan, changeTodayTaskStatus, setTomorrowP
 import { formatWorkAmount, REMAINING_INCREASE_REASONS, remainingIncreaseOn } from "@/lib/meetingAgenda";
 import { missingResultDates } from "@/lib/missingResults";
 import { monthlyWorkSummary, formatTodayWorkHours } from "@/lib/workHours";
-import { initialTodayScene, type TodayScene, hasNewerStatusLog, selectTodayPlan, selectTomorrowPlan, tomorrowPlanIds, selectNextInputTask, hasTodayInput, todayInputStatus, selectTodayWorkspaceTasks, ownLeafTasks, parseLocalDate, progressMessage, remainingForDate, selectCompletedTodayTasks, selectTodayTasks, toLocalDateStr } from "@/lib/todayTasks";
+import { taskGoal, initialTodayScene, type TodayScene, hasNewerStatusLog, selectTodayPlan, selectTomorrowPlan, tomorrowPlanIds, selectNextInputTask, hasTodayInput, todayInputStatus, selectTodayWorkspaceTasks, ownLeafTasks, parseLocalDate, progressMessage, remainingForDate, selectCompletedTodayTasks, selectTodayTasks, toLocalDateStr } from "@/lib/todayTasks";
 
 const inputClass = "w-full min-w-0 rounded-md border border-slate-300 bg-white px-3 py-2 text-slate-800 outline-none focus:border-blue-600";
 const primaryButton = "rounded-md bg-blue-600 px-4 py-2 text-white hover:bg-blue-700";
@@ -124,11 +124,46 @@ function QuantityField({ label, value, suffix, taskId, field, commitUnchanged, o
   </label>;
 }
 
-function TaskEditor({ task, date, resourceId, waiting, primary, onNotice, onCompleted, onPin, onNext, onFinishInput, onBeforeInput, pastDate }: {
+function GoalField({ taskId, taskName, date, resourceId, label, placeholder, onBeforeSave, onSaved }: {
+  taskId: string; taskName: string; date: string; resourceId: string; label: string; placeholder: string;
+  onBeforeSave?: () => void; onSaved?: () => void;
+}) {
+  const value = useStore(state => taskGoal(state.dailyScrumRecords, date, resourceId, taskId));
+  const [draft, setDraft] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+  const edited = useRef(false);
+  const guard = useEditingGuard("dailyScrumRecord", date, `goals.${resourceId}-${taskId}`);
+  const commit = () => {
+    const goal = (draft ?? value).trim();
+    if (edited.current && goal !== taskGoal(useStore.getState().dailyScrumRecords, date, resourceId, taskId)) {
+      onBeforeSave?.();
+      useStore.getState().updateDailyScrumGoal(date, resourceId, taskId, goal);
+      setSaved(true);
+      onSaved?.();
+    }
+    edited.current = false; setDraft(null); guard.end();
+  };
+  return <label className="mt-2 ml-6 block space-y-1 text-sm">
+    <span>{label}</span>
+    <input className={inputClass} aria-label={`${taskName}の目標`} placeholder={placeholder}
+      value={draft ?? value} onFocus={guard.begin}
+      onChange={event => { edited.current = true; setSaved(false); setDraft(event.target.value); }} onBlur={commit}
+      onKeyDown={event => {
+        if (event.nativeEvent.isComposing) return;
+        if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); }
+        if (event.key === "Escape") {
+          event.preventDefault(); edited.current = false; setDraft(null); event.currentTarget.blur();
+        }
+      }} />
+    {saved && <span role="status" className="block text-xs text-slate-500">記録しました</span>}
+  </label>;
+}
+
+function TaskEditor({ task, date, resourceId, waiting, primary, onNotice, onCompleted, onPin, onNext, onFinishInput, onBeforeInput, pastDate, goal }: {
   task: Task; date: string; resourceId: string; waiting: boolean; primary: boolean;
   onNotice: (text: string) => void; onCompleted: (taskId: string) => void;
   onPin?: () => void; onNext?: () => void; onFinishInput?: () => void;
-  onBeforeInput?: () => void; pastDate: boolean;
+  onBeforeInput?: () => void; pastDate: boolean; goal?: string;
 }) {
   const store = useStore();
   const { dailyLogs, taskStatusLogs, workingHoursPerDay } = store;
@@ -204,6 +239,7 @@ function TaskEditor({ task, date, resourceId, waiting, primary, onNotice, onComp
       {(!isDone || onNext) && <h3 className="break-words text-xl font-bold text-slate-800">{task.name}
         {hours !== undefined && <span className="ml-2 text-xs font-normal text-slate-500">入力済み</span>}
       </h3>}
+      {goal && <p className="break-words text-sm text-slate-600">きょうの目標：{goal}</p>}
       {isDone && onNext && <div className="mt-3 space-y-3">
         <p>この作業は終わりました。</p>
         <button type="button" className={primaryButton} onClick={onNext}>次の作業へ</button>
@@ -440,7 +476,7 @@ function TodayWorkspace({ resourceId, onSwitchPerson }: { resourceId: string; on
     goToDate(toLocalDateStr(nextDate));
   };
   const editor = (task: Task) => <TaskEditor key={`${task.id}:${date}:${undoRevision}`} task={task} date={date} resourceId={resourceId}
-    pastDate={date < today} onBeforeInput={beforeInput}
+    goal={taskGoal(dailyScrumRecords, date, resourceId, task.id)} pastDate={date < today} onBeforeInput={beforeInput}
     onPin={task.id !== current?.id ? () => { scrollAfterPin.current = true; setPinnedId(task.id); setExpanded(null); } : undefined}
     onNext={task.id === current?.id ? () => { setPinnedId((nextInputTask ?? next[0])?.id ?? null); setExpanded(null); } : undefined}
     onFinishInput={task.id === current?.id && nextInputTask ? () => {
@@ -512,6 +548,9 @@ function TodayWorkspace({ resourceId, onSwitchPerson }: { resourceId: string; on
                   <span className="ml-2 text-xs text-slate-500">前の日の予定から</span>}{(task.status === "done" || task.status === "on_hold") &&
                   <span className="ml-2 text-xs text-slate-500">{task.status === "done" ? "終わった" : "困っている"}</span>}</span>
               </label>
+              {todayPlannedIds.has(task.id) && <GoalField key={`${resourceId}:${task.id}:${date}:${undoRevision}`}
+                taskId={task.id} taskName={task.name} date={date} resourceId={resourceId} label="きょうの目標（任意）"
+                placeholder="きょうはどこまでやりますか（例：単体テストまで）" onBeforeSave={beforeInput} />}
             </li>)}
           </ul>
           {todayPlan.candidates.length > collapsedToday.length && <button type="button" className={cn(textButton, "mb-3 text-sm")} aria-expanded={showAllToday}
@@ -595,7 +634,7 @@ function TodayWorkspace({ resourceId, onSwitchPerson }: { resourceId: string; on
       <div className="min-w-0 space-y-6">
         {date === today && plan.candidates.length > 0 && <section className="border-t border-slate-200 pt-5">
           <h2 className="mb-3 font-medium">あしたやること</h2>
-          <p className="text-xs text-slate-500">{planDay.getMonth() + 1}/{planDay.getDate()}（{["日", "月", "火", "水", "木", "金", "土"][planDay.getDay()]}）の予定です。日報の「あしたの予定」と、その日の朝会のボードに出ます。</p>
+          <p className="text-xs text-slate-500">{planDay.getMonth() + 1}/{planDay.getDate()}（{["日", "月", "火", "水", "木", "金", "土"][planDay.getDay()]}）の予定です。日報の「あしたの予定」と、その日の朝会のボードに出ます。どこまでやるかを書くと、あしたの朝の画面と日報に出ます。書かなくても構いません。</p>
           <ul className="my-3 space-y-4">
             {visibleTomorrow.map(task => <li key={task.id} className="min-w-0">
               <label className="flex items-start gap-2 text-sm break-words">
@@ -610,6 +649,14 @@ function TodayWorkspace({ resourceId, onSwitchPerson }: { resourceId: string; on
                 <span>{task.name}{plan.carryIds.includes(task.id) &&
                   <span className="ml-2 text-xs text-slate-500">きょうの予定から</span>}</span>
               </label>
+              {plannedIds.has(task.id) && <GoalField key={`${resourceId}:${task.id}:${plan.date}:${undoRevision}`}
+                taskId={task.id} taskName={task.name} date={plan.date} resourceId={resourceId} label="あしたの目標（任意）"
+                placeholder="あしたはどこまでやりますか（例：単体テストまで）" onBeforeSave={() => {
+                  const latest = useStore.getState();
+                  if (latest.dailyScrumRecords[plan.date]?.resourcePlans[resourceId]?.planTaskIds !== undefined) return;
+                  const ids = plan.tasks.map(task => task.id);
+                  setTomorrowPlan(latest, resourceId, plan.date, ids, ids);
+                }} />}
             </li>)}
           </ul>
           {plan.candidates.length > collapsedTomorrow.length && <button type="button" className={cn(textButton, "mb-3 text-sm")} aria-expanded={showAllTomorrow}
