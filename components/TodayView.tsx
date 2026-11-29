@@ -203,7 +203,9 @@ function TaskEditor({ task, date, resourceId, waiting, primary, onNotice, onNext
     onNotice(message);
   };
   const [showReason, setShowReason] = useState(false);
-  const [reason, setReason] = useState(task.onHoldReason ?? "");
+  // 書きかけが無いあいだは、共有ストアの理由をそのまま出す（ほかの人の記録も欄に反映される）。
+  const [reasonDraft, setReasonDraft] = useState<string | null>(null);
+  const reason = reasonDraft ?? task.onHoldReason ?? "";
   const [comment, setComment] = useState("");
   const [reasonError, setReasonError] = useState("");
   const reasonEdited = useRef(false);
@@ -223,8 +225,7 @@ function TaskEditor({ task, date, resourceId, waiting, primary, onNotice, onNext
     onBeforeInput?.();
     changeTodayTaskStatus(useStore.getState(), task.id, date, "on_hold", text.trim());
     reasonGuard.end();
-    // 選択肢のボタンで記録したときも、欄に記録した内容を出す。
-    setReason(text.trim()); setShowReason(false); setReasonError("");
+    setReasonDraft(null); setShowReason(false); setReasonError("");
     // 欄は開いたまま残るので、フォーカスを外す。次に書き換えるとき onFocus で編集ガードが入り直す。
     reasonInputRef.current?.blur();
     onNotice("困っていることを記録しました。上部の「元に戻す」または入力欄の外で Ctrl+Z で戻せます。");
@@ -326,14 +327,16 @@ function TaskEditor({ task, date, resourceId, waiting, primary, onNotice, onNext
     {!isDone && (showReason || task.status === "on_hold") && <div className="space-y-3 border-t border-slate-200 pt-5">
       <label className="block">{task.status === "on_hold" ? "困っていること" : "どんなことで困っていますか"}
         <input ref={reasonInputRef} className={inputClass} value={reason} onFocus={reasonGuard.begin}
-          onChange={event => { reasonEdited.current = true; setReason(event.target.value); }}
+          onChange={event => { reasonEdited.current = true; setReasonDraft(event.target.value); }}
           onBlur={() => { if (reasonEdited.current) hold(reason); reasonGuard.end(); }}
           onKeyDown={event => {
             if (event.nativeEvent.isComposing) return;
             if (event.key === "Enter") { event.preventDefault(); hold(reason); }
             if (event.key === "Escape") {
-              event.preventDefault(); reasonEdited.current = false; setReason(task.onHoldReason ?? "");
+              event.preventDefault(); reasonEdited.current = false; setReasonDraft(null);
               reasonGuard.end(); setReasonError(""); setShowReason(false);
+              // 困っている間は欄が残る。フォーカスを外し、次の編集で編集ガードが入り直すようにする。
+              event.currentTarget.blur();
             }
           }} />
       </label>
