@@ -2,7 +2,7 @@ import { monthlyWorkSummary, workedHoursOn } from "./workHours.ts";
 import { remainingIncreaseOn } from "./meetingAgenda.ts";
 import { quantityDoneForDate } from "./quantityProgress.ts";
 import type { DailyLog, DailyScrumRecord, NonTaskLog, Resource, Task, TaskStatusLog } from "./types.ts";
-import { ownLeafTasks, parseLocalDate, remainingForDate, selectTodayTasks, toLocalDateStr } from "./todayTasks.ts";
+import { ownLeafTasks, parseLocalDate, remainingForDate, selectTodayTasks, selectTomorrowPlan, toLocalDateStr } from "./todayTasks.ts";
 
 export interface DailyReportInput {
   nonTaskLogs?: NonTaskLog[];
@@ -25,7 +25,7 @@ export const buildDailyReport = (input: DailyReportInput): string => {
   const { date, resourceId, resourceName, tasks, dailyLogs, taskStatusLogs, dailyScrumRecords } = input;
   const day = parseLocalDate(date);
   const own = ownLeafTasks(tasks, resourceId);
-  const { active, blocked } = selectTodayTasks(tasks, resourceId);
+  const { blocked } = selectTodayTasks(tasks, resourceId);
   const logs = dailyLogs.filter(log => log.date === date && log.resourceId === resourceId);
   const hours = (id: string) => logs.filter(log => log.taskId === id).reduce((sum, log) => sum + log.hours, 0);
   const remaining = (task: Task) => remainingForDate(task, date, dailyLogs, taskStatusLogs);
@@ -54,7 +54,7 @@ export const buildDailyReport = (input: DailyReportInput): string => {
     }
     return `・${task.name}：${hours(task.id).toFixed(1)} 時間、${detail}`;
   });
-  const nextLines = active.slice(0, 3).map(task => `・${task.name}${task.quantityTotal !== undefined ? `（残り ${Math.max(0, task.quantityTotal - quantityDoneForDate(task, date, taskStatusLogs))} ${task.quantityUnit || "件"}）` : task.status === "in_progress" ? `（残り ${task.remainingDuration ?? remaining(task)} 時間）` : ""}`);
+  const nextLines = selectTomorrowPlan(tasks, resourceId, date, dailyScrumRecords).tasks.map(task => `・${task.name}${task.quantityTotal !== undefined ? `（残り ${Math.max(0, task.quantityTotal - quantityDoneForDate(task, date, taskStatusLogs))} ${task.quantityUnit || "件"}）` : task.status === "in_progress" ? `（残り ${task.remainingDuration ?? remaining(task)} 時間）` : ""}`);
   const notes = [
     ...commentsForDate(own, date).map(comment => `・${comment.taskName}：${comment.text}`),
     ...blocked.map(task => `・${task.name}（保留）：${task.onHoldReason?.trim() || "理由は未入力"}`),

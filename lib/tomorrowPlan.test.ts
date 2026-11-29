@@ -1,0 +1,94 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import type { DailyScrumRecord, Task } from "./types.ts";
+import { nextWorkingDate, selectTomorrowPlan, tomorrowPlanIds } from "./todayTasks.ts";
+
+const date = "2026-11-20";
+const planDate = "2026-11-24";
+const task = (id: string, updates: Partial<Task> = {}): Task => ({
+  id, name: id, type: "regular", status: "todo", progress: 0, duration: 8,
+  resourceId: "r", predecessors: [], ...updates,
+});
+const tasks = [
+  task("later", { startDate: new Date(2026, 10, 26) }),
+  task("early", { startDate: new Date(2026, 10, 24) }),
+  task("middle", { startDate: new Date(2026, 10, 25) }),
+  task("progress", { status: "in_progress" }),
+  task("done", { status: "done" }), task("hold", { status: "on_hold" }),
+  task("other", { resourceId: "other" }), task("parent"), task("child", { parentId: "parent" }),
+  task("buffer", { type: "feeding_buffer" }),
+];
+const record = (ids: string[]): DailyScrumRecord => ({
+  date: planDate, resourcePlans: { r: { plannedTaskIds: ids, blockedTaskIds: [] } }, goals: {},
+});
+const ids = (items: Task[]) => items.map(item => item.id);
+
+test("保存する予定は選択順によらず候補の並び順にする", () => {
+  assert.deepEqual(tomorrowPlanIds(tasks.slice(0, 4), new Set(["progress", "later"])), ["later", "progress"]);
+});
+
+test("保存する予定の選択が空なら候補の先頭3件にする", () => {
+  assert.deepEqual(tomorrowPlanIds(tasks.slice(0, 4), new Set()), ["later", "early", "middle"]);
+});
+
+test("保存する予定の選択が候補にないIDだけなら先頭3件にする", () => {
+  assert.deepEqual(tomorrowPlanIds(tasks.slice(0, 4), new Set(["missing"])), ["later", "early", "middle"]);
+});
+
+test("候補2件で選択が空なら2件を保存する", () => {
+  assert.deepEqual(tomorrowPlanIds(tasks.slice(0, 2), new Set()), ["later", "early"]);
+});
+
+for (const timezone of ["Asia/Tokyo", "America/Los_Angeles"]) {
+  test(`${timezone}で次の営業日が平日・週末・祝日・月末・年末をローカル日付で越える`, () => {
+    const previous = process.env.TZ;
+    try {
+      process.env.TZ = timezone;
+      for (const [from, expected] of [
+        ["2026-11-24", "2026-11-25"],
+        ["2026-11-27", "2026-11-30"],
+        [date, planDate],
+        ["2026-11-30", "2026-12-01"],
+        ["2026-12-31", "2027-01-04"],
+      ]) assert.equal(nextWorkingDate(from), expected);
+    } finally {
+      if (previous === undefined) delete process.env.TZ;
+      else process.env.TZ = previous;
+    }
+  });
+}
+
+test("記録なしなら候補の先頭3件を自動で選ぶ", () => {
+  const plan = selectTomorrowPlan(tasks, "r", date, {});
+  assert.equal(plan.date, planDate);
+  assert.deepEqual(ids(plan.tasks), ["progress", "early", "middle"]);
+  assert.deepEqual(ids(plan.candidates), ["progress", "early", "middle", "later", "child"]);
+});
+
+test("記録の順序や重複によらず候補の並び順で選び、対象外のIDを除く", () => {
+  const plan = selectTomorrowPlan(tasks, "r", date, { [planDate]: record([
+    "later", "done", "hold", "other", "missing", "parent", "buffer", "early", "later",
+  ]) });
+  assert.deepEqual(ids(plan.tasks), ["early", "later"]);
+});
+
+for (const planned of [[], ["done", "hold", "other", "missing", "parent", "buffer"]]) {
+  test(`記録が空またはすべて対象外なら自動3件に戻る（${planned.length}件）`, () => {
+    assert.deepEqual(ids(selectTomorrowPlan(tasks, "r", date, { [planDate]: record(planned) }).tasks), ["progress", "early", "middle"]);
+  });
+}
+
+test("別の日と別の担当者の予定は使わない", () => {
+  const otherRecord: DailyScrumRecord = {
+    date: planDate, goals: {}, resourcePlans: { other: { plannedTaskIds: ["later"], blockedTaskIds: [] } },
+  };
+  assert.deepEqual(ids(selectTomorrowPlan(tasks, "r", date, {
+    [date]: { ...record(["later"]), date }, [planDate]: otherRecord,
+  }).tasks), ["progress", "early", "middle"]);
+});
+
+test("候補がなければ予定も空になる", () => {
+  const plan = selectTomorrowPlan([task("done", { status: "done" })], "r", date, { [planDate]: record(["done"]) });
+  assert.deepEqual(plan.tasks, []);
+  assert.deepEqual(plan.candidates, []);
+});

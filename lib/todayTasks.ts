@@ -1,4 +1,5 @@
-import { getTaskPredecessorIds, type DailyLog, type Task, type TaskStatusLog } from "./types.ts";
+import { isWorkingDay } from "./scheduling/calendar.ts";
+import { getTaskPredecessorIds, type DailyLog, type DailyScrumRecord, type Task, type TaskStatusLog } from "./types.ts";
 
 // DailyScrumView と同じローカル日付の扱い。日付だけの文字列を UTC として解釈しない。
 export const toLocalDateStr = (date: Date): string =>
@@ -7,6 +8,14 @@ export const toLocalDateStr = (date: Date): string =>
 export const parseLocalDate = (date: string): Date => {
   const [year, month, day] = date.split("-").map(Number);
   return new Date(year, month - 1, day);
+};
+
+/** date の次の営業日（土日・祝日を飛ばす）。日付文字列はローカル日付として扱う。 */
+export const nextWorkingDate = (date: string): string => {
+  const current = parseLocalDate(date);
+  current.setDate(current.getDate() + 1);
+  for (let guard = 0; guard < 31 && !isWorkingDay(current); guard++) current.setDate(current.getDate() + 1);
+  return toLocalDateStr(current);
 };
 
 export const ownLeafTasks = (tasks: Task[], resourceId: string): Task[] => {
@@ -26,6 +35,25 @@ export const selectTodayTasks = (tasks: Task[], resourceId: string) => {
     .sort((a, b) => rank(a) - rank(b) || start(a) - start(b));
   const blocked = own.filter(task => task.status === "on_hold");
   return { active, blocked, waitingTaskIds };
+};
+
+const tomorrowPlanTasks = (candidates: Task[], selectedIds: ReadonlySet<string>): Task[] => {
+  const selected = candidates.filter(task => selectedIds.has(task.id));
+  return selected.length ? selected : candidates.slice(0, 3);
+};
+
+/** 保存するあしたの予定。選択が空なら自動の先頭3件にする（朝会ボードは保存した内容だけを出すため、日報と食い違わせない）。 */
+export const tomorrowPlanIds = (candidates: Task[], selectedIds: ReadonlySet<string>): string[] =>
+  tomorrowPlanTasks(candidates, selectedIds).map(task => task.id);
+
+/** あしたの予定。次の営業日の自分の予定がなければ、自動の先頭3件を返す。 */
+export const selectTomorrowPlan = (
+  tasks: Task[], resourceId: string, date: string, dailyScrumRecords: Record<string, DailyScrumRecord>,
+): { date: string; tasks: Task[]; candidates: Task[] } => {
+  const planDate = nextWorkingDate(date);
+  const candidates = selectTodayTasks(tasks, resourceId).active;
+  const plannedIds = new Set(dailyScrumRecords[planDate]?.resourcePlans[resourceId]?.plannedTaskIds ?? []);
+  return { date: planDate, tasks: tomorrowPlanTasks(candidates, plannedIds), candidates };
 };
 
 /** updateTask が asOfDate に記録した完了ログ、またはその日の実績から選ぶ。 */

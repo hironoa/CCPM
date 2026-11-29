@@ -47,3 +47,13 @@ export const updateTodayDailyLog = (
   // 通常の完了ログがあれば再適用は不要。欠落している場合だけ既存の完了操作で補う。
   after.updateTask(taskId, { status: "done", asOfDate: completionLog?.date ?? date });
 };
+
+/** あしたの予定を、次の営業日のスクラム記録に書く。保留の一覧は既存の内容を保つ。 */
+export const setTomorrowPlan = (
+  store: Pick<State, "getOrCreateDailyScrumRecord" | "updateDailyScrumPlan">,
+  resourceId: string, planDate: string, taskIds: string[],
+): void => {
+  const record = store.getOrCreateDailyScrumRecord(planDate);
+  const blocked = record.resourcePlans[resourceId]?.blockedTaskIds ?? [];
+  store.updateDailyScrumPlan(planDate, resourceId, taskIds, blocked);
+};
