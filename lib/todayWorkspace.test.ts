@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { DailyLog, Task } from "./types.ts";
-import { hasTodayInput, selectTodayWorkspaceTasks, todayInputStatus } from "./todayTasks.ts";
+import { selectNextInputTask, hasTodayInput, selectTodayWorkspaceTasks, todayInputStatus } from "./todayTasks.ts";
 
 const date = "2026-11-29";
 const task = (id: string, updates: Partial<Task> = {}): Task => ({
@@ -75,4 +75,24 @@ test("他人や前日のログでは入力がそろわず、実績のある完�
   const logs = [log("A", { resourceId: "other" }), log("A", { date: "2026-11-28" }), log("B")];
   assert.equal(todayInputStatus(tasks, "r", date, logs, []), "かけた時間がまだの作業が 1 件あります：A");
   assert.equal(todayInputStatus(tasks, "r", date, [], []), "かけた時間がまだの作業が 1 件あります：A");
+});
+
+test("次の入力は入力済みを飛ばして候補の順に選ぶ", () => {
+  const next = [task("a"), task("b"), task("c")];
+  assert.equal(selectNextInputTask(next, "r", date, [log("a")]), next[1]);
+  assert.deepEqual(next.map(task => task.id), ["a", "b", "c"]);
+});
+
+test("次の入力は別の人・別の日の実績を入力済み扱いにしない", () => {
+  const next = [task("a"), task("b")];
+  assert.equal(selectNextInputTask(next, "r", date, [log("a", { resourceId: "other" })]), next[0]);
+  assert.equal(selectNextInputTask(next, "r", date, [log("a", { date: "2026-11-28" })]), next[0]);
+});
+
+test("次の入力は全部入力済みなら undefined", () => {
+  assert.equal(selectNextInputTask([task("a"), task("b")], "r", date, [log("a"), log("b")]), undefined);
+});
+
+test("次の入力は空配列なら undefined", () => {
+  assert.equal(selectNextInputTask([], "r", date, []), undefined);
 });

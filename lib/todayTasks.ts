@@ -67,6 +67,10 @@ export const selectTodayWorkspaceTasks = (tasks: Task[], resourceId: string, pin
 export const hasTodayInput = (taskId: string, resourceId: string, date: string, dailyLogs: DailyLog[]): boolean =>
   dailyLogs.some(log => log.taskId === taskId && log.resourceId === resourceId && log.date === date);
 
+/** 次に入力する作業。その日の時間がまだ入っていない候補を先に選ぶ。 */
+export const selectNextInputTask = (next: Task[], resourceId: string, date: string, dailyLogs: DailyLog[]): Task | undefined =>
+  next.find(task => !hasTodayInput(task.id, resourceId, date, dailyLogs));
+
 /** 進行中と選択日に完了した自分の末端作業について、時間の記入状況を返す。 */
 export const todayInputStatus = (
   tasks: Task[], resourceId: string, date: string, dailyLogs: DailyLog[], statusLogs: TaskStatusLog[],
