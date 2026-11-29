@@ -422,7 +422,7 @@ function TodayWorkspace({ resourceId, onSwitchPerson }: { resourceId: string; on
 }
 
 function TodayProjectView() {
-  const { resources, currentUserId, currentProjectId, setActiveView } = useStore();
+  const { resources, currentUserId, currentProjectId, setActiveView, storageNeedsReconnect, switchStorageProvider } = useStore();
   const resourceId = resolveTodayResourceId(resources, currentUserId, currentProjectId);
   const [choosingPerson, setChoosingPerson] = useState(false);
   const [isSelecting, setIsSelecting] = useState(false);
@@ -444,7 +444,13 @@ function TodayProjectView() {
     }
   };
   return <div className="h-full min-w-0 overflow-y-auto p-4 text-slate-800 sm:p-8">
-    {!resourceId || choosingPerson ? <section className="max-w-xl space-y-4">
+    {storageNeedsReconnect ? <section className="max-w-xl space-y-4">
+      {/* 未接続の間はプロジェクトが開かれず、担当者を選んでも保存できない。 */}
+      <h1 className="text-xl font-bold">保存先のフォルダが接続されていません</h1>
+      <p className="text-sm text-slate-600">このままでは担当者を選べず、入力した内容も保存されません。フォルダを接続し直してください。</p>
+      <button type="button" className={primaryButton} onClick={() => { void switchStorageProvider("file"); }}>フォルダへ再接続</button>
+      <p className="text-sm text-slate-500">フォルダを使わない場合は、右上の「ワークスペース」で保存先を「ブラウザ内部保存」に切り替えてください。</p>
+    </section> : !resourceId || choosingPerson ? <section className="max-w-xl space-y-4">
       <h1 className="text-xl font-bold">あなたはどなたですか</h1>
       {resources.length ? <label className="block">このプロジェクトの担当者
         <select className={inputClass} value="" disabled={isSelecting} onChange={event => { void choosePerson(event.target.value); }}>
