@@ -18,6 +18,14 @@ export const nextWorkingDate = (date: string): string => {
   return toLocalDateStr(current);
 };
 
+/** date の前の営業日（土日・祝日を飛ばす）。 */
+export const previousWorkingDate = (date: string): string => {
+  const current = parseLocalDate(date);
+  current.setDate(current.getDate() - 1);
+  for (let guard = 0; guard < 31 && !isWorkingDay(current); guard++) current.setDate(current.getDate() - 1);
+  return toLocalDateStr(current);
+};
+
 export const ownLeafTasks = (tasks: Task[], resourceId: string): Task[] => {
   const parents = new Set(tasks.map(task => task.parentId));
   return tasks.filter(task => task.resourceId === resourceId && task.type === "regular" && !parents.has(task.id));
@@ -37,23 +45,50 @@ export const selectTodayTasks = (tasks: Task[], resourceId: string) => {
   return { active, blocked, waitingTaskIds };
 };
 
-const tomorrowPlanTasks = (candidates: Task[], selectedIds: ReadonlySet<string>): Task[] => {
-  const selected = candidates.filter(task => selectedIds.has(task.id));
-  return selected.length ? selected : candidates.slice(0, 3);
+/** 予定に入れた日に手をつけず、いまも進められる自分の作業を保存順で返す。 */
+export const carryOverTasks = (
+  tasks: Task[], resourceId: string, planDate: string,
+  dailyScrumRecords: Record<string, DailyScrumRecord>, dailyLogs: DailyLog[], statusLogs: TaskStatusLog[],
+): Task[] => {
+  const plannedIds = dailyScrumRecords[planDate]?.resourcePlans[resourceId]?.planTaskIds ?? [];
+  const own = new Map(ownLeafTasks(tasks, resourceId).map(task => [task.id, task]));
+  const touchedIds = new Set([
+    ...dailyLogs.filter(log => log.date === planDate && log.resourceId === resourceId).map(log => log.taskId),
+    ...statusLogs.filter(log => log.date === planDate).map(log => log.taskId),
+  ]);
+  return [...new Set(plannedIds)].flatMap(id => {
+    const task = own.get(id);
+    return task && task.status !== "done" && task.status !== "on_hold" && !touchedIds.has(id) ? [task] : [];
+  });
 };
 
-/** 保存するあしたの予定。選択が空なら自動の先頭3件にする（朝会ボードは保存した内容だけを出すため、日報と食い違わせない）。 */
-export const tomorrowPlanIds = (candidates: Task[], selectedIds: ReadonlySet<string>): string[] =>
-  tomorrowPlanTasks(candidates, selectedIds).map(task => task.id);
+/** 自動の3件を残し、持ち越しを候補の順で加える。候補にない持ち越しは末尾に置く。 */
+export const defaultPlanTasks = (active: Task[], carry: Task[]): Task[] => {
+  const selectedIds = new Set([...active.slice(0, 3), ...carry].map(task => task.id));
+  const planned = active.filter(task => selectedIds.has(task.id));
+  const activeIds = new Set(active.map(task => task.id));
+  return [...planned, ...carry.filter(task => !activeIds.has(task.id))];
+};
 
-/** あしたの予定。次の営業日の自分の予定がなければ、自動の先頭3件を返す。 */
+const tomorrowPlanTasks = (candidates: Task[], selectedIds: ReadonlySet<string>, carry: Task[]): Task[] => {
+  const selected = candidates.filter(task => selectedIds.has(task.id));
+  return selected.length ? selected : defaultPlanTasks(candidates, carry);
+};
+
+/** 保存するあしたの予定。選択が空なら自動の3件と持ち越しに戻す。 */
+export const tomorrowPlanIds = (candidates: Task[], selectedIds: ReadonlySet<string>, carry: Task[]): string[] =>
+  tomorrowPlanTasks(candidates, selectedIds, carry).map(task => task.id);
+
+/** あしたの予定。選択がなければ自動の3件と、きょう手をつけなかった予定を返す。 */
 export const selectTomorrowPlan = (
   tasks: Task[], resourceId: string, date: string, dailyScrumRecords: Record<string, DailyScrumRecord>,
-): { date: string; tasks: Task[]; candidates: Task[] } => {
+  dailyLogs: DailyLog[], statusLogs: TaskStatusLog[],
+): { date: string; tasks: Task[]; candidates: Task[]; carryIds: string[] } => {
   const planDate = nextWorkingDate(date);
   const candidates = selectTodayTasks(tasks, resourceId).active;
+  const carry = carryOverTasks(tasks, resourceId, date, dailyScrumRecords, dailyLogs, statusLogs);
   const plannedIds = new Set(dailyScrumRecords[planDate]?.resourcePlans[resourceId]?.plannedTaskIds ?? []);
-  return { date: planDate, tasks: tomorrowPlanTasks(candidates, plannedIds), candidates };
+  return { date: planDate, tasks: tomorrowPlanTasks(candidates, plannedIds, carry), candidates, carryIds: carry.map(task => task.id) };
 };
 
 /** updateTask が asOfDate に記録した完了ログ、またはその日の実績から選ぶ。 */
@@ -116,15 +151,16 @@ export const todayInputStatus = (
 export const selectTodayPlan = (
   tasks: Task[], resourceId: string, date: string,
   dailyScrumRecords: Record<string, DailyScrumRecord>, dailyLogs: DailyLog[], statusLogs: TaskStatusLog[],
-): { fixed: boolean; planned: Task[]; unplanned: Task[]; candidates: Task[] } => {
+): { fixed: boolean; planned: Task[]; unplanned: Task[]; candidates: Task[]; carryIds: string[] } => {
   const plan = dailyScrumRecords[date]?.resourcePlans[resourceId];
   const fixed = plan?.planTaskIds !== undefined;
   const own = ownLeafTasks(tasks, resourceId);
   const byId = new Map(own.map(task => [task.id, task]));
   const active = selectTodayTasks(tasks, resourceId).active;
+  const carry = fixed ? [] : carryOverTasks(tasks, resourceId, previousWorkingDate(date), dailyScrumRecords, dailyLogs, statusLogs);
   const planned = fixed
     ? [...new Set(plan.planTaskIds)].flatMap(id => { const task = byId.get(id); return task ? [task] : []; })
-    : active.slice(0, 3);
+    : defaultPlanTasks(active, carry);
   const plannedIds = new Set(planned.map(task => task.id));
   const recordedIds = new Set([
     ...dailyLogs.filter(log => log.date === date && log.resourceId === resourceId).map(log => log.taskId),
@@ -134,5 +170,5 @@ export const selectTodayPlan = (
   const candidates = [...planned, ...active.filter(task => !plannedIds.has(task.id))];
   const candidateIds = new Set(candidates.map(task => task.id));
   candidates.push(...unplanned.filter(task => !candidateIds.has(task.id)));
-  return { fixed, planned, unplanned, candidates };
+  return { fixed, planned, unplanned, candidates, carryIds: carry.map(task => task.id) };
 };

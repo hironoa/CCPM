@@ -41,7 +41,19 @@ export const buildDailyReport = (input: DailyReportInput): string => {
       (task.quantityTotal !== undefined && updatedIds.has(task.id)) || completedIds.has(task.id) || blockedIds.includes(task.id) && updatedIds.has(task.id)
     )
   ));
+  const planTaskIds = dailyScrumRecords[date]?.resourcePlans[resourceId]?.planTaskIds;
+  const plannedIds = new Set(planTaskIds);
+  const planned = own.filter(task => plannedIds.has(task.id));
+  const touchedIds = new Set([...logs.map(log => log.taskId), ...updatedIds]);
+  const finished = planned.filter(task => completedIds.has(task.id));
+  const continued = planned.filter(task => !completedIds.has(task.id) && touchedIds.has(task.id));
+  const carried = planned.filter(task => !completedIds.has(task.id) && !touchedIds.has(task.id));
+  const planLines = planned.length ? [
+    `・${planned.length} 件：終わった ${finished.length}、続き ${continued.length}、持ち越し ${carried.length}`,
+    ...(carried.length ? [`・持ち越し：${carried.map(task => task.name).join("、")}`] : []),
+  ] : ["・予定なし"];
   const workLines = worked.map(task => {
+    const unplanned = planTaskIds !== undefined && !plannedIds.has(task.id) ? "（予定になかった作業）" : "";
     const detail = completedIds.has(task.id) || task.status === "done" && remaining(task) === 0
       ? "完了"
       : `残り ${remaining(task)} 時間（${blockedIds.includes(task.id) ? "保留" : labels[task.status]}）`;
@@ -50,11 +62,11 @@ export const buildDailyReport = (input: DailyReportInput): string => {
       const previous = taskStatusLogs.filter(log => log.taskId === task.id && log.date < date && log.quantityDone !== undefined)
         .sort((a, b) => b.date.localeCompare(a.date))[0]?.quantityDone ?? 0;
       const amount = `${done} / ${task.quantityTotal} ${task.quantityUnit || "件"}`;
-      return `・${task.name}：${amount}${detail === "完了" ? "、完了" : `（きょう ${done - previous} ${task.quantityUnit || "件"}）、${hours(task.id).toFixed(1)} 時間`}`;
+      return `・${task.name}：${amount}${detail === "完了" ? "、完了" : `（きょう ${done - previous} ${task.quantityUnit || "件"}）、${hours(task.id).toFixed(1)} 時間`}${unplanned}`;
     }
-    return `・${task.name}：${hours(task.id).toFixed(1)} 時間、${detail}`;
+    return `・${task.name}：${hours(task.id).toFixed(1)} 時間、${detail}${unplanned}`;
   });
-  const nextLines = selectTomorrowPlan(tasks, resourceId, date, dailyScrumRecords).tasks.map(task => `・${task.name}${task.quantityTotal !== undefined ? `（残り ${Math.max(0, task.quantityTotal - quantityDoneForDate(task, date, taskStatusLogs))} ${task.quantityUnit || "件"}）` : task.status === "in_progress" ? `（残り ${task.remainingDuration ?? remaining(task)} 時間）` : ""}`);
+  const nextLines = selectTomorrowPlan(tasks, resourceId, date, dailyScrumRecords, dailyLogs, taskStatusLogs).tasks.map(task => `・${task.name}${task.quantityTotal !== undefined ? `（残り ${Math.max(0, task.quantityTotal - quantityDoneForDate(task, date, taskStatusLogs))} ${task.quantityUnit || "件"}）` : task.status === "in_progress" ? `（残り ${task.remainingDuration ?? remaining(task)} 時間）` : ""}`);
   const notes = [
     ...commentsForDate(own, date).map(comment => `・${comment.taskName}：${comment.text}`),
     ...blocked.map(task => `・${task.name}（保留）：${task.onHoldReason?.trim() || "理由は未入力"}`),
@@ -76,6 +88,7 @@ export const buildDailyReport = (input: DailyReportInput): string => {
   const section = (lines: string[]) => lines.length ? lines.join("\n") : "・なし";
   return [
     `【日報】${day.getMonth() + 1}/${day.getDate()}（${["日", "月", "火", "水", "木", "金", "土"][day.getDay()]}）${resourceName}`,
+    ...(planTaskIds !== undefined ? ["■ きょうの予定", ...planLines] : []),
     "■ きょうの作業", section(workLines), "■ あしたの予定", section(nextLines),
     "■ 困りごと・コメント", section(notes), "■ 勤怠",
     attendance + (summary ? `（今月 ${summary.worked.toFixed(1)} / ${summary.limit} 時間）` : ""),

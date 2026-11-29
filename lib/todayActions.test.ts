@@ -209,10 +209,10 @@ test("あしたの記録がなければ作成し、自動で入った保留を�
 test("あしたの予定を全解除して保存すると朝会記録と日報の自動3件が一致する", () => {
   useStore.setState({ tasks: [task(), task({ id: "b" }), task({ id: "c" }), task({ id: "d" })] });
   const before = useStore.getState();
-  const plan = selectTomorrowPlan(before.tasks, "r", date, before.dailyScrumRecords);
-  setTomorrowPlan(before, "r", plan.date, tomorrowPlanIds(plan.candidates, new Set()));
+  const plan = selectTomorrowPlan(before.tasks, "r", date, before.dailyScrumRecords, before.dailyLogs, before.taskStatusLogs);
+  setTomorrowPlan(before, "r", plan.date, tomorrowPlanIds(plan.candidates, new Set(), []));
   const state = useStore.getState();
-  const selected = selectTomorrowPlan(state.tasks, "r", date, state.dailyScrumRecords);
+  const selected = selectTomorrowPlan(state.tasks, "r", date, state.dailyScrumRecords, state.dailyLogs, state.taskStatusLogs);
   const savedIds = state.dailyScrumRecords[plan.date].resourcePlans.r.plannedTaskIds;
   assert.equal(plan.date, nextWorkingDate(date));
   assert.deepEqual(savedIds, ["a", "b", "c"]);
