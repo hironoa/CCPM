@@ -209,6 +209,7 @@ function TaskEditor({ task, date, resourceId, waiting, primary, onNotice, onNext
   const reasonEdited = useRef(false);
   const commentDraft = useRef("");
   const reasonGuard = useEditingGuard("task", task.id, "onHoldReason");
+  const reasonInputRef = useRef<HTMLInputElement>(null);
   const commentGuard = useEditingGuard("task", task.id, "comments");
   const saveRemaining = (value: number) => {
     if (value === remaining && (task.quantityTotal === undefined || task.remainingOverridden === true)) return false;
@@ -224,6 +225,8 @@ function TaskEditor({ task, date, resourceId, waiting, primary, onNotice, onNext
     reasonGuard.end();
     // 選択肢のボタンで記録したときも、欄に記録した内容を出す。
     setReason(text.trim()); setShowReason(false); setReasonError("");
+    // 欄は開いたまま残るので、フォーカスを外す。次に書き換えるとき onFocus で編集ガードが入り直す。
+    reasonInputRef.current?.blur();
     onNotice("困っていることを記録しました。上部の「元に戻す」または入力欄の外で Ctrl+Z で戻せます。");
   };
   const saveComment = () => {
@@ -322,7 +325,7 @@ function TaskEditor({ task, date, resourceId, waiting, primary, onNotice, onNext
     {/* 困っている間は欄を開いたままにする。記録の直後に閉じると、書けたかどうかが分からない。 */}
     {!isDone && (showReason || task.status === "on_hold") && <div className="space-y-3 border-t border-slate-200 pt-5">
       <label className="block">{task.status === "on_hold" ? "困っていること" : "どんなことで困っていますか"}
-        <input className={inputClass} value={reason} onFocus={reasonGuard.begin}
+        <input ref={reasonInputRef} className={inputClass} value={reason} onFocus={reasonGuard.begin}
           onChange={event => { reasonEdited.current = true; setReason(event.target.value); }}
           onBlur={() => { if (reasonEdited.current) hold(reason); reasonGuard.end(); }}
           onKeyDown={event => {
