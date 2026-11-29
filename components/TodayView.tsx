@@ -222,7 +222,8 @@ function TaskEditor({ task, date, resourceId, waiting, primary, onNotice, onNext
     onBeforeInput?.();
     changeTodayTaskStatus(useStore.getState(), task.id, date, "on_hold", text.trim());
     reasonGuard.end();
-    setShowReason(false); setReasonError("");
+    // 選択肢のボタンで記録したときも、欄に記録した内容を出す。
+    setReason(text.trim()); setShowReason(false); setReasonError("");
     onNotice("困っていることを記録しました。上部の「元に戻す」または入力欄の外で Ctrl+Z で戻せます。");
   };
   const saveComment = () => {
@@ -239,7 +240,6 @@ function TaskEditor({ task, date, resourceId, waiting, primary, onNotice, onNext
       {isDone && <p className="mt-3">この作業は終わりました。</p>}
       {task.isCritical && <p className="mt-1 text-xs text-slate-500">遅れると全体が遅れる作業</p>}
       {waiting && task.status === "todo" && <p className="mt-1 text-sm text-slate-500">前の作業待ち</p>}
-      {task.status === "on_hold" && <p className="mt-2 text-sm text-slate-600">{task.onHoldReason || "理由は未入力"}</p>}
     </div>
     {task.quantityTotal !== undefined && <div className="space-y-3">
       <QuantityField label="きょうまでにいくつ終わりましたか" value={done} suffix={`/ ${task.quantityTotal} ${unit}`}
@@ -316,10 +316,12 @@ function TaskEditor({ task, date, resourceId, waiting, primary, onNotice, onNext
         changeTodayTaskStatus(useStore.getState(), task.id, date, "done");
         onNotice(`「${task.name}」が終わりました。上部の「元に戻す」または入力欄の外で Ctrl+Z で戻せます。`);
       }}>終わった</button>
-      <button type="button" className={textButton} onClick={() => setShowReason(value => !value)}>{task.status === "on_hold" ? "理由を直す" : "困っている"}</button>
+      {task.status !== "on_hold" && <button type="button" className={textButton} aria-expanded={showReason}
+        onClick={() => setShowReason(value => !value)}>困っている</button>}
     </div>}
-    {!isDone && showReason && <div className="space-y-3 border-t border-slate-200 pt-5">
-      <label className="block">どんなことで困っていますか
+    {/* 困っている間は欄を開いたままにする。記録の直後に閉じると、書けたかどうかが分からない。 */}
+    {!isDone && (showReason || task.status === "on_hold") && <div className="space-y-3 border-t border-slate-200 pt-5">
+      <label className="block">{task.status === "on_hold" ? "困っていること" : "どんなことで困っていますか"}
         <input className={inputClass} value={reason} onFocus={reasonGuard.begin}
           onChange={event => { reasonEdited.current = true; setReason(event.target.value); }}
           onBlur={() => { if (reasonEdited.current) hold(reason); reasonGuard.end(); }}
@@ -337,7 +339,9 @@ function TaskEditor({ task, date, resourceId, waiting, primary, onNotice, onNext
           onMouseDown={event => event.preventDefault()} onClick={() => hold(text)}>{text}</button>)}
       </div>
       {reasonError && <p role="alert" className="text-sm text-red-600">{reasonError}</p>}
-      <button type="button" className={textButton} onMouseDown={event => event.preventDefault()} onClick={() => hold(reason)}>理由を記録する</button>
+      {task.status === "on_hold" && reason.trim() === (task.onHoldReason ?? "").trim()
+        ? <p role="status" className="text-xs text-slate-500">{task.onHoldReason ? "記録してあります。直すときは書き換えて、Enter または欄の外を押してください。" : "理由はまだ書かれていません。"}</p>
+        : <button type="button" className={textButton} onMouseDown={event => event.preventDefault()} onClick={() => hold(reason)}>{task.status === "on_hold" ? "直した理由を記録する" : "理由を記録する"}</button>}
     </div>}
     <div className="border-t border-slate-200 pt-5">
       <label className="block">ひとこと（困りごと、学んだこと、なんでも）
@@ -429,10 +433,22 @@ function TodayWorkspace({ resourceId, onSwitchPerson }: { resourceId: string; on
       openRowRef.current?.scrollIntoView({ block: "start" });
     }
   }, [openTaskId]);
+  // 「予定にない、ほかの担当作業」から開いた作業は、困っている・終わったに変えても閉じるまでその位置に残す。
+  // 状態を変えた途端に別の一覧へ移ると、書いた内容を見失う。
+  const otherIndexOf = (id: string | null) => {
+    const index = id === null ? -1 : other.findIndex(task => task.id === id);
+    return index < 0 ? null : index;
+  };
+  const [openOtherIndex, setOpenOtherIndex] = useState<number | null>(() => otherIndexOf(openTaskId));
   const openTask = (id: string | null) => {
     scrollAfterPin.current = id !== null;
-    setOpenTaskId(id);
+    setOpenTaskId(id); setOpenOtherIndex(otherIndexOf(id));
   };
+  const openOwnTask = openTaskId === null ? undefined : ownLeafTasks(tasks, resourceId).find(task => task.id === openTaskId);
+  const displaced = openOtherIndex !== null && openOwnTask && !resultPlannedIds.has(openOwnTask.id)
+    && !other.some(task => task.id === openOwnTask.id) ? openOwnTask : null;
+  const otherRows = displaced && openOtherIndex !== null
+    ? [...other.slice(0, openOtherIndex), displaced, ...other.slice(openOtherIndex)] : other;
   const [selectedScene, setScene] = useState<TodayScene>(() => initialTodayScene({
     date, today, planFixed: todayPlan.fixed, hasCandidates: todayPlan.candidates.length > 0,
   }));
@@ -451,13 +467,14 @@ function TodayWorkspace({ resourceId, onSwitchPerson }: { resourceId: string; on
   };
   const nextInputTask = nextPlannedInputTask(resultPlanned, openTaskId ?? "", resourceId, date, dailyLogs);
   const inputStatus = todayInputStatus(tasks, resourceId, date, dailyLogs, taskStatusLogs);
-  const completed = selectCompletedTodayTasks(tasks, resourceId, date, dailyLogs, taskStatusLogs).filter(task => !resultPlannedIds.has(task.id));
+  const completed = selectCompletedTodayTasks(tasks, resourceId, date, dailyLogs, taskStatusLogs).filter(task => !resultPlannedIds.has(task.id) && task.id !== displaced?.id);
+  const blockedRows = blocked.filter(task => task.id !== displaced?.id);
   const plan = selectTomorrowPlan(tasks, resourceId, date, dailyScrumRecords, dailyLogs, taskStatusLogs);
   const plannedIds = new Set(plan.tasks.map(task => task.id));
   const collapsedTomorrow = plan.candidates.filter((task, index) => index < 5 || plannedIds.has(task.id));
   const visibleTomorrow = showAllTomorrow ? plan.candidates : collapsedTomorrow;
   const planDay = parseLocalDate(plan.date);
-  const visibleOther = showAllNext || other.slice(5).some(task => task.id === openTaskId) ? other : other.slice(0, 5);
+  const visibleOther = showAllNext || otherRows.slice(5).some(task => task.id === openTaskId) ? otherRows : otherRows.slice(0, 5);
   const comments = commentsForDate(ownLeafTasks(tasks, resourceId), date);
   const report = buildDailyReport({ date, resourceId, resourceName: resources.find(resource => resource.id === resourceId)?.name ?? "", tasks, dailyLogs, taskStatusLogs, dailyScrumRecords, nonTaskLogs, resources });
   const resource = resources.find(item => item.id === resourceId);
@@ -474,7 +491,10 @@ function TodayWorkspace({ resourceId, onSwitchPerson }: { resourceId: string; on
     const active = selectTodayTasks(latest.tasks, resourceId).active;
     const planned = value < currentToday && !selectedPlan.fixed ? active : selectedPlan.planned;
     const ids = new Set(planned.map(task => task.id));
-    setOpenTaskId(initialOpenTaskId(planned, active.filter(task => !ids.has(task.id)), resourceId, value, latest.dailyLogs));
+    const others = active.filter(task => !ids.has(task.id));
+    const nextOpenId = initialOpenTaskId(planned, others, resourceId, value, latest.dailyLogs);
+    const nextOtherIndex = others.findIndex(task => task.id === nextOpenId);
+    setOpenTaskId(nextOpenId); setOpenOtherIndex(nextOtherIndex < 0 ? null : nextOtherIndex);
     setDate(value); setShowAllNext(false); setShowAllTomorrow(false); setShowAllToday(false); setShowAllMissing(false); setNotice(""); setCopyMessage("");
   };
   const moveDate = (direction: number) => {
@@ -599,20 +619,20 @@ function TodayWorkspace({ resourceId, onSwitchPerson }: { resourceId: string; on
         {heading(pastWithoutPlan ? "担当している作業" : "きょうの予定の作業", resultPlanned.length)}
         {taskRows(resultPlanned, true)}
       </section>
-      {other.length > 0 && <section className="border-t border-slate-200 pt-6">
-        {heading("予定にない、ほかの担当作業", other.length)}
+      {otherRows.length > 0 && <section className="border-t border-slate-200 pt-6">
+        {heading("予定にない、ほかの担当作業", otherRows.length)}
         {taskRows(visibleOther)}
-        {other.length > 5 && <button type="button" className={cn(textButton, "mt-4 text-sm")} aria-expanded={visibleOther.length === other.length}
+        {otherRows.length > 5 && <button type="button" className={cn(textButton, "mt-4 text-sm")} aria-expanded={visibleOther.length === otherRows.length}
           onClick={() => {
-            if (visibleOther.length === other.length) {
-              if (other.slice(5).some(task => task.id === openTaskId)) openTask(null);
+            if (visibleOther.length === otherRows.length) {
+              if (otherRows.slice(5).some(task => task.id === openTaskId)) openTask(null);
               setShowAllNext(false);
             } else setShowAllNext(true);
-          }}>{visibleOther.length === other.length ? "畳む" : `ほか ${other.length - 5} 件を表示`}</button>}
+          }}>{visibleOther.length === otherRows.length ? "畳む" : `ほか ${otherRows.length - 5} 件を表示`}</button>}
       </section>}
-      {blocked.length > 0 && <section className="border-t border-slate-200 pt-6">
-        {heading("困っている作業", blocked.length)}
-        {taskRows(blocked)}
+      {blockedRows.length > 0 && <section className="border-t border-slate-200 pt-6">
+        {heading("困っている作業", blockedRows.length)}
+        {taskRows(blockedRows)}
       </section>}
       {completed.length > 0 && <section className="border-t border-slate-200 pt-6">
         {heading("この日に終えた作業", completed.length)}
