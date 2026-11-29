@@ -124,24 +124,24 @@ test("新しい状態ログは同じ作業の指定日より後だけ（当日�
 
 const sceneInput = { date: "2026-11-29", today: "2026-11-29", planFixed: false, hasCandidates: true };
 
-test("過去の日は予定の確定や候補の有無によらず作業中で開く", () => {
+test("過去の日は予定の確定や候補の有無によらず② 実績を入れるで開く", () => {
   for (const planFixed of [false, true]) for (const hasCandidates of [false, true]) {
-    assert.equal(initialTodayScene({ ...sceneInput, date: "2026-11-28", planFixed, hasCandidates }), "work");
+    assert.equal(initialTodayScene({ ...sceneInput, date: "2026-11-28", planFixed, hasCandidates }), "results");
   }
 });
-test("きょうの予定が未確定で候補があれば朝で開く", () => {
-  assert.equal(initialTodayScene(sceneInput), "morning");
+test("きょうの予定が未確定で候補があれば① 予定を決めるで開く", () => {
+  assert.equal(initialTodayScene(sceneInput), "plan");
 });
-test("きょうの予定が確定済みなら作業中で開く", () => {
-  assert.equal(initialTodayScene({ ...sceneInput, planFixed: true }), "work");
+test("きょうの予定が確定済みなら② 実績を入れるで開く", () => {
+  assert.equal(initialTodayScene({ ...sceneInput, planFixed: true }), "results");
 });
-test("候補がなければ予定が未確定でも作業中で開く", () => {
-  assert.equal(initialTodayScene({ ...sceneInput, hasCandidates: false }), "work");
+test("候補がなければ予定が未確定でも② 実績を入れるで開く", () => {
+  assert.equal(initialTodayScene({ ...sceneInput, hasCandidates: false }), "results");
 });
-test("未来の日は未確定で候補があっても作業中で開く", () => {
-  assert.equal(initialTodayScene({ ...sceneInput, date: "2026-11-30" }), "work");
+test("未来の日は未確定で候補があっても② 実績を入れるで開く", () => {
+  assert.equal(initialTodayScene({ ...sceneInput, date: "2026-11-30" }), "results");
 });
-test("最初の場面に帰る前を自動で選ぶことはない", () => {
+test("最初の場面に③ あしたの予定と日報を自動で選ぶことはない", () => {
   for (const date of ["2026-11-28", "2026-11-29", "2026-11-30"]) {
     for (const planFixed of [false, true]) for (const hasCandidates of [false, true]) {
       assert.notEqual(initialTodayScene({ ...sceneInput, date, planFixed, hasCandidates }), "closing");
