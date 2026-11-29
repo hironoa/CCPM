@@ -48,15 +48,11 @@ export const updateTodayDailyLog = (
   after.updateTask(taskId, { status: "done", asOfDate: completionLog?.date ?? date });
 };
 
-/** あしたの予定を、次の営業日のスクラム記録に書く。保留の一覧は既存の内容を保つ。 */
+/** あしたの予定も、本人の予定と朝会の列を差分更新する（Undo 1手）。 */
 export const setTomorrowPlan = (
-  store: Pick<State, "getOrCreateDailyScrumRecord" | "updateDailyScrumPlan" | "setDailyPlanTaskIds">,
-  resourceId: string, planDate: string, taskIds: string[],
+  store: PlanStore, resourceId: string, planDate: string, taskIds: string[], previousTaskIds: string[],
 ): void => {
-  const record = store.getOrCreateDailyScrumRecord(planDate);
-  const blocked = record.resourcePlans[resourceId]?.blockedTaskIds ?? [];
-  store.setDailyPlanTaskIds(planDate, resourceId, taskIds);
-  store.updateDailyScrumPlan(planDate, resourceId, taskIds, blocked);
+  setTodayPlan(store, resourceId, planDate, taskIds, previousTaskIds);
 };
 
 type PlanStore = Pick<State, "tasks" |

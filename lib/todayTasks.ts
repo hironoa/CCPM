@@ -87,7 +87,7 @@ export const selectTomorrowPlan = (
   const planDate = nextWorkingDate(date);
   const candidates = selectTodayTasks(tasks, resourceId).active;
   const carry = carryOverTasks(tasks, resourceId, date, dailyScrumRecords, dailyLogs, statusLogs);
-  const plannedIds = new Set(dailyScrumRecords[planDate]?.resourcePlans[resourceId]?.plannedTaskIds ?? []);
+  const plannedIds = new Set(dailyScrumRecords[planDate]?.resourcePlans[resourceId]?.planTaskIds ?? []);
   return { date: planDate, tasks: tomorrowPlanTasks(candidates, plannedIds, carry), candidates, carryIds: carry.map(task => task.id) };
 };
 

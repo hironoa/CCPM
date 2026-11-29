@@ -66,29 +66,29 @@ test("記録なしなら候補の先頭3件を自動で選ぶ", () => {
 });
 
 test("記録の順序や重複によらず候補の並び順で選び、対象外のIDを除く", () => {
-  const plan = selectTomorrowPlan(tasks, "r", date, { [planDate]: record([
+  const plan = selectTomorrowPlan(tasks, "r", date, { [planDate]: fixedRecord([
     "later", "done", "hold", "other", "missing", "parent", "buffer", "early", "later",
-  ]) }, [], []);
+  ], planDate) }, [], []);
   assert.deepEqual(ids(plan.tasks), ["early", "later"]);
 });
 
 for (const planned of [[], ["done", "hold", "other", "missing", "parent", "buffer"]]) {
   test(`記録が空またはすべて対象外なら自動3件に戻る（${planned.length}件）`, () => {
-    assert.deepEqual(ids(selectTomorrowPlan(tasks, "r", date, { [planDate]: record(planned) }, [], []).tasks), ["progress", "early", "middle"]);
+    assert.deepEqual(ids(selectTomorrowPlan(tasks, "r", date, { [planDate]: fixedRecord(planned, planDate) }, [], []).tasks), ["progress", "early", "middle"]);
   });
 }
 
 test("別の日と別の担当者の予定は使わない", () => {
   const otherRecord: DailyScrumRecord = {
-    date: planDate, goals: {}, resourcePlans: { other: { plannedTaskIds: ["later"], blockedTaskIds: [] } },
+    date: planDate, goals: {}, resourcePlans: { other: { planTaskIds: ["later"], plannedTaskIds: [], blockedTaskIds: [] } },
   };
   assert.deepEqual(ids(selectTomorrowPlan(tasks, "r", date, {
-    [date]: { ...record(["later"]), date }, [planDate]: otherRecord,
+    ["2026-11-19"]: fixedRecord(["later"], "2026-11-19"), [planDate]: otherRecord,
   }, [], []).tasks), ["progress", "early", "middle"]);
 });
 
 test("候補がなければ予定も空になる", () => {
-  const plan = selectTomorrowPlan([task("done", { status: "done" })], "r", date, { [planDate]: record(["done"]) }, [], []);
+  const plan = selectTomorrowPlan([task("done", { status: "done" })], "r", date, { [planDate]: fixedRecord(["done"], planDate) }, [], []);
   assert.deepEqual(plan.tasks, []);
   assert.deepEqual(plan.candidates, []);
 });
@@ -243,3 +243,14 @@ test("未確定のきょうは前営業日の持ち越しを加え、確定後�
     assert.deepEqual(ids(fixed.planned), selected);
   }
 });
+
+for (const selected of [undefined, ["early"]]) {
+  test(`あしたの朝会の列は本人の選択に使わず、予定が未定義なら自動3件と持ち越しを返す（${JSON.stringify(selected)}）`, () => {
+    const next = record(["middle"]);
+    if (selected !== undefined) next.resourcePlans.r.planTaskIds = selected;
+    const records = { [date]: fixedRecord(["later", "child"]), [planDate]: next };
+    const plan = selectTomorrowPlan(tasks, "r", date, records, [], []);
+    assert.deepEqual(ids(plan.tasks), selected ?? ["progress", "early", "middle", "later", "child"]);
+    assert.deepEqual(plan.carryIds, ["later", "child"]);
+  });
+}

@@ -500,7 +500,7 @@ function TodayWorkspace({ resourceId, onSwitchPerson }: { resourceId: string; on
                   if (event.target.checked) selected.add(task.id);
                   else selected.delete(task.id);
                   const ids = tomorrowPlanIds(plan.candidates, selected, plan.candidates.filter(task => plan.carryIds.includes(task.id)));
-                  setTomorrowPlan(useStore.getState(), resourceId, plan.date, ids);
+                  setTomorrowPlan(useStore.getState(), resourceId, plan.date, ids, plan.tasks.map(task => task.id));
                   setNotice("あしたの予定を記録しました。");
                 }} />
                 <span>{task.name}{plan.carryIds.includes(task.id) &&
