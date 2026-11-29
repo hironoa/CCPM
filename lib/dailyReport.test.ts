@@ -187,3 +187,9 @@ test("日報のあしたの予定は進行中と先頭3件を残し、手をつ�
   }));
   assert.equal(report.split("■ あしたの予定\n")[1].split("\n■")[0], "・active（残り 16 時間）\n・a\n・b\n・carry");
 });
+
+test("作業なしの0時間記録は日報の勤怠を変えない", () => {
+  const base = input({ tasks: [task("a")], dailyLogs: [{ id: "l", taskId: "a", resourceId: "r", date: "2026-11-30", hours: 4 }],
+    resources: [{ id: "r", name: "高橋", capacity: 8, monthlyHourLimit: 140 }] });
+  assert.equal(buildDailyReport({ ...base, nonTaskLogs: [{ id: "n", resourceId: "r", date: "2026-11-30", hours: 0, noWork: true }] }), buildDailyReport(base));
+});

@@ -9,8 +9,9 @@ import { resolveDurationDraft } from "@/lib/durationInput";
 import { buildDailyReport, commentsForDate } from "@/lib/dailyReport";
 import { ensureTodayPlanFixed, setTodayPlan, changeTodayTaskStatus, setTomorrowPlan, updateTodayDailyLog } from "@/lib/todayActions";
 import { formatWorkAmount, REMAINING_INCREASE_REASONS, remainingIncreaseOn } from "@/lib/meetingAgenda";
+import { missingResultDates } from "@/lib/missingResults";
 import { monthlyWorkSummary, formatTodayWorkHours } from "@/lib/workHours";
-import { selectTodayPlan, selectTomorrowPlan, tomorrowPlanIds, selectNextInputTask, hasTodayInput, todayInputStatus, selectTodayWorkspaceTasks, ownLeafTasks, parseLocalDate, progressMessage, remainingForDate, selectCompletedTodayTasks, selectTodayTasks, toLocalDateStr } from "@/lib/todayTasks";
+import { hasNewerStatusLog, selectTodayPlan, selectTomorrowPlan, tomorrowPlanIds, selectNextInputTask, hasTodayInput, todayInputStatus, selectTodayWorkspaceTasks, ownLeafTasks, parseLocalDate, progressMessage, remainingForDate, selectCompletedTodayTasks, selectTodayTasks, toLocalDateStr } from "@/lib/todayTasks";
 
 const inputClass = "w-full min-w-0 rounded-md border border-slate-300 bg-white px-3 py-2 text-slate-800 outline-none focus:border-blue-600";
 const primaryButton = "rounded-md bg-blue-600 px-4 py-2 text-white hover:bg-blue-700";
@@ -146,6 +147,8 @@ function TaskEditor({ task, date, resourceId, waiting, primary, onNotice, onComp
   const isDone = task.status === "done";
   const increase = isDone ? null : remainingIncreaseOn(task, date, dailyLogs, taskStatusLogs);
   const quantityFinished = task.quantityTotal !== undefined && done >= task.quantityTotal;
+  const newerStatus = hasNewerStatusLog(task.id, date, taskStatusLogs);
+  const recordedDay = parseLocalDate(date);
   const remaining = remainingForDate(task, date, dailyLogs, taskStatusLogs);
   const logs = dailyLogs.filter(log => log.taskId === task.id && log.date === date && log.resourceId === resourceId);
   const hours = logs.length ? logs.reduce((sum, log) => sum + log.hours, 0) : undefined;
@@ -237,9 +240,11 @@ function TaskEditor({ task, date, resourceId, waiting, primary, onNotice, onComp
           onCommit={value => { onBeforeInput?.(); useStore.getState().updateTask(task.id, { quantityTotal: value }); }} />
       </>}
     </div>}
-    {(!isDone && task.quantityTotal === undefined || task.quantityTotal !== undefined && showRemaining && !quantityFinished) && <div className="space-y-3">
-      <DurationField label="あとどれくらいで終わりそうですか" value={remaining} taskId={task.id}
+    {task.quantityTotal === undefined && newerStatus && <p className="text-xs text-slate-500">残りは、もっと新しい日に記録してあります。この日は時間だけ入れてください。</p>}
+    {(!isDone && task.quantityTotal === undefined && !newerStatus || task.quantityTotal !== undefined && showRemaining && !quantityFinished) && <div className="space-y-3">
+      <DurationField label={pastDate && task.quantityTotal === undefined ? "いま、あとどれくらいで終わりそうですか" : "あとどれくらいで終わりそうですか"} value={remaining} taskId={task.id}
         field="remainingDuration" hoursPerDay={workingHoursPerDay} commitUnchanged={task.quantityTotal !== undefined && task.remainingOverridden !== true} onCommit={saveRemaining} />
+      {pastDate && task.quantityTotal === undefined && <p className="text-xs text-slate-500">{recordedDay.getMonth() + 1}/{recordedDay.getDate()} の日付で記録します。</p>}
       <div className="flex flex-wrap gap-4 text-sm">
         {[0.5, 1, 2, 3].map(days => <button key={days} type="button" className={textButton}
           onClick={() => saveRemaining(days * workingHoursPerDay)}>{days === 0.5 ? "半日" : `${days}日`}</button>)}
@@ -255,7 +260,7 @@ function TaskEditor({ task, date, resourceId, waiting, primary, onNotice, onComp
       <p className="text-xs text-slate-500">{increase.reason ? "あしたの朝会で、この理由が読み上げられます。" : "選んだ理由は、あしたの朝会でリーダーが対策を決める手がかりになります。"}</p>
     </div>}
     <div className="border-t border-slate-200 pt-5">
-      <DurationField autoFocus={isDone} label="きょうかけた時間" value={hours} taskId={task.id} field="actualDuration"
+      <DurationField autoFocus={isDone} label={pastDate ? "この日にかけた時間" : "きょうかけた時間"} value={hours} taskId={task.id} field="actualDuration"
         logIds={logs.map(log => log.id).join(",")} hoursPerDay={workingHoursPerDay}
         onCommit={value => {
           onBeforeInput?.();
@@ -326,7 +331,8 @@ function TaskEditor({ task, date, resourceId, waiting, primary, onNotice, onComp
 function NonTaskHoursField({ resourceId, date }: { resourceId: string; date: string }) {
   const logs = useStore(state => state.nonTaskLogs);
   const setNonTaskHours = useStore(state => state.setNonTaskHours);
-  const value = logs.find(log => log.resourceId === resourceId && log.date === date)?.hours;
+  const log = logs.find(log => log.resourceId === resourceId && log.date === date);
+  const value = log?.noWork ? undefined : log?.hours;
   const [draft, setDraft] = useState<string | null>(null);
   const cancelled = useRef(false);
   const [saved, setSaved] = useState(false);
@@ -364,6 +370,7 @@ function TodayWorkspace({ resourceId, onSwitchPerson }: { resourceId: string; on
   const [showAllNext, setShowAllNext] = useState(false);
   const [showAllToday, setShowAllToday] = useState(false);
   const [showAllTomorrow, setShowAllTomorrow] = useState(false);
+  const [showAllMissing, setShowAllMissing] = useState(false);
   const [notice, setNoticeState] = useState({ text: "", revision: undoRevision });
   const setNotice = (text: string) => setNoticeState({ text, revision: useStore.getState().undoRevision });
   const [copyMessage, setCopyMessage] = useState("");
@@ -404,13 +411,17 @@ function TodayWorkspace({ resourceId, onSwitchPerson }: { resourceId: string; on
   const report = buildDailyReport({ date, resourceId, resourceName: resources.find(resource => resource.id === resourceId)?.name ?? "", tasks, dailyLogs, taskStatusLogs, dailyScrumRecords, nonTaskLogs, resources });
   const resource = resources.find(item => item.id === resourceId);
   const summary = resource ? monthlyWorkSummary({ resource, date, tasks, dailyLogs, nonTaskLogs }) : null;
+  const missingDates = missingResultDates({ resourceId, today, projectStartDate: store.projectStartDate, tasks, dailyLogs, nonTaskLogs });
+  const noWork = nonTaskLogs.some(log => log.resourceId === resourceId && log.date === date && log.noWork);
+  const goToDate = (value: string) => {
+    if (value > toLocalDateStr(new Date())) return;
+    setPinnedId(selectTodayTasks(useStore.getState().tasks, resourceId).active[0]?.id ?? null);
+    setDate(value); setExpanded(null); setShowAllNext(false); setShowAllTomorrow(false); setShowAllToday(false); setShowAllMissing(false); setNotice(""); setCopyMessage("");
+  };
   const moveDate = (direction: number) => {
     const nextDate = parseLocalDate(date);
     nextDate.setDate(nextDate.getDate() + direction);
-    const value = toLocalDateStr(nextDate);
-    if (value > toLocalDateStr(new Date())) return;
-    setPinnedId(selectTodayTasks(useStore.getState().tasks, resourceId).active[0]?.id ?? null);
-    setDate(value); setExpanded(null); setShowAllNext(false); setShowAllTomorrow(false); setShowAllToday(false); setNotice(""); setCopyMessage("");
+    goToDate(toLocalDateStr(nextDate));
   };
   const editor = (task: Task) => <TaskEditor key={`${task.id}:${date}:${undoRevision}`} task={task} date={date} resourceId={resourceId}
     pastDate={date < today} onBeforeInput={beforeInput}
@@ -432,6 +443,22 @@ function TodayWorkspace({ resourceId, onSwitchPerson }: { resourceId: string; on
     </div>
     {date < today && <p className="text-sm text-slate-500">過去の日を表示しています。作業の状態とあしたの予定は、いまの内容です。</p>}
     {notice.text && notice.revision === undoRevision && <p role="status" className="text-sm text-blue-700">{notice.text}</p>}
+    {missingDates.length > 0 && <div>
+      <p className="text-sm text-slate-700">実績がまだの日が {missingDates.length} 日あります。日付を選ぶと、その日の入力に移ります。</p>
+      <ul className="mt-2 space-y-2 text-sm">{(showAllMissing ? missingDates : missingDates.slice(0, 5)).map(day => {
+        const missingDay = parseLocalDate(day);
+        const label = `${missingDay.getMonth() + 1}/${missingDay.getDate()}`;
+        return <li key={day} className="flex flex-wrap gap-4">
+          <button type="button" className={textButton} onClick={() => goToDate(day)}>{label}（{["日", "月", "火", "水", "木", "金", "土"][missingDay.getDay()]}）</button>
+          <button type="button" className={textButton} onClick={() => {
+            store.setNoWorkDay(resourceId, day, true);
+            setNotice(`${label} を作業なしにしました。上部の「元に戻す」で戻せます。`);
+          }}>この日は作業なし</button>
+        </li>;
+      })}</ul>
+      {missingDates.length > 5 && <button type="button" className={cn(textButton, "mt-2 text-sm")} aria-expanded={showAllMissing}
+        onClick={() => setShowAllMissing(value => !value)}>{showAllMissing ? "畳む" : `ほか ${missingDates.length - 5} 日を表示`}</button>}
+    </div>}
     <div className="grid min-w-0 grid-cols-1 gap-8 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
       <div className="min-w-0 space-y-6">
         {inputStatus && <p role="status" className="text-sm text-slate-600">{inputStatus}</p>}
@@ -534,6 +561,9 @@ function TodayWorkspace({ resourceId, onSwitchPerson }: { resourceId: string; on
         </section>}
         <section className="space-y-3 border-t border-slate-200 pt-5">
           <NonTaskHoursField key={`${resourceId}:${date}:${undoRevision}`} resourceId={resourceId} date={date} />
+          {noWork && <p className="text-sm text-slate-700">この日は作業なしと記録されています。
+            <button type="button" className={cn(textButton, "ml-3")} onClick={() => store.setNoWorkDay(resourceId, date, false)}>取り消す</button>
+          </p>}
           {summary && <p className={cn("text-sm text-slate-700", summary.atRisk && "text-amber-600", summary.exceeded && "text-red-600")}>
             {formatTodayWorkHours(summary)}
           </p>}

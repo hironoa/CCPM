@@ -52,3 +52,14 @@ test("きょうと朝会の文を組み立てる", () => {
   assert.equal(formatMeetingWorkHours("鈴木", { ...summary("2026-11-20", 132), perDayAllowance: 2 }), "鈴木さん：今月 132.0 / 140 時間。このままだと上限を超えます（1日あたり2.0時間まで）。");
   assert.equal(formatMeetingWorkHours("鈴木", summary("2026-11-20", 143)), "鈴木さん：今月 143.0 / 140 時間。上限を3.0時間超えています。");
 });
+
+test("作業なし0時間は日次・月次合計と朝会の文を変えない", () => {
+  const date = "2026-11-20";
+  const dailyLogs = [log(date, 4)];
+  const noWork: NonTaskLog[] = [{ ...other(date, 0), noWork: true }, { ...other("2026-11-19", 0), noWork: true }];
+  assert.equal(workedHoursOn("r", date, tasks, dailyLogs, noWork), 4);
+  const before = monthlyWorkSummary({ resource, date, tasks, dailyLogs, nonTaskLogs: [] })!;
+  const after = monthlyWorkSummary({ resource, date, tasks, dailyLogs, nonTaskLogs: noWork })!;
+  assert.deepEqual(after, before);
+  assert.equal(formatMeetingWorkHours("鈴木", after), formatMeetingWorkHours("鈴木", before));
+});
