@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
 import { endUndoGroup, useStore } from "./store.ts";
-import { changeTodayTaskStatus, setTomorrowPlan, updateTodayDailyLog } from "./todayActions.ts";
+import { ensureTodayPlanFixed, setTodayPlan, changeTodayTaskStatus, setTomorrowPlan, updateTodayDailyLog } from "./todayActions.ts";
 import { nextWorkingDate, selectCompletedTodayTasks, selectTomorrowPlan, tomorrowPlanIds } from "./todayTasks.ts";
 import { buildDailyReport } from "./dailyReport.ts";
 import type { Task } from "./types.ts";
@@ -187,6 +187,7 @@ test("あしたの予定は次の営業日に書き、保留・他人の予定�
   setTomorrowPlan(useStore.getState(), "r", planDate, ["b"]);
   const state = useStore.getState();
   assert.equal(planDate, "2026-11-24");
+  assert.deepEqual(state.dailyScrumRecords[planDate].resourcePlans.r.planTaskIds, ["b"]);
   assert.deepEqual(state.dailyScrumRecords[planDate].resourcePlans.r.plannedTaskIds, ["b"]);
   assert.equal(state.dailyScrumRecords[planDate].resourcePlans.r.blockedTaskIds, blocked);
   assert.equal(state.dailyScrumRecords[planDate].resourcePlans.other, other);
@@ -201,7 +202,7 @@ test("あしたの記録がなければ作成し、自動で入った保留を�
   useStore.setState({ tasks: [task(), task({ id: "held", status: "on_hold" })] });
   setTomorrowPlan(useStore.getState(), "r", planDate, ["a"]);
   assert.deepEqual(useStore.getState().dailyScrumRecords[planDate].resourcePlans.r, {
-    plannedTaskIds: ["a"], blockedTaskIds: ["held"],
+    planTaskIds: ["a"], plannedTaskIds: ["a"], blockedTaskIds: ["held"],
   });
 });
 
@@ -223,7 +224,76 @@ test("担当者の予定がなければ空の保留一覧で作り、全解除�
   useStore.setState({ dailyScrumRecords: { [planDate]: { date: planDate, resourcePlans: {}, goals: {} } } });
   setTomorrowPlan(useStore.getState(), "r", planDate, []);
   const state = useStore.getState();
-  assert.deepEqual(state.dailyScrumRecords[planDate].resourcePlans.r, { plannedTaskIds: [], blockedTaskIds: [] });
+  assert.deepEqual(state.dailyScrumRecords[planDate].resourcePlans.r, { planTaskIds: [], plannedTaskIds: [], blockedTaskIds: [] });
   const report = buildDailyReport({ ...state, date, resourceId: "r", resourceName: "高橋" });
   assert.equal(report.split("■ あしたの予定\n")[1].split("\n■")[0], "・作業");
+});
+
+test("きょうの予定は完了・保留を保持し、朝会には未完了・保留以外を出す。Undoは1手", async () => {
+  useStore.setState({ tasks: [task(), task({ id: "done", status: "done" }), task({ id: "held", status: "on_hold" })] });
+  useStore.getState().getOrCreateDailyScrumRecord(date);
+  await Promise.resolve(); endUndoGroup();
+  setTodayPlan(useStore.getState(), "r", date, ["done", "a", "held"], ["a"]);
+  assert.deepEqual(useStore.getState().dailyScrumRecords[date].resourcePlans.r, {
+    planTaskIds: ["done", "a", "held"], plannedTaskIds: ["a"], blockedTaskIds: ["held"],
+  });
+  await Promise.resolve();
+  useStore.getState().undo();
+  assert.equal(useStore.getState().dailyScrumRecords[date].resourcePlans.r.planTaskIds, undefined);
+});
+
+for (const { name, previous, selected, expected } of [
+  { name: "予定にない進行中の作業を残す", previous: ["a"], selected: ["a"], expected: ["outside", "a"] },
+  { name: "外した予定だけを列から消す", previous: ["a"], selected: [], expected: ["outside"] },
+  { name: "新しくチェックした作業を末尾に重複なく足す", previous: ["a"], selected: ["new", "a", "new"], expected: ["outside", "a", "new"] },
+  { name: "新しく選んだ完了・保留を列に足さない", previous: ["a"], selected: ["a", "done", "held"], expected: ["outside", "a"] },
+]) {
+  test(`きょうの予定の差分更新は${name}`, () => {
+    const blocked = ["held"];
+    useStore.setState({ tasks: [task(), task({ id: "outside", status: "in_progress" }), task({ id: "new" }),
+      task({ id: "done", status: "done" }), task({ id: "held", status: "on_hold" })],
+      dailyScrumRecords: { [date]: { date, goals: {}, resourcePlans: {
+        r: { planTaskIds: previous, plannedTaskIds: ["outside", "a"], blockedTaskIds: blocked },
+      } } },
+    });
+    setTodayPlan(useStore.getState(), "r", date, selected, previous);
+    const plan = useStore.getState().dailyScrumRecords[date].resourcePlans.r;
+    assert.deepEqual(plan.planTaskIds, selected);
+    assert.deepEqual(plan.plannedTaskIds, expected);
+    assert.equal(plan.blockedTaskIds, blocked);
+  });
+}
+
+for (const saved of [undefined, [], ["saved"]]) {
+  test(`予定の確定は未定義のときだけ行う（${JSON.stringify(saved)}）`, () => {
+    useStore.setState({ tasks: [task(), task({ id: "done", status: "done" }), task({ id: "held", status: "on_hold" })] });
+    useStore.getState().updateDailyScrumPlan(date, "r", ["board"], ["blocked"]);
+    if (saved !== undefined) useStore.getState().setDailyPlanTaskIds(date, "r", saved);
+    ensureTodayPlanFixed(useStore.getState(), "r", date, ["a", "done", "held"]);
+    assert.deepEqual(useStore.getState().dailyScrumRecords[date].resourcePlans.r, {
+      planTaskIds: saved ?? ["a", "done", "held"],
+      plannedTaskIds: saved === undefined ? ["board", "a"] : ["board"], blockedTaskIds: ["blocked"],
+    });
+  });
+}
+
+test("最初の入力による確定と状態変更はUndo1手で戻り、状態変更でも予定は残る", async () => {
+  useStore.getState().getOrCreateDailyScrumRecord(date);
+  useStore.getState().updateDailyScrumPlan(date, "r", ["board"], ["blocked"]);
+  await Promise.resolve(); endUndoGroup();
+  ensureTodayPlanFixed(useStore.getState(), "r", date, ["a"]);
+  assert.deepEqual(useStore.getState().dailyScrumRecords[date].resourcePlans.r.plannedTaskIds, ["board", "a"]);
+  changeTodayTaskStatus(useStore.getState(), "a", date, "in_progress");
+  assert.deepEqual(useStore.getState().dailyScrumRecords[date].resourcePlans.r.planTaskIds, ["a"]);
+  await Promise.resolve();
+  useStore.getState().undo();
+  assert.equal(useStore.getState().tasks[0].status, "todo");
+  assert.equal(useStore.getState().dailyScrumRecords[date].resourcePlans.r.planTaskIds, undefined);
+  assert.deepEqual(useStore.getState().dailyScrumRecords[date].resourcePlans.r.plannedTaskIds, ["board"]);
+  assert.deepEqual(useStore.getState().dailyScrumRecords[date].resourcePlans.r.blockedTaskIds, ["blocked"]);
+  for (const status of ["in_progress", "on_hold", "done"] as const) {
+    ensureTodayPlanFixed(useStore.getState(), "r", date, ["a"]);
+    changeTodayTaskStatus(useStore.getState(), "a", date, status);
+    assert.deepEqual(useStore.getState().dailyScrumRecords[date].resourcePlans.r.planTaskIds, ["a"]);
+  }
 });

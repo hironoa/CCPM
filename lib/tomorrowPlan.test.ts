@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { DailyScrumRecord, Task } from "./types.ts";
-import { nextWorkingDate, selectTomorrowPlan, tomorrowPlanIds } from "./todayTasks.ts";
+import { selectTodayPlan, nextWorkingDate, selectTomorrowPlan, tomorrowPlanIds } from "./todayTasks.ts";
 
 const date = "2026-11-20";
 const planDate = "2026-11-24";
@@ -91,4 +91,78 @@ test("候補がなければ予定も空になる", () => {
   const plan = selectTomorrowPlan([task("done", { status: "done" })], "r", date, { [planDate]: record(["done"]) });
   assert.deepEqual(plan.tasks, []);
   assert.deepEqual(plan.candidates, []);
+});
+
+test("未確定のきょうは自動3件、予定外は空で候補は既存の順", () => {
+  const plan = selectTodayPlan(tasks, "r", date, {}, [], []);
+  assert.equal(plan.fixed, false);
+  assert.deepEqual(ids(plan.planned), ["progress", "early", "middle"]);
+  assert.deepEqual(plan.unplanned, []);
+  assert.deepEqual(ids(plan.candidates), ["progress", "early", "middle", "later", "child"]);
+});
+
+test("確定した予定は完了・保留も保存順に残し、対象外と重複を除く", () => {
+  const saved = record([]);
+  saved.resourcePlans.r.planTaskIds = ["done", "hold", "later", "done", "missing", "other", "parent", "buffer"];
+  const plan = selectTodayPlan(tasks, "r", date, { [date]: saved }, [], []);
+  assert.equal(plan.fixed, true);
+  assert.deepEqual(ids(plan.planned), ["done", "hold", "later"]);
+  assert.deepEqual(ids(plan.candidates), ["done", "hold", "later", "progress", "early", "middle", "child"]);
+});
+
+test("空の予定も確定済みとして自動選択に戻さない", () => {
+  const saved = record([]);
+  saved.resourcePlans.r.planTaskIds = [];
+  const plan = selectTodayPlan(tasks, "r", date, { [date]: saved }, [], []);
+  assert.equal(plan.fixed, true);
+  assert.deepEqual(plan.planned, []);
+});
+
+test("予定外は当日の自分の実績か状態ログで選び、朝会の列にあるだけでは出さない", () => {
+  const saved = record(["child", "progress"]);
+  saved.resourcePlans.r.planTaskIds = ["progress"];
+  const plan = selectTodayPlan(tasks, "r", date, { [date]: saved }, [
+    { id: "l1", taskId: "early", resourceId: "r", date, hours: 2 },
+    { id: "l2", taskId: "middle", resourceId: "other", date, hours: 2 },
+    { id: "l3", taskId: "later", resourceId: "r", date: planDate, hours: 2 },
+    { id: "l4", taskId: "other", resourceId: "r", date, hours: 2 },
+  ], [
+    { id: "s1", taskId: "done", date, progress: 100, remainingDuration: 0 },
+    { id: "s2", taskId: "hold", date: planDate, progress: 0, remainingDuration: 8 },
+  ]);
+  assert.deepEqual(ids(plan.unplanned), ["early", "done"]);
+});
+
+test("予定から外した当日完了の作業は候補に残り、予定へ選び直せる", () => {
+  const saved = record([]);
+  saved.resourcePlans.r.planTaskIds = ["done"];
+  const logs = [{ id: "s", taskId: "done", date, progress: 100, remainingDuration: 0 }];
+  const select = () => selectTodayPlan(tasks, "r", date, { [date]: saved }, [], logs);
+  assert.deepEqual(ids(select().planned), ["done"]);
+  saved.resourcePlans.r.planTaskIds = [];
+  assert.deepEqual(ids(select().unplanned), ["done"]);
+  assert.deepEqual(ids(select().candidates), ["progress", "early", "middle", "later", "child", "done"]);
+  saved.resourcePlans.r.planTaskIds = ["done"];
+  assert.deepEqual(ids(select().planned), ["done"]);
+  assert.deepEqual(select().unplanned, []);
+});
+
+test("予定外で時間を入れた保留作業は候補に入り、予定・進行中・予定外を重複させない", () => {
+  const saved = record([]);
+  saved.resourcePlans.r.planTaskIds = ["later", "later"];
+  const logs = ["later", "early", "hold"].map(taskId => ({ id: taskId, taskId, resourceId: "r", date, hours: 2 }));
+  const plan = selectTodayPlan(tasks, "r", date, { [date]: saved }, logs, [
+    { id: "s", taskId: "hold", date, progress: 0, remainingDuration: 8 },
+  ]);
+  assert.deepEqual(ids(plan.unplanned), ["early", "hold"]);
+  assert.deepEqual(ids(plan.candidates), ["later", "progress", "early", "middle", "child", "hold"]);
+  assert.equal(new Set(ids(plan.candidates)).size, plan.candidates.length);
+});
+
+test("未確定なら完了・保留の当日入力があっても候補は変わらない", () => {
+  const logs = ["done", "hold"].map(taskId => ({ id: taskId, taskId, resourceId: "r", date, hours: 2 }));
+  const plan = selectTodayPlan(tasks, "r", date, {}, logs, [
+    { id: "s", taskId: "done", date, progress: 100, remainingDuration: 0 },
+  ]);
+  assert.deepEqual(plan, selectTodayPlan(tasks, "r", date, {}, [], []));
 });

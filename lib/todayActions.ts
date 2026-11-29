@@ -50,10 +50,40 @@ export const updateTodayDailyLog = (
 
 /** あしたの予定を、次の営業日のスクラム記録に書く。保留の一覧は既存の内容を保つ。 */
 export const setTomorrowPlan = (
-  store: Pick<State, "getOrCreateDailyScrumRecord" | "updateDailyScrumPlan">,
+  store: Pick<State, "getOrCreateDailyScrumRecord" | "updateDailyScrumPlan" | "setDailyPlanTaskIds">,
   resourceId: string, planDate: string, taskIds: string[],
 ): void => {
   const record = store.getOrCreateDailyScrumRecord(planDate);
   const blocked = record.resourcePlans[resourceId]?.blockedTaskIds ?? [];
+  store.setDailyPlanTaskIds(planDate, resourceId, taskIds);
   store.updateDailyScrumPlan(planDate, resourceId, taskIds, blocked);
+};
+
+type PlanStore = Pick<State, "tasks" |
+  "getOrCreateDailyScrumRecord" | "updateDailyScrumPlan" | "setDailyPlanTaskIds">;
+
+/** 予定の確定と朝会の列更新を同じ同期イベント内（Undo 1手）で実行する。 */
+export const setTodayPlan = (
+  store: PlanStore, resourceId: string, date: string, taskIds: string[], previousTaskIds: string[],
+): void => {
+  const record = store.getOrCreateDailyScrumRecord(date);
+  const plan = record.resourcePlans[resourceId];
+  const blocked = plan?.blockedTaskIds ?? [];
+  const selectedIds = new Set(taskIds);
+  const removedIds = new Set(previousTaskIds.filter(id => !selectedIds.has(id)));
+  const plannedIds = new Set((plan?.plannedTaskIds ?? []).filter(id => !removedIds.has(id)));
+  const activeIds = new Set(store.tasks.filter(task => task.status !== "done" && task.status !== "on_hold").map(task => task.id));
+  for (const id of taskIds) {
+    if (activeIds.has(id)) plannedIds.add(id);
+  }
+  store.setDailyPlanTaskIds(date, resourceId, taskIds);
+  store.updateDailyScrumPlan(date, resourceId, [...plannedIds], blocked);
+};
+
+export const ensureTodayPlanFixed = (
+  store: PlanStore & Pick<State, "dailyScrumRecords">,
+  resourceId: string, date: string, displayedTaskIds: string[],
+): void => {
+  if (store.dailyScrumRecords[date]?.resourcePlans[resourceId]?.planTaskIds !== undefined) return;
+  setTodayPlan(store, resourceId, date, displayedTaskIds, displayedTaskIds);
 };

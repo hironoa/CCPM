@@ -147,6 +147,8 @@ export interface Countermeasure {
 export interface DailyScrumRecord {
   date: string; // YYYY-MM-DD
   resourcePlans: Record<string, {
+    // 担当者が決めたその日の予定。選び直したときだけ変わり、状態変更では動かない。未定義はまだ決めていない。
+    planTaskIds?: string[];
     plannedTaskIds: string[];
     blockedTaskIds: string[];
   }>;

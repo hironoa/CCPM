@@ -286,6 +286,7 @@ export interface State {
   deleteDailyLog: (id: string) => void;
   getOrCreateDailyScrumRecord: (date: string) => DailyScrumRecord;
   syncDailyScrumRecord: (date: string, today: string) => void;
+  setDailyPlanTaskIds: (date: string, resourceId: string, planTaskIds: string[]) => void;
   updateDailyScrumPlan: (date: string, resourceId: string, plannedTaskIds: string[], blockedTaskIds: string[]) => void;
   updateDailyScrumGoal: (date: string, resourceId: string, taskId: string, goal: string) => void;
   addCountermeasure: (input: { taskId?: string; action: string; owner: string; dueDate?: string; createdDate: string; escalated?: boolean }) => void;
@@ -3288,6 +3289,28 @@ export const useStore = create<State>((rawSet, get): State => {
     get().saveData();
   }),
 
+  setDailyPlanTaskIds: (date, resourceId, planTaskIds) => {
+    set(state => {
+      const record = state.dailyScrumRecords[date] || get().getOrCreateDailyScrumRecord(date);
+      return {
+        dailyScrumRecords: {
+          ...state.dailyScrumRecords,
+          [date]: {
+            ...record,
+            resourcePlans: {
+              ...record.resourcePlans,
+              [resourceId]: {
+                ...(record.resourcePlans[resourceId] ?? { plannedTaskIds: [], blockedTaskIds: [] }),
+                planTaskIds
+              }
+            }
+          }
+        }
+      };
+    });
+    get().saveData();
+  },
+
   updateDailyScrumPlan: (date, resourceId, plannedTaskIds, blockedTaskIds) => {
     set(state => {
       const record = state.dailyScrumRecords[date] || get().getOrCreateDailyScrumRecord(date);
@@ -3299,6 +3322,7 @@ export const useStore = create<State>((rawSet, get): State => {
             resourcePlans: {
               ...record.resourcePlans,
               [resourceId]: {
+                ...record.resourcePlans[resourceId],
                 plannedTaskIds,
                 blockedTaskIds
               }

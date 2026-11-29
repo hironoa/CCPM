@@ -7,10 +7,10 @@ import { resolveTodayResourceId, selectTodayResource } from "@/lib/todayResource
 import { deriveQuantityRemaining, quantityDoneForDate, quantityPace, quantityProgressUpdates } from "@/lib/quantityProgress";
 import { resolveDurationDraft } from "@/lib/durationInput";
 import { buildDailyReport, commentsForDate } from "@/lib/dailyReport";
-import { changeTodayTaskStatus, setTomorrowPlan, updateTodayDailyLog } from "@/lib/todayActions";
+import { ensureTodayPlanFixed, setTodayPlan, changeTodayTaskStatus, setTomorrowPlan, updateTodayDailyLog } from "@/lib/todayActions";
 import { formatWorkAmount, REMAINING_INCREASE_REASONS, remainingIncreaseOn } from "@/lib/meetingAgenda";
 import { monthlyWorkSummary, formatTodayWorkHours } from "@/lib/workHours";
-import { selectTomorrowPlan, tomorrowPlanIds, selectNextInputTask, hasTodayInput, todayInputStatus, selectTodayWorkspaceTasks, ownLeafTasks, parseLocalDate, progressMessage, remainingForDate, selectCompletedTodayTasks, selectTodayTasks, toLocalDateStr } from "@/lib/todayTasks";
+import { selectTodayPlan, selectTomorrowPlan, tomorrowPlanIds, selectNextInputTask, hasTodayInput, todayInputStatus, selectTodayWorkspaceTasks, ownLeafTasks, parseLocalDate, progressMessage, remainingForDate, selectCompletedTodayTasks, selectTodayTasks, toLocalDateStr } from "@/lib/todayTasks";
 
 const inputClass = "w-full min-w-0 rounded-md border border-slate-300 bg-white px-3 py-2 text-slate-800 outline-none focus:border-blue-600";
 const primaryButton = "rounded-md bg-blue-600 px-4 py-2 text-white hover:bg-blue-700";
@@ -123,13 +123,15 @@ function QuantityField({ label, value, suffix, taskId, field, commitUnchanged, o
   </label>;
 }
 
-function TaskEditor({ task, date, resourceId, waiting, primary, onNotice, onCompleted, onPin, onNext, onFinishInput }: {
+function TaskEditor({ task, date, resourceId, waiting, primary, onNotice, onCompleted, onPin, onNext, onFinishInput, onBeforeInput, pastDate }: {
   task: Task; date: string; resourceId: string; waiting: boolean; primary: boolean;
   onNotice: (text: string) => void; onCompleted: (taskId: string) => void;
   onPin?: () => void; onNext?: () => void; onFinishInput?: () => void;
+  onBeforeInput?: () => void; pastDate: boolean;
 }) {
   const store = useStore();
   const { dailyLogs, taskStatusLogs, workingHoursPerDay } = store;
+  const [showInputs, setShowInputs] = useState(false);
   const [showRemaining, setShowRemaining] = useState(false);
   const [progressNotice, setProgressNotice] = useState("");
   const [commentSaved, setCommentSaved] = useState(false);
@@ -147,6 +149,7 @@ function TaskEditor({ task, date, resourceId, waiting, primary, onNotice, onComp
   const remaining = remainingForDate(task, date, dailyLogs, taskStatusLogs);
   const logs = dailyLogs.filter(log => log.taskId === task.id && log.date === date && log.resourceId === resourceId);
   const hours = logs.length ? logs.reduce((sum, log) => sum + log.hours, 0) : undefined;
+  const collapsedInputs = task.status === "todo" && hours === undefined && !pastDate && !showInputs;
   const inputNextPrimary = Boolean(onFinishInput) && hours !== undefined && !quantityFinished;
   const reportProgress = () => {
     const latest = useStore.getState();
@@ -175,12 +178,14 @@ function TaskEditor({ task, date, resourceId, waiting, primary, onNotice, onComp
   const commentGuard = useEditingGuard("task", task.id, "comments");
   const saveRemaining = (value: number) => {
     if (value === remaining && (task.quantityTotal === undefined || task.remainingOverridden === true)) return false;
-    store.updateTask(task.id, { remainingDuration: value, asOfDate: date });
+    onBeforeInput?.();
+    useStore.getState().updateTask(task.id, { remainingDuration: value, asOfDate: date });
     reportProgress();
   };
   const hold = (text: string) => {
     if (!text.trim()) { setReasonError("困っている理由をひとこと入れてください。"); return; }
     reasonEdited.current = false;
+    onBeforeInput?.();
     changeTodayTaskStatus(useStore.getState(), task.id, date, "on_hold", text.trim());
     reasonGuard.end();
     setShowReason(false); setReasonError("");
@@ -188,7 +193,7 @@ function TaskEditor({ task, date, resourceId, waiting, primary, onNotice, onComp
   };
   const saveComment = () => {
     const text = commentDraft.current.trim();
-    if (text) { store.addTaskComment(task.id, text); setCommentSaved(true); }
+    if (text) { onBeforeInput?.(); store.addTaskComment(task.id, text); setCommentSaved(true); }
     commentDraft.current = ""; setComment(""); commentGuard.end();
   };
   return <div className="min-w-0 space-y-6 py-4">
@@ -205,6 +210,8 @@ function TaskEditor({ task, date, resourceId, waiting, primary, onNotice, onComp
       {waiting && task.status === "todo" && <p className="mt-1 text-sm text-slate-500">前の作業待ち</p>}
       {task.status === "on_hold" && <p className="mt-2 text-sm text-slate-600">{task.onHoldReason || "理由は未入力"}</p>}
     </div>
+    {collapsedInputs && <button type="button" className={cn(textButton, "text-sm")} onClick={() => setShowInputs(true)}>時間や残りを入れる</button>}
+    {!collapsedInputs && <>
     {task.quantityTotal !== undefined && <div className="space-y-3">
       <QuantityField label="きょうまでにいくつ終わりましたか" value={done} suffix={`/ ${task.quantityTotal} ${unit}`}
         taskId={task.id} field="quantityDone" commitUnchanged={task.remainingOverridden === true} onCommit={value => {
@@ -213,7 +220,8 @@ function TaskEditor({ task, date, resourceId, waiting, primary, onNotice, onComp
           if (!current) return false;
           const updates = quantityProgressUpdates(current, value, date, latest.taskStatusLogs);
           if (!updates) return false;
-          latest.updateTask(task.id, updates); reportProgress();
+          onBeforeInput?.();
+          useStore.getState().updateTask(task.id, updates); reportProgress();
         }} />
       <p className="text-xs text-slate-500">きのうまで {previousDone} {unit}</p>
       {!isDone && quantityFinished && <p role="status" className="text-sm text-blue-700">全部終わりました。『終わった』を押してください。</p>}
@@ -226,7 +234,7 @@ function TaskEditor({ task, date, resourceId, waiting, primary, onNotice, onComp
       {done > task.quantityTotal && <>
         <p role="alert" className="text-sm text-amber-700">全体の件数より多くなっています。全体の件数を見直してください。</p>
         <QuantityField label="全体の件数" value={task.quantityTotal} suffix={unit} taskId={task.id} field="quantityTotal"
-          onCommit={value => store.updateTask(task.id, { quantityTotal: value })} />
+          onCommit={value => { onBeforeInput?.(); useStore.getState().updateTask(task.id, { quantityTotal: value }); }} />
       </>}
     </div>}
     {(!isDone && task.quantityTotal === undefined || task.quantityTotal !== undefined && showRemaining && !quantityFinished) && <div className="space-y-3">
@@ -242,7 +250,7 @@ function TaskEditor({ task, date, resourceId, waiting, primary, onNotice, onComp
       <div className="flex flex-wrap gap-4 text-sm">
         {REMAINING_INCREASE_REASONS.map(reason => <button key={reason} type="button" aria-pressed={increase.reason === reason}
           className={cn(textButton, increase.reason === reason && "font-bold text-slate-800 underline")}
-          onClick={() => store.setRemainingIncreaseReason(task.id, date, increase.reason === reason ? null : reason)}>{reason}</button>)}
+          onClick={() => { onBeforeInput?.(); store.setRemainingIncreaseReason(task.id, date, increase.reason === reason ? null : reason); }}>{reason}</button>)}
       </div>
       <p className="text-xs text-slate-500">{increase.reason ? "あしたの朝会で、この理由が読み上げられます。" : "選んだ理由は、あしたの朝会でリーダーが対策を決める手がかりになります。"}</p>
     </div>}
@@ -250,19 +258,22 @@ function TaskEditor({ task, date, resourceId, waiting, primary, onNotice, onComp
       <DurationField autoFocus={isDone} label="きょうかけた時間" value={hours} taskId={task.id} field="actualDuration"
         logIds={logs.map(log => log.id).join(",")} hoursPerDay={workingHoursPerDay}
         onCommit={value => {
+          onBeforeInput?.();
           updateTodayDailyLog(useStore.getState, task.id, date, value, logs[0]?.startTime, resourceId);
           reportProgress();
         }} />
     </div>
+    </>}
     {!isDone && progressNotice && <p role="status" className="text-sm text-blue-700">{progressNotice}</p>}
     {isDone ? <button type="button" className={textButton}
-      onClick={() => changeTodayTaskStatus(useStore.getState(), task.id, date, "in_progress")}>終わっていなかった（やり直す）</button>
+      onClick={() => { onBeforeInput?.(); changeTodayTaskStatus(useStore.getState(), task.id, date, "in_progress"); }}>終わっていなかった（やり直す）</button>
       : <div className="flex flex-wrap gap-5 text-sm">
       {task.status === "todo" && <button type="button" className={cn(textButton, primary && !inputNextPrimary && !quantityFinished && primaryButton)}
-        onClick={() => changeTodayTaskStatus(useStore.getState(), task.id, date, "in_progress")}>始める</button>}
+        onClick={() => { onBeforeInput?.(); changeTodayTaskStatus(useStore.getState(), task.id, date, "in_progress"); }}>始める</button>}
       {task.status === "on_hold" && <button type="button" className={cn(textButton, primary && !inputNextPrimary && !quantityFinished && primaryButton)}
-        onClick={() => changeTodayTaskStatus(useStore.getState(), task.id, date, "in_progress")}>再開する</button>}
+        onClick={() => { onBeforeInput?.(); changeTodayTaskStatus(useStore.getState(), task.id, date, "in_progress"); }}>再開する</button>}
       <button type="button" className={cn(textButton, (quantityFinished || primary && !inputNextPrimary && task.status === "in_progress") && primaryButton)} onClick={() => {
+        onBeforeInput?.();
         changeTodayTaskStatus(useStore.getState(), task.id, date, "done");
         onCompleted(task.id);
         onNotice(`「${task.name}」が終わりました。上部の「元に戻す」または入力欄の外で Ctrl+Z で戻せます。`);
@@ -290,7 +301,7 @@ function TaskEditor({ task, date, resourceId, waiting, primary, onNotice, onComp
       {reasonError && <p role="alert" className="text-sm text-red-600">{reasonError}</p>}
       <button type="button" className={textButton} onMouseDown={event => event.preventDefault()} onClick={() => hold(reason)}>理由を記録する</button>
     </div>}
-    <div className="border-t border-slate-200 pt-5">
+    {!collapsedInputs && <div className="border-t border-slate-200 pt-5">
       <label className="block">ひとこと（困りごと、学んだこと、なんでも）
         <textarea rows={2} className={inputClass} value={comment} onFocus={commentGuard.begin}
           onChange={event => { setCommentSaved(false); commentDraft.current = event.target.value; setComment(event.target.value); }}
@@ -304,7 +315,7 @@ function TaskEditor({ task, date, resourceId, waiting, primary, onNotice, onComp
       </label>
       {commentSaved && <p role="status" className="text-xs text-slate-500">記録しました</p>}
       <p className="text-xs text-slate-500">Enter または欄の外を押すと記録します。Shift+Enter で改行できます。コメントは投稿した日の日報に入ります。</p>
-    </div>
+    </div>}
     {!isDone && onNext && (onFinishInput || hours !== undefined) && <div className="border-t border-slate-200 pt-5">
       {onFinishInput ? <button type="button" className={cn(textButton, inputNextPrimary && primaryButton)} onClick={onFinishInput}>入力を終えて次の作業へ</button>
         : hours !== undefined && <p className="text-sm text-slate-500">ほかに入力がまだの作業はありません。</p>}
@@ -351,6 +362,7 @@ function TodayWorkspace({ resourceId, onSwitchPerson }: { resourceId: string; on
   const [date, setDate] = useState(() => toLocalDateStr(new Date()));
   const [expanded, setExpanded] = useState<string | null>(null);
   const [showAllNext, setShowAllNext] = useState(false);
+  const [showAllToday, setShowAllToday] = useState(false);
   const [showAllTomorrow, setShowAllTomorrow] = useState(false);
   const [notice, setNoticeState] = useState({ text: "", revision: undoRevision });
   const setNotice = (text: string) => setNoticeState({ text, revision: useStore.getState().undoRevision });
@@ -366,9 +378,17 @@ function TodayWorkspace({ resourceId, onSwitchPerson }: { resourceId: string; on
       currentSectionRef.current?.scrollIntoView({ block: "start" });
     }
   }, [pinnedId]);
-  const { current, next, blocked, waitingTaskIds } = selectTodayWorkspaceTasks(tasks, resourceId, pinnedId);
+  const { current, next: unsortedNext, blocked, waitingTaskIds } = selectTodayWorkspaceTasks(tasks, resourceId, pinnedId);
   // 対象外・空の固定を解決して保持し、次の並び替えや Undo で対象が戻っても切り替えない。
   if (pinnedId !== (current?.id ?? null)) setPinnedId(current?.id ?? null);
+  const todayPlan = selectTodayPlan(tasks, resourceId, date, dailyScrumRecords, dailyLogs, taskStatusLogs);
+  const todayPlannedIds = new Set(todayPlan.planned.map(task => task.id));
+  const next = [...unsortedNext].sort((a, b) => Number(todayPlannedIds.has(b.id)) - Number(todayPlannedIds.has(a.id)));
+  const collapsedToday = todayPlan.candidates.filter((task, index) => index < 5 || todayPlannedIds.has(task.id));
+  const visibleToday = showAllToday ? todayPlan.candidates : collapsedToday;
+  const beforeInput = () => {
+    if (date === today) ensureTodayPlanFixed(useStore.getState(), resourceId, date, todayPlan.planned.map(task => task.id));
+  };
   const nextInputTask = selectNextInputTask(next, resourceId, date, dailyLogs);
   const inputStatus = todayInputStatus(tasks, resourceId, date, dailyLogs, taskStatusLogs);
   const completed = selectCompletedTodayTasks(tasks, resourceId, date, dailyLogs, taskStatusLogs).filter(task => task.id !== current?.id);
@@ -390,9 +410,10 @@ function TodayWorkspace({ resourceId, onSwitchPerson }: { resourceId: string; on
     const value = toLocalDateStr(nextDate);
     if (value > toLocalDateStr(new Date())) return;
     setPinnedId(selectTodayTasks(useStore.getState().tasks, resourceId).active[0]?.id ?? null);
-    setDate(value); setExpanded(null); setShowAllNext(false); setShowAllTomorrow(false); setNotice(""); setCopyMessage("");
+    setDate(value); setExpanded(null); setShowAllNext(false); setShowAllTomorrow(false); setShowAllToday(false); setNotice(""); setCopyMessage("");
   };
   const editor = (task: Task) => <TaskEditor key={`${task.id}:${date}:${undoRevision}`} task={task} date={date} resourceId={resourceId}
+    pastDate={date < today} onBeforeInput={beforeInput}
     onPin={task.id !== current?.id ? () => { scrollAfterPin.current = true; setPinnedId(task.id); setExpanded(null); } : undefined}
     onNext={task.id === current?.id ? () => { setPinnedId((nextInputTask ?? next[0])?.id ?? null); setExpanded(null); } : undefined}
     onFinishInput={task.id === current?.id && nextInputTask ? () => {
@@ -414,6 +435,34 @@ function TodayWorkspace({ resourceId, onSwitchPerson }: { resourceId: string; on
     <div className="grid min-w-0 grid-cols-1 gap-8 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
       <div className="min-w-0 space-y-6">
         {inputStatus && <p role="status" className="text-sm text-slate-600">{inputStatus}</p>}
+        {date === today && (todayPlan.candidates.length > 0 || todayPlan.unplanned.length > 0) && <section className="border-t border-slate-200 pt-5">
+          <h2 className="mb-3 font-medium">きょうの予定</h2>
+          <p className="text-xs text-slate-500">{todayPlan.fixed
+            ? "きょうやる作業です。変えるときはチェックを直してください。朝会のボードにも出ます。"
+            : "まだ選んでいないので、進行中の作業と、始められる順の候補を出しています。"}</p>
+          <ul className="my-3 space-y-4">
+            {visibleToday.map(task => <li key={task.id} className="min-w-0">
+              <label className="flex items-start gap-2 text-sm break-words">
+                <input type="checkbox" className="mt-1" checked={todayPlannedIds.has(task.id)} onChange={event => {
+                  const selected = new Set(todayPlannedIds);
+                  if (event.target.checked) selected.add(task.id);
+                  else selected.delete(task.id);
+                  setTodayPlan(useStore.getState(), resourceId, date, [...selected], todayPlan.planned.map(task => task.id));
+                  setNotice("きょうの予定を直しました。");
+                }} />
+                <span>{task.name}{(task.status === "done" || task.status === "on_hold") &&
+                  <span className="ml-2 text-xs text-slate-500">{task.status === "done" ? "終わった" : "困っている"}</span>}</span>
+              </label>
+            </li>)}
+          </ul>
+          {todayPlan.candidates.length > collapsedToday.length && <button type="button" className={cn(textButton, "mb-3 text-sm")} aria-expanded={showAllToday}
+            onClick={() => setShowAllToday(value => !value)}>{showAllToday ? "畳む" : `ほか ${todayPlan.candidates.length - collapsedToday.length} 件を表示`}</button>}
+          {todayPlan.unplanned.length > 0 && <div className="mt-3">
+            <h3 className="mb-3 text-sm font-medium">予定になかった作業</h3>
+            <p className="mb-3 text-xs text-slate-500">予定に入れずに時間や状態を入れた作業です。</p>
+            <ul className="space-y-3 text-sm">{todayPlan.unplanned.map(task => <li key={task.id}>{task.name}</li>)}</ul>
+          </div>}
+        </section>}
         <section ref={currentSectionRef} className="border-t border-slate-200 pt-5">
           <h2 className="text-sm text-slate-500">いまやること</h2>
           {current?.status === "todo" && waitingTaskIds.includes(current.id) && <p className="mt-3 text-sm text-slate-500">前の作業が終わるのを待っています</p>}
@@ -467,7 +516,7 @@ function TodayWorkspace({ resourceId, onSwitchPerson }: { resourceId: string; on
             {hasTodayInput(task.id, resourceId, date, dailyLogs) && <span className="ml-2 text-xs text-slate-500">入力済み</span>}
             <p className="text-sm text-slate-500 break-words">{task.onHoldReason || "理由は未入力"}</p>
             {expanded === task.id ? editor(task) : <button type="button" className={cn(textButton, "mt-2 text-sm", primaryTaskId === task.id && primaryButton)}
-              onClick={() => changeTodayTaskStatus(useStore.getState(), task.id, date, "in_progress")}>再開する</button>}
+              onClick={() => { beforeInput(); changeTodayTaskStatus(useStore.getState(), task.id, date, "in_progress"); }}>再開する</button>}
           </li>)}</ul> : <p className="text-sm text-slate-500">いまのところありません。</p>}
         </section>
         {completed.length > 0 && <section className="border-t border-slate-200 pt-5">
