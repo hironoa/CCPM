@@ -45,16 +45,18 @@ export const buildDailyReport = (input: DailyReportInput): string => {
   const plannedIds = new Set(planTaskIds);
   const planned = own.filter(task => plannedIds.has(task.id));
   const touchedIds = new Set([...logs.map(log => log.taskId), ...updatedIds]);
-  const finished = planned.filter(task => completedIds.has(task.id));
-  const continued = planned.filter(task => !completedIds.has(task.id) && touchedIds.has(task.id));
-  const carried = planned.filter(task => !completedIds.has(task.id) && !touchedIds.has(task.id));
+  const finishedOnDate = (task: Task) => completedIds.has(task.id)
+    || touchedIds.has(task.id) && task.status === "done" && remaining(task) === 0;
+  const finished = planned.filter(finishedOnDate);
+  const continued = planned.filter(task => !finishedOnDate(task) && touchedIds.has(task.id));
+  const carried = planned.filter(task => !finishedOnDate(task) && !touchedIds.has(task.id));
   const planLines = planned.length ? [
     `・${planned.length} 件：終わった ${finished.length}、続き ${continued.length}、持ち越し ${carried.length}`,
     ...(carried.length ? [`・持ち越し：${carried.map(task => task.name).join("、")}`] : []),
   ] : ["・予定なし"];
   const workLines = worked.map(task => {
     const unplanned = planTaskIds !== undefined && !plannedIds.has(task.id) ? "（予定になかった作業）" : "";
-    const detail = completedIds.has(task.id) || task.status === "done" && remaining(task) === 0
+    const detail = finishedOnDate(task)
       ? "完了"
       : `残り ${remaining(task)} 時間（${blockedIds.includes(task.id) ? "保留" : labels[task.status]}）`;
     if (task.quantityTotal !== undefined) {

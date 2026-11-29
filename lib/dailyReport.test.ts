@@ -136,6 +136,25 @@ test("確定予定は自分の末端作業だけを3区分で数え、持ち越�
   assert.match(report, /■ きょうの予定\n・3 件：終わった 1、続き 1、持ち越し 1\n・持ち越し：画面設計書のレビュー\n■ きょうの作業/);
 });
 
+test("完了ログがなくても当日の実績で見積もりを使い切った予定は終わったに数える", () => {
+  const report = buildDailyReport(plannedInput(["a"], {
+    tasks: [task("a", { status: "done", progress: 100, remainingDuration: 0 })],
+    dailyLogs: [{ id: "l", taskId: "a", resourceId: "r", date: "2026-11-30", hours: 16 }],
+  }));
+  assert.match(report, /■ きょうの予定\n・1 件：終わった 1、続き 0、持ち越し 0\n■ きょうの作業\n・a：16.0 時間、完了/);
+});
+
+test("別の日に完了し当日に手をつけていない予定は持ち越しのままにする", () => {
+  for (const completedDate of ["2026-11-29", "2026-12-01"]) {
+    const report = buildDailyReport(plannedInput(["a"], {
+      tasks: [task("a", { status: "done", progress: 100, remainingDuration: 0 })],
+      dailyLogs: [{ id: "l", taskId: "a", resourceId: "r", date: completedDate, hours: 16 }],
+      taskStatusLogs: [{ id: "s", taskId: "a", date: completedDate, progress: 100, remainingDuration: 0 }],
+    }));
+    assert.match(report, /■ きょうの予定\n・1 件：終わった 0、続き 0、持ち越し 1\n・持ち越し：a\n■ きょうの作業\n・なし/);
+  }
+});
+
 test("状態ログだけでも続きになり、持ち越し0件では名前の行を出さない", () => {
   const report = buildDailyReport(plannedInput(["a"], {
     tasks: [task("a")], taskStatusLogs: [{ id: "s", taskId: "a", date: "2026-11-30", progress: 10, remainingDuration: 12 }],
