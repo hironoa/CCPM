@@ -55,3 +55,27 @@ export const progressMessage = (estimate: number, actual: number, remaining: num
     ? `見積もりより約${format(excess)}時間多くかかる見込みです。`
     : `予定どおりです。あと約${format(remaining / hoursPerDay)}日で終わる見込みです。`;
 };
+
+/** 画面内の固定を優先し、対象外になった場合だけ先頭へ戻す。 */
+export const selectTodayWorkspaceTasks = (tasks: Task[], resourceId: string, pinnedId: string | null) => {
+  const selection = selectTodayTasks(tasks, resourceId);
+  const current = ownLeafTasks(tasks, resourceId).find(task => task.id === pinnedId) ?? selection.active[0];
+  const next = selection.active.filter(task => task.id !== current?.id);
+  return { ...selection, current, next, blocked: selection.blocked.filter(task => task.id !== current?.id) };
+};
+
+export const hasTodayInput = (taskId: string, resourceId: string, date: string, dailyLogs: DailyLog[]): boolean =>
+  dailyLogs.some(log => log.taskId === taskId && log.resourceId === resourceId && log.date === date);
+
+/** 進行中と選択日に完了した自分の末端作業について、時間の記入状況を返す。 */
+export const todayInputStatus = (
+  tasks: Task[], resourceId: string, date: string, dailyLogs: DailyLog[], statusLogs: TaskStatusLog[],
+): string => {
+  const completedIds = new Set(selectCompletedTodayTasks(tasks, resourceId, date, dailyLogs, statusLogs).map(task => task.id));
+  const targets = ownLeafTasks(tasks, resourceId).filter(task => task.status === "in_progress" || completedIds.has(task.id));
+  if (!targets.length) return "";
+  const missing = targets.filter(task => !hasTodayInput(task.id, resourceId, date, dailyLogs));
+  return missing.length
+    ? `かけた時間がまだの作業が ${missing.length} 件あります：${missing.map(task => task.name).join("、")}`
+    : "きょうの入力はそろっています。日報をコピーできます。";
+};
