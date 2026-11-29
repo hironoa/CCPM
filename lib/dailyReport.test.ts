@@ -193,3 +193,44 @@ test("作業なしの0時間記録は日報の勤怠を変えない", () => {
     resources: [{ id: "r", name: "高橋", capacity: 8, monthlyHourLimit: 140 }] });
   assert.equal(buildDailyReport({ ...base, nonTaskLogs: [{ id: "n", resourceId: "r", date: "2026-11-30", hours: 0, noWork: true }] }), buildDailyReport(base));
 });
+
+test("あしたの予定は次の営業日の目標を末尾に付け、目標の無い行は変えない", () => {
+  const report = buildDailyReport(input({ date: "2026-11-27", tasks: [
+    task("a", { name: "ログイン画面の実装", status: "in_progress", remainingDuration: 8 }), task("b"),
+  ], dailyScrumRecords: {
+    "2026-11-27": { date: "2026-11-27", resourcePlans: {}, goals: { "r-a": "きょうの分" } },
+    "2026-11-30": { date: "2026-11-30", resourcePlans: {}, goals: { "r-a": " 単体テストまで ", "other-b": "別の担当" } },
+  } }));
+  assert.equal(report.split("■ あしたの予定\n")[1].split("\n■")[0], "・ログイン画面の実装（残り 8 時間）：単体テストまで\n・b");
+});
+
+test("きょうの目標は件数と持ち越しのあとにplannedの順で出し、予定外は出さない", () => {
+  const data = plannedInput(["b", "a"], { tasks: [task("a"), task("b"), task("c")] });
+  data.dailyScrumRecords[data.date].goals = { "r-b": "後半まで", "r-a": " 前半まで ", "r-c": "予定外", "other-a": "他人" };
+  const report = buildDailyReport(data);
+  assert.equal(report.split("■ きょうの予定\n")[1].split("\n■")[0],
+    "・2 件：終わった 0、続き 0、持ち越し 2\n・持ち越し：a、b\n・aの目標：前半まで\n・bの目標：後半まで");
+});
+
+test("予定が未定義なら目標があってもきょうの予定の節を出さない", () => {
+  const report = buildDailyReport(input({ tasks: [task("a")], dailyScrumRecords: {
+    "2026-11-30": { date: "2026-11-30", resourcePlans: {}, goals: { "r-a": "テストまで" } },
+  } }));
+  assert.doesNotMatch(report, /■ きょうの予定|の目標：/);
+});
+
+test("目標が無いデータは既存の日報全文と同じ", () => {
+  const report = buildDailyReport(plannedInput(["a"], { tasks: [task("a")] }));
+  assert.equal(report, `【日報】11/30（月）高橋
+■ きょうの予定
+・1 件：終わった 0、続き 0、持ち越し 1
+・持ち越し：a
+■ きょうの作業
+・なし
+■ あしたの予定
+・a
+■ 困りごと・コメント
+・なし
+■ 勤怠
+・作業時間 0.0 時間`);
+});

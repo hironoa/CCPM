@@ -1,6 +1,11 @@
 import { isWorkingDay } from "./scheduling/calendar.ts";
 import { getTaskPredecessorIds, type DailyLog, type DailyScrumRecord, type Task, type TaskStatusLog } from "./types.ts";
 
+/** デイリースクラムのカードと同じ担当者・作業の目標を読む。 */
+export const taskGoal = (
+  dailyScrumRecords: Record<string, DailyScrumRecord>, date: string, resourceId: string, taskId: string,
+): string => dailyScrumRecords[date]?.goals?.[`${resourceId}-${taskId}`]?.trim() ?? "";
+
 export type TodayScene = "morning" | "work" | "closing";
 
 export const initialTodayScene = (input: {
@@ -153,7 +158,7 @@ export const todayInputStatus = (
   const missing = targets.filter(task => !hasTodayInput(task.id, resourceId, date, dailyLogs));
   return missing.length
     ? `かけた時間がまだの作業が ${missing.length} 件あります：${missing.map(task => task.name).join("、")}`
-    : "きょうの入力はそろっています。日報をコピーできます。";
+    : "きょうの入力はそろっています。「帰る前」で日報をコピーできます。";
 };
 
 /** 状態で動く朝会の列とは別に、担当者が決めた予定と予定外の実績を選ぶ。 */

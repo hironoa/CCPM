@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Task } from "./types.ts";
-import { initialTodayScene, hasNewerStatusLog, ownLeafTasks, progressMessage, remainingForDate, selectCompletedTodayTasks, selectTodayTasks } from "./todayTasks.ts";
+import { taskGoal, initialTodayScene, hasNewerStatusLog, ownLeafTasks, progressMessage, remainingForDate, selectCompletedTodayTasks, selectTodayTasks } from "./todayTasks.ts";
 import { resolveDurationDraft } from "./durationInput.ts";
 
 const task = (id: string, updates: Partial<Task> = {}): Task => ({
@@ -147,4 +147,21 @@ test("最初の場面に帰る前を自動で選ぶことはない", () => {
       assert.notEqual(initialTodayScene({ ...sceneInput, date, planFixed, hasCandidates }), "closing");
     }
   }
+});
+
+const goals = { "2026-11-30": { date: "2026-11-30", resourcePlans: {}, goals: {
+  "r-task-a": "  単体テストまで　", "other-task-a": "レビューまで", "r-empty": "  ",
+} } };
+
+test("目標は担当者-作業のキーで読み、前後の空白を除く", () => {
+  assert.equal(taskGoal(goals, "2026-11-30", "r", "task-a"), "単体テストまで");
+});
+test("日付・作業の目標が無いときと空白だけのときは空文字", () => {
+  assert.equal(taskGoal(goals, "2026-12-01", "r", "task-a"), "");
+  assert.equal(taskGoal(goals, "2026-11-30", "r", "missing"), "");
+  assert.equal(taskGoal(goals, "2026-11-30", "r", "empty"), "");
+});
+test("別の担当者の目標は拾わない", () => {
+  assert.equal(taskGoal(goals, "2026-11-30", "another", "task-a"), "");
+  assert.equal(taskGoal(goals, "2026-11-30", "other", "task-a"), "レビューまで");
 });
