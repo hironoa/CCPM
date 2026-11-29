@@ -392,7 +392,7 @@ function TodayWorkspace({ resourceId, onSwitchPerson }: { resourceId: string; on
   const nextInputTask = selectNextInputTask(next, resourceId, date, dailyLogs);
   const inputStatus = todayInputStatus(tasks, resourceId, date, dailyLogs, taskStatusLogs);
   const completed = selectCompletedTodayTasks(tasks, resourceId, date, dailyLogs, taskStatusLogs).filter(task => task.id !== current?.id);
-  const plan = selectTomorrowPlan(tasks, resourceId, date, dailyScrumRecords);
+  const plan = selectTomorrowPlan(tasks, resourceId, date, dailyScrumRecords, dailyLogs, taskStatusLogs);
   const plannedIds = new Set(plan.tasks.map(task => task.id));
   const collapsedTomorrow = plan.candidates.filter((task, index) => index < 5 || plannedIds.has(task.id));
   const visibleTomorrow = showAllTomorrow ? plan.candidates : collapsedTomorrow;
@@ -439,7 +439,9 @@ function TodayWorkspace({ resourceId, onSwitchPerson }: { resourceId: string; on
           <h2 className="mb-3 font-medium">きょうの予定</h2>
           <p className="text-xs text-slate-500">{todayPlan.fixed
             ? "きょうやる作業です。変えるときはチェックを直してください。朝会のボードにも出ます。"
-            : "まだ選んでいないので、進行中の作業と、始められる順の候補を出しています。"}</p>
+            : todayPlan.carryIds.length > 0
+              ? "まだ選んでいないので、進行中の作業と始められる順の候補に、前の日に手をつけなかった作業を加えて出しています。"
+              : "まだ選んでいないので、進行中の作業と、始められる順の候補を出しています。"}</p>
           <ul className="my-3 space-y-4">
             {visibleToday.map(task => <li key={task.id} className="min-w-0">
               <label className="flex items-start gap-2 text-sm break-words">
@@ -450,7 +452,8 @@ function TodayWorkspace({ resourceId, onSwitchPerson }: { resourceId: string; on
                   setTodayPlan(useStore.getState(), resourceId, date, [...selected], todayPlan.planned.map(task => task.id));
                   setNotice("きょうの予定を直しました。");
                 }} />
-                <span>{task.name}{(task.status === "done" || task.status === "on_hold") &&
+                <span>{task.name}{!todayPlan.fixed && todayPlan.carryIds.includes(task.id) &&
+                  <span className="ml-2 text-xs text-slate-500">前の日の予定から</span>}{(task.status === "done" || task.status === "on_hold") &&
                   <span className="ml-2 text-xs text-slate-500">{task.status === "done" ? "終わった" : "困っている"}</span>}</span>
               </label>
             </li>)}
@@ -496,17 +499,18 @@ function TodayWorkspace({ resourceId, onSwitchPerson }: { resourceId: string; on
                   const selected = new Set(plannedIds);
                   if (event.target.checked) selected.add(task.id);
                   else selected.delete(task.id);
-                  const ids = tomorrowPlanIds(plan.candidates, selected);
-                  setTomorrowPlan(useStore.getState(), resourceId, plan.date, ids);
+                  const ids = tomorrowPlanIds(plan.candidates, selected, plan.candidates.filter(task => plan.carryIds.includes(task.id)));
+                  setTomorrowPlan(useStore.getState(), resourceId, plan.date, ids, plan.tasks.map(task => task.id));
                   setNotice("あしたの予定を記録しました。");
                 }} />
-                {task.name}
+                <span>{task.name}{plan.carryIds.includes(task.id) &&
+                  <span className="ml-2 text-xs text-slate-500">きょうの予定から</span>}</span>
               </label>
             </li>)}
           </ul>
           {plan.candidates.length > collapsedTomorrow.length && <button type="button" className={cn(textButton, "mb-3 text-sm")} aria-expanded={showAllTomorrow}
             onClick={() => setShowAllTomorrow(value => !value)}>{showAllTomorrow ? "畳む" : `ほか ${plan.candidates.length - collapsedTomorrow.length} 件を表示`}</button>}
-          <p className="text-xs text-slate-500">すべて外すと、自動の選び方（進行中と、始められる順の3件）に戻ります。</p>
+          <p className="text-xs text-slate-500">すべて外すと、自動の選び方（進行中と始められる順の3件に、きょう手をつけなかった予定の作業を加えたもの）に戻ります。</p>
         </section>}
         <section className="border-t border-slate-200 pt-5">
           <h2 className="mb-3 font-medium">困っている</h2>

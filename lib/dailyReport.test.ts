@@ -119,3 +119,71 @@ for (const withLimit of [false, true]) for (const withNonTask of [false, true]) 
   const attendance = withNonTask ? "・稼働 7.5 時間（作業 4.0、作業以外 3.5）" : "・作業時間 4.0 時間";
   assert.equal(report.split("■ 勤怠\n")[1], attendance + (withLimit ? `（今月 ${withNonTask ? "7.5" : "4.0"} / 140 時間）` : ""));
 });
+
+const plannedInput = (planTaskIds: string[], updates: Partial<DailyReportInput> = {}): DailyReportInput => input({
+  dailyScrumRecords: { "2026-11-30": {
+    date: "2026-11-30", goals: {}, resourcePlans: { r: { plannedTaskIds: [], blockedTaskIds: [], planTaskIds } },
+  } }, ...updates,
+});
+
+test("確定予定は自分の末端作業だけを3区分で数え、持ち越しの名前を出す", () => {
+  const report = buildDailyReport(plannedInput(["done", "continued", "carry", "other", "parent", "buffer", "missing", "carry"], {
+    tasks: [task("done"), task("continued"), task("carry", { name: "画面設計書のレビュー" }),
+      task("other", { resourceId: "other" }), task("parent"), task("child", { parentId: "parent" }), task("buffer", { type: "feeding_buffer" })],
+    dailyLogs: [{ id: "l", taskId: "continued", resourceId: "r", date: "2026-11-30", hours: 1 }],
+    taskStatusLogs: [{ id: "s", taskId: "done", date: "2026-11-30", progress: 100, remainingDuration: 0 }],
+  }));
+  assert.match(report, /■ きょうの予定\n・3 件：終わった 1、続き 1、持ち越し 1\n・持ち越し：画面設計書のレビュー\n■ きょうの作業/);
+});
+
+test("完了ログがなくても当日の実績で見積もりを使い切った予定は終わったに数える", () => {
+  const report = buildDailyReport(plannedInput(["a"], {
+    tasks: [task("a", { status: "done", progress: 100, remainingDuration: 0 })],
+    dailyLogs: [{ id: "l", taskId: "a", resourceId: "r", date: "2026-11-30", hours: 16 }],
+  }));
+  assert.match(report, /■ きょうの予定\n・1 件：終わった 1、続き 0、持ち越し 0\n■ きょうの作業\n・a：16.0 時間、完了/);
+});
+
+test("別の日に完了し当日に手をつけていない予定は持ち越しのままにする", () => {
+  for (const completedDate of ["2026-11-29", "2026-12-01"]) {
+    const report = buildDailyReport(plannedInput(["a"], {
+      tasks: [task("a", { status: "done", progress: 100, remainingDuration: 0 })],
+      dailyLogs: [{ id: "l", taskId: "a", resourceId: "r", date: completedDate, hours: 16 }],
+      taskStatusLogs: [{ id: "s", taskId: "a", date: completedDate, progress: 100, remainingDuration: 0 }],
+    }));
+    assert.match(report, /■ きょうの予定\n・1 件：終わった 0、続き 0、持ち越し 1\n・持ち越し：a\n■ きょうの作業\n・なし/);
+  }
+});
+
+test("状態ログだけでも続きになり、持ち越し0件では名前の行を出さない", () => {
+  const report = buildDailyReport(plannedInput(["a"], {
+    tasks: [task("a")], taskStatusLogs: [{ id: "s", taskId: "a", date: "2026-11-30", progress: 10, remainingDuration: 12 }],
+  }));
+  assert.match(report, /■ きょうの予定\n・1 件：終わった 0、続き 1、持ち越し 0\n■ きょうの作業/);
+  assert.doesNotMatch(report, /・持ち越し：/);
+});
+
+test("確定した空の予定は予定なしの1行にする", () => {
+  const report = buildDailyReport(plannedInput([], { tasks: [task("a")] }));
+  assert.match(report, /■ きょうの予定\n・予定なし\n■ きょうの作業/);
+});
+
+test("予定外の時間・件数・完了の各作業行の末尾に印を付け、予定内には付けない", () => {
+  const data = {
+    tasks: [task("planned"), task("hours"), task("quantity", { quantityTotal: 10, quantityDone: 2 }),
+      task("done", { status: "done", quantityTotal: 10, quantityDone: 10 })],
+    dailyLogs: ["planned", "hours", "quantity", "done"].map(taskId => ({ id: taskId, taskId, resourceId: "r", date: "2026-11-30", hours: 1 })),
+  };
+  const report = buildDailyReport(plannedInput(["planned"], data));
+  const work = report.split("■ きょうの作業\n")[1].split("\n■")[0].split("\n");
+  assert.equal(work[0], "・planned：1.0 時間、残り 15 時間（未着手）");
+  for (const line of work.slice(1)) assert.ok(line.endsWith("（予定になかった作業）"));
+  assert.doesNotMatch(buildDailyReport(input(data)), /■ きょうの予定|予定になかった作業/);
+});
+
+test("日報のあしたの予定は進行中と先頭3件を残し、手をつけなかった予定も入る", () => {
+  const report = buildDailyReport(plannedInput(["carry"], {
+    tasks: [task("active", { status: "in_progress" }), task("a"), task("b"), task("carry")],
+  }));
+  assert.equal(report.split("■ あしたの予定\n")[1].split("\n■")[0], "・active（残り 16 時間）\n・a\n・b\n・carry");
+});
