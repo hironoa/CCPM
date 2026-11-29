@@ -435,7 +435,7 @@ function TodayWorkspace({ resourceId, onSwitchPerson }: { resourceId: string; on
     <div className="grid min-w-0 grid-cols-1 gap-8 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
       <div className="min-w-0 space-y-6">
         {inputStatus && <p role="status" className="text-sm text-slate-600">{inputStatus}</p>}
-        {date === today && todayPlan.candidates.length > 0 && <section className="border-t border-slate-200 pt-5">
+        {date === today && (todayPlan.candidates.length > 0 || todayPlan.unplanned.length > 0) && <section className="border-t border-slate-200 pt-5">
           <h2 className="mb-3 font-medium">きょうの予定</h2>
           <p className="text-xs text-slate-500">{todayPlan.fixed
             ? "きょうやる作業です。変えるときはチェックを直してください。朝会のボードにも出ます。"
