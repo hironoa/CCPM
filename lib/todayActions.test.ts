@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
 import { endUndoGroup, useStore } from "./store.ts";
 import { changeTodayTaskStatus, setTomorrowPlan, updateTodayDailyLog } from "./todayActions.ts";
-import { nextWorkingDate, selectCompletedTodayTasks } from "./todayTasks.ts";
+import { nextWorkingDate, selectCompletedTodayTasks, selectTomorrowPlan, tomorrowPlanIds } from "./todayTasks.ts";
 import { buildDailyReport } from "./dailyReport.ts";
 import type { Task } from "./types.ts";
 
@@ -203,6 +203,19 @@ test("あしたの記録がなければ作成し、自動で入った保留を�
   assert.deepEqual(useStore.getState().dailyScrumRecords[planDate].resourcePlans.r, {
     plannedTaskIds: ["a"], blockedTaskIds: ["held"],
   });
+});
+
+test("あしたの予定を全解除して保存すると朝会記録と日報の自動3件が一致する", () => {
+  useStore.setState({ tasks: [task(), task({ id: "b" }), task({ id: "c" }), task({ id: "d" })] });
+  const before = useStore.getState();
+  const plan = selectTomorrowPlan(before.tasks, "r", date, before.dailyScrumRecords);
+  setTomorrowPlan(before, "r", plan.date, tomorrowPlanIds(plan.candidates, new Set()));
+  const state = useStore.getState();
+  const selected = selectTomorrowPlan(state.tasks, "r", date, state.dailyScrumRecords);
+  const savedIds = state.dailyScrumRecords[plan.date].resourcePlans.r.plannedTaskIds;
+  assert.equal(plan.date, nextWorkingDate(date));
+  assert.deepEqual(savedIds, ["a", "b", "c"]);
+  assert.deepEqual(savedIds, selected.tasks.map(task => task.id));
 });
 
 test("担当者の予定がなければ空の保留一覧で作り、全解除は日報を自動選択へ戻す", () => {

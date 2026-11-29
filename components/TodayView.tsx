@@ -10,7 +10,7 @@ import { buildDailyReport, commentsForDate } from "@/lib/dailyReport";
 import { changeTodayTaskStatus, setTomorrowPlan, updateTodayDailyLog } from "@/lib/todayActions";
 import { formatWorkAmount, REMAINING_INCREASE_REASONS, remainingIncreaseOn } from "@/lib/meetingAgenda";
 import { monthlyWorkSummary, formatTodayWorkHours } from "@/lib/workHours";
-import { selectTomorrowPlan, selectNextInputTask, hasTodayInput, todayInputStatus, selectTodayWorkspaceTasks, ownLeafTasks, parseLocalDate, progressMessage, remainingForDate, selectCompletedTodayTasks, selectTodayTasks, toLocalDateStr } from "@/lib/todayTasks";
+import { selectTomorrowPlan, tomorrowPlanIds, selectNextInputTask, hasTodayInput, todayInputStatus, selectTodayWorkspaceTasks, ownLeafTasks, parseLocalDate, progressMessage, remainingForDate, selectCompletedTodayTasks, selectTodayTasks, toLocalDateStr } from "@/lib/todayTasks";
 
 const inputClass = "w-full min-w-0 rounded-md border border-slate-300 bg-white px-3 py-2 text-slate-800 outline-none focus:border-blue-600";
 const primaryButton = "rounded-md bg-blue-600 px-4 py-2 text-white hover:bg-blue-700";
@@ -447,7 +447,7 @@ function TodayWorkspace({ resourceId, onSwitchPerson }: { resourceId: string; on
                   const selected = new Set(plannedIds);
                   if (event.target.checked) selected.add(task.id);
                   else selected.delete(task.id);
-                  const ids = plan.candidates.filter(candidate => selected.has(candidate.id)).map(candidate => candidate.id);
+                  const ids = tomorrowPlanIds(plan.candidates, selected);
                   setTomorrowPlan(useStore.getState(), resourceId, plan.date, ids);
                   setNotice("あしたの予定を記録しました。");
                 }} />

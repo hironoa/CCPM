@@ -37,6 +37,15 @@ export const selectTodayTasks = (tasks: Task[], resourceId: string) => {
   return { active, blocked, waitingTaskIds };
 };
 
+const tomorrowPlanTasks = (candidates: Task[], selectedIds: ReadonlySet<string>): Task[] => {
+  const selected = candidates.filter(task => selectedIds.has(task.id));
+  return selected.length ? selected : candidates.slice(0, 3);
+};
+
+/** 保存するあしたの予定。選択が空なら自動の先頭3件にする（朝会ボードは保存した内容だけを出すため、日報と食い違わせない）。 */
+export const tomorrowPlanIds = (candidates: Task[], selectedIds: ReadonlySet<string>): string[] =>
+  tomorrowPlanTasks(candidates, selectedIds).map(task => task.id);
+
 /** あしたの予定。次の営業日の自分の予定がなければ、自動の先頭3件を返す。 */
 export const selectTomorrowPlan = (
   tasks: Task[], resourceId: string, date: string, dailyScrumRecords: Record<string, DailyScrumRecord>,
@@ -44,8 +53,7 @@ export const selectTomorrowPlan = (
   const planDate = nextWorkingDate(date);
   const candidates = selectTodayTasks(tasks, resourceId).active;
   const plannedIds = new Set(dailyScrumRecords[planDate]?.resourcePlans[resourceId]?.plannedTaskIds ?? []);
-  const planned = candidates.filter(task => plannedIds.has(task.id));
-  return { date: planDate, tasks: planned.length ? planned : candidates.slice(0, 3), candidates };
+  return { date: planDate, tasks: tomorrowPlanTasks(candidates, plannedIds), candidates };
 };
 
 /** updateTask が asOfDate に記録した完了ログ、またはその日の実績から選ぶ。 */

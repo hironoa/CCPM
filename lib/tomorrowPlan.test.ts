@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { DailyScrumRecord, Task } from "./types.ts";
-import { nextWorkingDate, selectTomorrowPlan } from "./todayTasks.ts";
+import { nextWorkingDate, selectTomorrowPlan, tomorrowPlanIds } from "./todayTasks.ts";
 
 const date = "2026-11-20";
 const planDate = "2026-11-24";
@@ -22,6 +22,22 @@ const record = (ids: string[]): DailyScrumRecord => ({
   date: planDate, resourcePlans: { r: { plannedTaskIds: ids, blockedTaskIds: [] } }, goals: {},
 });
 const ids = (items: Task[]) => items.map(item => item.id);
+
+test("保存する予定は選択順によらず候補の並び順にする", () => {
+  assert.deepEqual(tomorrowPlanIds(tasks.slice(0, 4), new Set(["progress", "later"])), ["later", "progress"]);
+});
+
+test("保存する予定の選択が空なら候補の先頭3件にする", () => {
+  assert.deepEqual(tomorrowPlanIds(tasks.slice(0, 4), new Set()), ["later", "early", "middle"]);
+});
+
+test("保存する予定の選択が候補にないIDだけなら先頭3件にする", () => {
+  assert.deepEqual(tomorrowPlanIds(tasks.slice(0, 4), new Set(["missing"])), ["later", "early", "middle"]);
+});
+
+test("候補2件で選択が空なら2件を保存する", () => {
+  assert.deepEqual(tomorrowPlanIds(tasks.slice(0, 2), new Set()), ["later", "early"]);
+});
 
 for (const timezone of ["Asia/Tokyo", "America/Los_Angeles"]) {
   test(`${timezone}で次の営業日が平日・週末・祝日・月末・年末をローカル日付で越える`, () => {
