@@ -7,10 +7,10 @@ import { resolveTodayResourceId, selectTodayResource } from "@/lib/todayResource
 import { deriveQuantityRemaining, quantityDoneForDate, quantityPace, quantityProgressUpdates } from "@/lib/quantityProgress";
 import { resolveDurationDraft } from "@/lib/durationInput";
 import { buildDailyReport, commentsForDate } from "@/lib/dailyReport";
-import { changeTodayTaskStatus, updateTodayDailyLog } from "@/lib/todayActions";
+import { changeTodayTaskStatus, setTomorrowPlan, updateTodayDailyLog } from "@/lib/todayActions";
 import { formatWorkAmount, REMAINING_INCREASE_REASONS, remainingIncreaseOn } from "@/lib/meetingAgenda";
 import { monthlyWorkSummary, formatTodayWorkHours } from "@/lib/workHours";
-import { selectNextInputTask, hasTodayInput, todayInputStatus, selectTodayWorkspaceTasks, ownLeafTasks, parseLocalDate, progressMessage, remainingForDate, selectCompletedTodayTasks, selectTodayTasks, toLocalDateStr } from "@/lib/todayTasks";
+import { selectTomorrowPlan, selectNextInputTask, hasTodayInput, todayInputStatus, selectTodayWorkspaceTasks, ownLeafTasks, parseLocalDate, progressMessage, remainingForDate, selectCompletedTodayTasks, selectTodayTasks, toLocalDateStr } from "@/lib/todayTasks";
 
 const inputClass = "w-full min-w-0 rounded-md border border-slate-300 bg-white px-3 py-2 text-slate-800 outline-none focus:border-blue-600";
 const primaryButton = "rounded-md bg-blue-600 px-4 py-2 text-white hover:bg-blue-700";
@@ -351,6 +351,7 @@ function TodayWorkspace({ resourceId, onSwitchPerson }: { resourceId: string; on
   const [date, setDate] = useState(() => toLocalDateStr(new Date()));
   const [expanded, setExpanded] = useState<string | null>(null);
   const [showAllNext, setShowAllNext] = useState(false);
+  const [showAllTomorrow, setShowAllTomorrow] = useState(false);
   const [notice, setNoticeState] = useState({ text: "", revision: undoRevision });
   const setNotice = (text: string) => setNoticeState({ text, revision: useStore.getState().undoRevision });
   const [copyMessage, setCopyMessage] = useState("");
@@ -371,6 +372,11 @@ function TodayWorkspace({ resourceId, onSwitchPerson }: { resourceId: string; on
   const nextInputTask = selectNextInputTask(next, resourceId, date, dailyLogs);
   const inputStatus = todayInputStatus(tasks, resourceId, date, dailyLogs, taskStatusLogs);
   const completed = selectCompletedTodayTasks(tasks, resourceId, date, dailyLogs, taskStatusLogs).filter(task => task.id !== current?.id);
+  const plan = selectTomorrowPlan(tasks, resourceId, date, dailyScrumRecords);
+  const plannedIds = new Set(plan.tasks.map(task => task.id));
+  const collapsedTomorrow = plan.candidates.filter((task, index) => index < 5 || plannedIds.has(task.id));
+  const visibleTomorrow = showAllTomorrow ? plan.candidates : collapsedTomorrow;
+  const planDay = parseLocalDate(plan.date);
   const visibleNext = showAllNext ? next : next.slice(0, 5);
   const expandedTask = [...visibleNext, ...blocked].find(task => task.id === expanded);
   const primaryTaskId = expandedTask?.id ?? current?.id ?? blocked[0]?.id;
@@ -384,7 +390,7 @@ function TodayWorkspace({ resourceId, onSwitchPerson }: { resourceId: string; on
     const value = toLocalDateStr(nextDate);
     if (value > toLocalDateStr(new Date())) return;
     setPinnedId(selectTodayTasks(useStore.getState().tasks, resourceId).active[0]?.id ?? null);
-    setDate(value); setExpanded(null); setShowAllNext(false); setNotice(""); setCopyMessage("");
+    setDate(value); setExpanded(null); setShowAllNext(false); setShowAllTomorrow(false); setNotice(""); setCopyMessage("");
   };
   const editor = (task: Task) => <TaskEditor key={`${task.id}:${date}:${undoRevision}`} task={task} date={date} resourceId={resourceId}
     onPin={task.id !== current?.id ? () => { scrollAfterPin.current = true; setPinnedId(task.id); setExpanded(null); } : undefined}
@@ -430,6 +436,28 @@ function TodayWorkspace({ resourceId, onSwitchPerson }: { resourceId: string; on
               if (showAllNext && next.slice(5).some(task => task.id === expanded)) setExpanded(null);
               setShowAllNext(value => !value);
             }}>{showAllNext ? "畳む" : `ほか ${next.length - 5} 件を表示`}</button>}
+        </section>}
+        {date === today && plan.candidates.length > 0 && <section className="border-t border-slate-200 pt-5">
+          <h2 className="mb-3 font-medium">あしたやること</h2>
+          <p className="text-xs text-slate-500">{planDay.getMonth() + 1}/{planDay.getDate()}（{["日", "月", "火", "水", "木", "金", "土"][planDay.getDay()]}）の予定です。日報の「あしたの予定」と、その日の朝会のボードに出ます。</p>
+          <ul className="my-3 space-y-4">
+            {visibleTomorrow.map(task => <li key={task.id} className="min-w-0">
+              <label className="flex items-start gap-2 text-sm break-words">
+                <input type="checkbox" className="mt-1" checked={plannedIds.has(task.id)} onChange={event => {
+                  const selected = new Set(plannedIds);
+                  if (event.target.checked) selected.add(task.id);
+                  else selected.delete(task.id);
+                  const ids = plan.candidates.filter(candidate => selected.has(candidate.id)).map(candidate => candidate.id);
+                  setTomorrowPlan(useStore.getState(), resourceId, plan.date, ids);
+                  setNotice("あしたの予定を記録しました。");
+                }} />
+                {task.name}
+              </label>
+            </li>)}
+          </ul>
+          {plan.candidates.length > collapsedTomorrow.length && <button type="button" className={cn(textButton, "mb-3 text-sm")} aria-expanded={showAllTomorrow}
+            onClick={() => setShowAllTomorrow(value => !value)}>{showAllTomorrow ? "畳む" : `ほか ${plan.candidates.length - collapsedTomorrow.length} 件を表示`}</button>}
+          <p className="text-xs text-slate-500">すべて外すと、自動の選び方（進行中と、始められる順の3件）に戻ります。</p>
         </section>}
         <section className="border-t border-slate-200 pt-5">
           <h2 className="mb-3 font-medium">困っている</h2>
