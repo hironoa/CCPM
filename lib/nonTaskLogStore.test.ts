@@ -78,7 +78,8 @@ test("時間と上限はUndoで戻せる。担当者削除で記録を消し、U
   assert.equal(useStore.getState().resources[0].id, "r");
 });
 
-for (const mode of ["local", "file", "collaborative-file"] as const) test(`${mode}: 保存・読み込み・バックアップと旧データ`, async t => {
+for (const noWork of [false, true]) for (const mode of ["local", "file", "collaborative-file"] as const) test(`${mode} 作業なし${noWork}: 保存・読み込み・バックアップと旧データ`, async t => {
+  const saved: NonTaskLog[] = [{ id: `nontask:r:${date}`, resourceId: "r", date, hours: noWork ? 0 : 3.5, ...(noWork ? { noWork: true } : {}) }];
   const values = new Map<string, string>();
   const descriptor = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
   t.after(() => { if (descriptor) Object.defineProperty(globalThis, "localStorage", descriptor); else Reflect.deleteProperty(globalThis, "localStorage"); });
@@ -182,4 +183,56 @@ test("作業以外の時間だけ、対策だけを変えた保存でも版が�
   // 何も変えていない保存では、版を増やさない。
   await useStore.getState().saveDataNow();
   assert.equal(useStore.getState().versions.length, count + 2);
+});
+
+test("作業なしの設定・解除は本人の当日だけを置換し、時間の記録は解除で消さない", t => {
+  const store = useStore.getState();
+  const save = t.mock.method(store, "saveData", async () => {});
+  store.setNonTaskHours("other", date, 2);
+  store.setNonTaskHours("r", "2026-11-19", 3);
+  store.setNonTaskHours("r", date, 4);
+  const before = logs().slice(0, 2);
+  store.setNoWorkDay("r", date, true);
+  assert.deepEqual(logs(), [...before, { id: `nontask:r:${date}`, resourceId: "r", date, hours: 0, noWork: true }]);
+  store.setNoWorkDay("r", date, true);
+  assert.equal(logs().length, 3);
+  store.setNoWorkDay("r", date, false);
+  assert.deepEqual(logs(), before);
+  store.setNonTaskHours("r", date, 4);
+  store.setNoWorkDay("r", date, false);
+  assert.equal(logs().at(-1)?.hours, 4);
+  assert.equal(save.mock.callCount(), 8);
+});
+test("作業なしの日に時間を入れるとnoWorkが消え、空欄・0なら記録が消える", () => {
+  const store = useStore.getState();
+  for (const hours of [2, null, 0]) {
+    store.setNoWorkDay("r", date, true);
+    store.setNonTaskHours("r", date, hours);
+    assert.deepEqual(logs(), hours ? [{ id: `nontask:r:${date}`, resourceId: "r", date, hours }] : []);
+  }
+});
+test("作業なしの設定・解除をUndo/Redoできる", async () => {
+  const store = useStore.getState();
+  store.setNoWorkDay("r", date, true);
+  await Promise.resolve(); endUndoGroup();
+  store.undo(); assert.deepEqual(logs(), []);
+  store.redo(); assert.equal(logs()[0].noWork, true);
+  store.setNoWorkDay("r", date, false);
+  await Promise.resolve(); endUndoGroup();
+  store.undo(); assert.equal(logs()[0].noWork, true);
+});
+test("共同編集で作業なし→時間入力→作業なし→解除をJSON経由で反映する", () => {
+  const store = useStore.getState();
+  let before = buildProjectPayload(store);
+  let remote: Record<string, unknown> = structuredClone(before);
+  let sequence = 0;
+  for (const change of [() => store.setNoWorkDay("r", date, true), () => store.setNonTaskHours("r", date, 2),
+    () => store.setNoWorkDay("r", date, true), () => store.setNoWorkDay("r", date, false)]) {
+    change();
+    const after = buildProjectPayload(useStore.getState());
+    const operations = diffProjectData({ actorId: "u", deviceId: "remote", projectId: store.currentProjectId!, revision: {}, nextSequence: () => ++sequence }, before, after);
+    remote = applyProjectOperations(remote, JSON.parse(JSON.stringify(operations))).data as Record<string, unknown>;
+    assert.deepEqual(remote.nonTaskLogs, after.nonTaskLogs);
+    before = after;
+  }
 });

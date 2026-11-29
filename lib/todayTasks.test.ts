@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Task } from "./types.ts";
-import { ownLeafTasks, progressMessage, remainingForDate, selectCompletedTodayTasks, selectTodayTasks } from "./todayTasks.ts";
+import { hasNewerStatusLog, ownLeafTasks, progressMessage, remainingForDate, selectCompletedTodayTasks, selectTodayTasks } from "./todayTasks.ts";
 import { resolveDurationDraft } from "./durationInput.ts";
 
 const task = (id: string, updates: Partial<Task> = {}): Task => ({
@@ -111,4 +111,13 @@ test("当日の完了ログがあっても他人・親・バッファ・再開�
     task("resumed", { status: "in_progress" })];
   const statuses = tasks.map(item => ({ id: item.id, taskId: item.id, date: "2026-11-30", progress: 100, remainingDuration: 0 }));
   assert.deepEqual(selectCompletedTodayTasks(tasks, "r", "2026-11-30", [], statuses), []);
+});
+
+test("新しい状態ログは同じ作業の指定日より後だけ（当日・以前・他の作業・空はfalse）", () => {
+  const log = { id: "s", taskId: "t", date: "2026-11-27", progress: 20, remainingDuration: 8 };
+  assert.equal(hasNewerStatusLog("t", "2026-11-26", [log]), true);
+  assert.equal(hasNewerStatusLog("t", "2026-11-27", [log]), false);
+  assert.equal(hasNewerStatusLog("t", "2026-11-28", [log]), false);
+  assert.equal(hasNewerStatusLog("other", "2026-11-26", [log]), false);
+  assert.equal(hasNewerStatusLog("t", "2026-11-26", []), false);
 });

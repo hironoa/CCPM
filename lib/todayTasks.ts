@@ -172,3 +172,6 @@ export const selectTodayPlan = (
   candidates.push(...unplanned.filter(task => !candidateIds.has(task.id)));
   return { fixed, planned, unplanned, candidates, carryIds: carry.map(task => task.id) };
 };
+
+export const hasNewerStatusLog = (taskId: string, date: string, statusLogs: TaskStatusLog[]): boolean =>
+  statusLogs.some(log => log.taskId === taskId && log.date > date);

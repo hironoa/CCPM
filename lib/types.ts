@@ -83,6 +83,7 @@ export const getTaskPredecessorIds = (
 ) => [...task.predecessors, ...(task.resourcePredecessors ?? [])];
 
 export interface NonTaskLog {
+  noWork?: true;
   id: string;
   resourceId: string;
   date: string; // YYYY-MM-DD

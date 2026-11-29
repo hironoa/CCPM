@@ -147,6 +147,7 @@ export interface State {
   dailyScrumRecords: Record<string, DailyScrumRecord>;
   countermeasures: Countermeasure[];
   nonTaskLogs: NonTaskLog[];
+  setNoWorkDay: (resourceId: string, date: string, noWork: boolean) => void;
   setNonTaskHours: (resourceId: string, date: string, hours: number | null) => void;
   feverHistory: {
     date: string;
@@ -3346,6 +3347,16 @@ export const useStore = create<State>((rawSet, get): State => {
           }
         }
       };
+    });
+    get().saveData();
+  },
+
+  setNoWorkDay: (resourceId, date, noWork) => {
+    set(state => {
+      const previous = state.nonTaskLogs.find(log => log.resourceId === resourceId && log.date === date);
+      const logs = state.nonTaskLogs.filter(log => log.resourceId !== resourceId || log.date !== date || (!noWork && !log.noWork));
+      return { nonTaskLogs: noWork
+        ? [...logs, { id: previous?.id ?? `nontask:${resourceId}:${date}`, resourceId, date, hours: 0, noWork: true as const }] : logs };
     });
     get().saveData();
   },
