@@ -111,3 +111,25 @@ export const todayInputStatus = (
     ? `かけた時間がまだの作業が ${missing.length} 件あります：${missing.map(task => task.name).join("、")}`
     : "きょうの入力はそろっています。日報をコピーできます。";
 };
+
+/** 状態で動く朝会の列とは別に、担当者が決めた予定と予定外の実績を選ぶ。 */
+export const selectTodayPlan = (
+  tasks: Task[], resourceId: string, date: string,
+  dailyScrumRecords: Record<string, DailyScrumRecord>, dailyLogs: DailyLog[], statusLogs: TaskStatusLog[],
+): { fixed: boolean; planned: Task[]; unplanned: Task[]; candidates: Task[] } => {
+  const plan = dailyScrumRecords[date]?.resourcePlans[resourceId];
+  const fixed = plan?.planTaskIds !== undefined;
+  const own = ownLeafTasks(tasks, resourceId);
+  const byId = new Map(own.map(task => [task.id, task]));
+  const active = selectTodayTasks(tasks, resourceId).active;
+  const planned = fixed
+    ? [...new Set(plan.planTaskIds)].flatMap(id => { const task = byId.get(id); return task ? [task] : []; })
+    : active.slice(0, 3);
+  const plannedIds = new Set(planned.map(task => task.id));
+  const recordedIds = new Set([
+    ...dailyLogs.filter(log => log.date === date && log.resourceId === resourceId).map(log => log.taskId),
+    ...statusLogs.filter(log => log.date === date).map(log => log.taskId),
+  ]);
+  const unplanned = fixed ? own.filter(task => !plannedIds.has(task.id) && recordedIds.has(task.id)) : [];
+  return { fixed, planned, unplanned, candidates: [...planned, ...active.filter(task => !plannedIds.has(task.id))] };
+};

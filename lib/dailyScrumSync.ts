@@ -8,6 +8,7 @@ export interface DailyScrumSyncTask {
 export interface DailyScrumSyncRecord {
   date: string;
   resourcePlans: Record<string, {
+    planTaskIds?: string[];
     plannedTaskIds: string[];
     blockedTaskIds: string[];
   }>;
@@ -59,7 +60,7 @@ export const syncDailyScrumRecord = <T extends DailyScrumSyncRecord>(
       !arraysEqual(plan.plannedTaskIds, plannedTaskIds) ||
       !arraysEqual(plan.blockedTaskIds, blockedTaskIds)
     ) {
-      nextResourcePlans[resourceId] = { plannedTaskIds, blockedTaskIds };
+      nextResourcePlans[resourceId] = { ...plan, plannedTaskIds, blockedTaskIds };
       changed = true;
     }
   });
