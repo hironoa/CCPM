@@ -131,5 +131,8 @@ export const selectTodayPlan = (
     ...statusLogs.filter(log => log.date === date).map(log => log.taskId),
   ]);
   const unplanned = fixed ? own.filter(task => !plannedIds.has(task.id) && recordedIds.has(task.id)) : [];
-  return { fixed, planned, unplanned, candidates: [...planned, ...active.filter(task => !plannedIds.has(task.id))] };
+  const candidates = [...planned, ...active.filter(task => !plannedIds.has(task.id))];
+  const candidateIds = new Set(candidates.map(task => task.id));
+  candidates.push(...unplanned.filter(task => !candidateIds.has(task.id)));
+  return { fixed, planned, unplanned, candidates };
 };

@@ -266,25 +266,31 @@ for (const { name, previous, selected, expected } of [
 
 for (const saved of [undefined, [], ["saved"]]) {
   test(`予定の確定は未定義のときだけ行う（${JSON.stringify(saved)}）`, () => {
+    useStore.setState({ tasks: [task(), task({ id: "done", status: "done" }), task({ id: "held", status: "on_hold" })] });
     useStore.getState().updateDailyScrumPlan(date, "r", ["board"], ["blocked"]);
     if (saved !== undefined) useStore.getState().setDailyPlanTaskIds(date, "r", saved);
-    ensureTodayPlanFixed(useStore.getState(), "r", date, ["a"]);
+    ensureTodayPlanFixed(useStore.getState(), "r", date, ["a", "done", "held"]);
     assert.deepEqual(useStore.getState().dailyScrumRecords[date].resourcePlans.r, {
-      planTaskIds: saved ?? ["a"], plannedTaskIds: ["board"], blockedTaskIds: ["blocked"],
+      planTaskIds: saved ?? ["a", "done", "held"],
+      plannedTaskIds: saved === undefined ? ["board", "a"] : ["board"], blockedTaskIds: ["blocked"],
     });
   });
 }
 
 test("最初の入力による確定と状態変更はUndo1手で戻り、状態変更でも予定は残る", async () => {
   useStore.getState().getOrCreateDailyScrumRecord(date);
+  useStore.getState().updateDailyScrumPlan(date, "r", ["board"], ["blocked"]);
   await Promise.resolve(); endUndoGroup();
   ensureTodayPlanFixed(useStore.getState(), "r", date, ["a"]);
+  assert.deepEqual(useStore.getState().dailyScrumRecords[date].resourcePlans.r.plannedTaskIds, ["board", "a"]);
   changeTodayTaskStatus(useStore.getState(), "a", date, "in_progress");
   assert.deepEqual(useStore.getState().dailyScrumRecords[date].resourcePlans.r.planTaskIds, ["a"]);
   await Promise.resolve();
   useStore.getState().undo();
   assert.equal(useStore.getState().tasks[0].status, "todo");
   assert.equal(useStore.getState().dailyScrumRecords[date].resourcePlans.r.planTaskIds, undefined);
+  assert.deepEqual(useStore.getState().dailyScrumRecords[date].resourcePlans.r.plannedTaskIds, ["board"]);
+  assert.deepEqual(useStore.getState().dailyScrumRecords[date].resourcePlans.r.blockedTaskIds, ["blocked"]);
   for (const status of ["in_progress", "on_hold", "done"] as const) {
     ensureTodayPlanFixed(useStore.getState(), "r", date, ["a"]);
     changeTodayTaskStatus(useStore.getState(), "a", date, status);

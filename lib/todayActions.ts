@@ -81,9 +81,9 @@ export const setTodayPlan = (
 };
 
 export const ensureTodayPlanFixed = (
-  store: Pick<State, "dailyScrumRecords" | "setDailyPlanTaskIds">,
+  store: PlanStore & Pick<State, "dailyScrumRecords">,
   resourceId: string, date: string, displayedTaskIds: string[],
 ): void => {
   if (store.dailyScrumRecords[date]?.resourcePlans[resourceId]?.planTaskIds !== undefined) return;
-  store.setDailyPlanTaskIds(date, resourceId, displayedTaskIds);
+  setTodayPlan(store, resourceId, date, displayedTaskIds, displayedTaskIds);
 };
