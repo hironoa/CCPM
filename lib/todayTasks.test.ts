@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Task } from "./types.ts";
-import { hasNewerStatusLog, ownLeafTasks, progressMessage, remainingForDate, selectCompletedTodayTasks, selectTodayTasks } from "./todayTasks.ts";
+import { initialTodayScene, hasNewerStatusLog, ownLeafTasks, progressMessage, remainingForDate, selectCompletedTodayTasks, selectTodayTasks } from "./todayTasks.ts";
 import { resolveDurationDraft } from "./durationInput.ts";
 
 const task = (id: string, updates: Partial<Task> = {}): Task => ({
@@ -120,4 +120,31 @@ test("新しい状態ログは同じ作業の指定日より後だけ（当日�
   assert.equal(hasNewerStatusLog("t", "2026-11-28", [log]), false);
   assert.equal(hasNewerStatusLog("other", "2026-11-26", [log]), false);
   assert.equal(hasNewerStatusLog("t", "2026-11-26", []), false);
+});
+
+const sceneInput = { date: "2026-11-29", today: "2026-11-29", planFixed: false, hasCandidates: true };
+
+test("過去の日は予定の確定や候補の有無によらず作業中で開く", () => {
+  for (const planFixed of [false, true]) for (const hasCandidates of [false, true]) {
+    assert.equal(initialTodayScene({ ...sceneInput, date: "2026-11-28", planFixed, hasCandidates }), "work");
+  }
+});
+test("きょうの予定が未確定で候補があれば朝で開く", () => {
+  assert.equal(initialTodayScene(sceneInput), "morning");
+});
+test("きょうの予定が確定済みなら作業中で開く", () => {
+  assert.equal(initialTodayScene({ ...sceneInput, planFixed: true }), "work");
+});
+test("候補がなければ予定が未確定でも作業中で開く", () => {
+  assert.equal(initialTodayScene({ ...sceneInput, hasCandidates: false }), "work");
+});
+test("未来の日は未確定で候補があっても作業中で開く", () => {
+  assert.equal(initialTodayScene({ ...sceneInput, date: "2026-11-30" }), "work");
+});
+test("最初の場面に帰る前を自動で選ぶことはない", () => {
+  for (const date of ["2026-11-28", "2026-11-29", "2026-11-30"]) {
+    for (const planFixed of [false, true]) for (const hasCandidates of [false, true]) {
+      assert.notEqual(initialTodayScene({ ...sceneInput, date, planFixed, hasCandidates }), "closing");
+    }
+  }
 });
