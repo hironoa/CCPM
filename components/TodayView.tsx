@@ -10,7 +10,7 @@ import { buildDailyReport, commentsForDate } from "@/lib/dailyReport";
 import { changeTodayTaskStatus, updateTodayDailyLog } from "@/lib/todayActions";
 import { formatWorkAmount, REMAINING_INCREASE_REASONS, remainingIncreaseOn } from "@/lib/meetingAgenda";
 import { monthlyWorkSummary, formatTodayWorkHours } from "@/lib/workHours";
-import { hasTodayInput, todayInputStatus, selectTodayWorkspaceTasks, ownLeafTasks, parseLocalDate, progressMessage, remainingForDate, selectCompletedTodayTasks, selectTodayTasks, toLocalDateStr } from "@/lib/todayTasks";
+import { selectNextInputTask, hasTodayInput, todayInputStatus, selectTodayWorkspaceTasks, ownLeafTasks, parseLocalDate, progressMessage, remainingForDate, selectCompletedTodayTasks, selectTodayTasks, toLocalDateStr } from "@/lib/todayTasks";
 
 const inputClass = "w-full min-w-0 rounded-md border border-slate-300 bg-white px-3 py-2 text-slate-800 outline-none focus:border-blue-600";
 const primaryButton = "rounded-md bg-blue-600 px-4 py-2 text-white hover:bg-blue-700";
@@ -123,10 +123,10 @@ function QuantityField({ label, value, suffix, taskId, field, commitUnchanged, o
   </label>;
 }
 
-function TaskEditor({ task, date, resourceId, waiting, primary, onNotice, onCompleted, onPin, onNext }: {
+function TaskEditor({ task, date, resourceId, waiting, primary, onNotice, onCompleted, onPin, onNext, onFinishInput }: {
   task: Task; date: string; resourceId: string; waiting: boolean; primary: boolean;
   onNotice: (text: string) => void; onCompleted: (taskId: string) => void;
-  onPin?: () => void; onNext?: () => void;
+  onPin?: () => void; onNext?: () => void; onFinishInput?: () => void;
 }) {
   const store = useStore();
   const { dailyLogs, taskStatusLogs, workingHoursPerDay } = store;
@@ -147,6 +147,7 @@ function TaskEditor({ task, date, resourceId, waiting, primary, onNotice, onComp
   const remaining = remainingForDate(task, date, dailyLogs, taskStatusLogs);
   const logs = dailyLogs.filter(log => log.taskId === task.id && log.date === date && log.resourceId === resourceId);
   const hours = logs.length ? logs.reduce((sum, log) => sum + log.hours, 0) : undefined;
+  const inputNextPrimary = Boolean(onFinishInput) && hours !== undefined && !quantityFinished;
   const reportProgress = () => {
     const latest = useStore.getState();
     const updatedTask = latest.tasks.find(item => item.id === task.id);
@@ -257,11 +258,11 @@ function TaskEditor({ task, date, resourceId, waiting, primary, onNotice, onComp
     {isDone ? <button type="button" className={textButton}
       onClick={() => changeTodayTaskStatus(useStore.getState(), task.id, date, "in_progress")}>終わっていなかった（やり直す）</button>
       : <div className="flex flex-wrap gap-5 text-sm">
-      {task.status === "todo" && <button type="button" className={cn(textButton, primary && primaryButton)}
+      {task.status === "todo" && <button type="button" className={cn(textButton, primary && !inputNextPrimary && !quantityFinished && primaryButton)}
         onClick={() => changeTodayTaskStatus(useStore.getState(), task.id, date, "in_progress")}>始める</button>}
-      {task.status === "on_hold" && <button type="button" className={cn(textButton, primary && primaryButton)}
+      {task.status === "on_hold" && <button type="button" className={cn(textButton, primary && !inputNextPrimary && !quantityFinished && primaryButton)}
         onClick={() => changeTodayTaskStatus(useStore.getState(), task.id, date, "in_progress")}>再開する</button>}
-      <button type="button" className={cn(textButton, (quantityFinished || primary && task.status === "in_progress") && primaryButton)} onClick={() => {
+      <button type="button" className={cn(textButton, (quantityFinished || primary && !inputNextPrimary && task.status === "in_progress") && primaryButton)} onClick={() => {
         changeTodayTaskStatus(useStore.getState(), task.id, date, "done");
         onCompleted(task.id);
         onNotice(`「${task.name}」が終わりました。上部の「元に戻す」または入力欄の外で Ctrl+Z で戻せます。`);
@@ -304,6 +305,10 @@ function TaskEditor({ task, date, resourceId, waiting, primary, onNotice, onComp
       {commentSaved && <p role="status" className="text-xs text-slate-500">記録しました</p>}
       <p className="text-xs text-slate-500">Enter または欄の外を押すと記録します。Shift+Enter で改行できます。コメントは投稿した日の日報に入ります。</p>
     </div>
+    {!isDone && onNext && (onFinishInput || hours !== undefined) && <div className="border-t border-slate-200 pt-5">
+      {onFinishInput ? <button type="button" className={cn(textButton, inputNextPrimary && primaryButton)} onClick={onFinishInput}>入力を終えて次の作業へ</button>
+        : hours !== undefined && <p className="text-sm text-slate-500">ほかに入力がまだの作業はありません。</p>}
+    </div>}
   </div>;
 }
 
@@ -363,6 +368,7 @@ function TodayWorkspace({ resourceId, onSwitchPerson }: { resourceId: string; on
   const { current, next, blocked, waitingTaskIds } = selectTodayWorkspaceTasks(tasks, resourceId, pinnedId);
   // 対象外・空の固定を解決して保持し、次の並び替えや Undo で対象が戻っても切り替えない。
   if (pinnedId !== (current?.id ?? null)) setPinnedId(current?.id ?? null);
+  const nextInputTask = selectNextInputTask(next, resourceId, date, dailyLogs);
   const inputStatus = todayInputStatus(tasks, resourceId, date, dailyLogs, taskStatusLogs);
   const completed = selectCompletedTodayTasks(tasks, resourceId, date, dailyLogs, taskStatusLogs).filter(task => task.id !== current?.id);
   const visibleNext = showAllNext ? next : next.slice(0, 5);
@@ -382,7 +388,11 @@ function TodayWorkspace({ resourceId, onSwitchPerson }: { resourceId: string; on
   };
   const editor = (task: Task) => <TaskEditor key={`${task.id}:${date}:${undoRevision}`} task={task} date={date} resourceId={resourceId}
     onPin={task.id !== current?.id ? () => { scrollAfterPin.current = true; setPinnedId(task.id); setExpanded(null); } : undefined}
-    onNext={task.id === current?.id ? () => { setPinnedId(next[0]?.id ?? null); setExpanded(null); } : undefined}
+    onNext={task.id === current?.id ? () => { setPinnedId((nextInputTask ?? next[0])?.id ?? null); setExpanded(null); } : undefined}
+    onFinishInput={task.id === current?.id && nextInputTask ? () => {
+      scrollAfterPin.current = true; setPinnedId(nextInputTask.id); setExpanded(null);
+      setNotice(`「${task.name}」の入力を終えました。`);
+    } : undefined}
     onCompleted={id => { if (id !== current?.id) setExpanded(id); }} waiting={waitingTaskIds.includes(task.id)} primary={primaryTaskId === task.id} onNotice={setNotice} />;
   return <div className="min-w-0 space-y-6">
     <div className="flex flex-wrap items-center gap-4">
