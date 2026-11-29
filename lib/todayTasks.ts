@@ -1,6 +1,15 @@
 import { isWorkingDay } from "./scheduling/calendar.ts";
 import { getTaskPredecessorIds, type DailyLog, type DailyScrumRecord, type Task, type TaskStatusLog } from "./types.ts";
 
+export type TodayScene = "morning" | "work" | "closing";
+
+export const initialTodayScene = (input: {
+  date: string; today: string; planFixed: boolean; hasCandidates: boolean;
+}): TodayScene => {
+  if (input.date < input.today) return "work";
+  return input.date === input.today && !input.planFixed && input.hasCandidates ? "morning" : "work";
+};
+
 // DailyScrumView と同じローカル日付の扱い。日付だけの文字列を UTC として解釈しない。
 export const toLocalDateStr = (date: Date): string =>
   `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
