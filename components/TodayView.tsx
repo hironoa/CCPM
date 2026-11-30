@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useStore, type Task } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { TaskLabel } from "@/components/TaskLabel";
-import { getTaskPathName } from "@/lib/taskPath";
+import { getShortTaskPathName, getTaskPathName } from "@/lib/taskPath";
 import { resolveTodayResourceId, selectTodayResource } from "@/lib/todayResource";
 import { deriveQuantityRemaining, quantityDoneForDate, quantityPace, quantityProgressUpdates } from "@/lib/quantityProgress";
 import { resolveDurationDraft } from "@/lib/durationInput";
@@ -520,7 +520,7 @@ function TodayWorkspace({ resourceId, onSwitchPerson }: { resourceId: string; on
     className={cn("min-w-0", openTaskId === task.id && "rounded-md bg-slate-50 px-4")}>
     {/* 開いている行は TaskEditor が作業名と添え書きを出すので、行の見出しは重ねない。 */}
     {openTaskId !== task.id && <>
-      <button type="button" className={cn(textButton, "text-left text-sm break-words")} aria-expanded={false}
+      <button type="button" className={cn(textButton, "max-w-full text-left text-sm break-words")} aria-expanded={false}
         onClick={() => openTask(task.id)}><TaskLabel task={task} /></button>
       {hasTodayInput(task.id, resourceId, date, dailyLogs) && <span className="ml-2 text-xs text-slate-500">入力済み</span>}
       {planned && (task.status === "done" || task.status === "on_hold") && <span className="ml-2 text-xs text-slate-500">{task.status === "done" ? "終わった" : "困っている"}</span>}
@@ -597,7 +597,7 @@ function TodayWorkspace({ resourceId, onSwitchPerson }: { resourceId: string; on
                   setTodayPlan(useStore.getState(), resourceId, date, [...selected], todayPlan.planned.map(task => task.id));
                   setNotice("きょうの予定を直しました。");
                 }} />
-                <span><TaskLabel task={task} />{!todayPlan.fixed && todayPlan.carryIds.includes(task.id) &&
+                <span className="min-w-0"><TaskLabel task={task} />{!todayPlan.fixed && todayPlan.carryIds.includes(task.id) &&
                   <span className="ml-2 text-xs text-slate-500">前の日の予定から</span>}{(task.status === "done" || task.status === "on_hold") &&
                   <span className="ml-2 text-xs text-slate-500">{task.status === "done" ? "終わった" : "困っている"}</span>}</span>
               </label>
@@ -677,7 +677,7 @@ function TodayWorkspace({ resourceId, onSwitchPerson }: { resourceId: string; on
                   setTomorrowPlan(useStore.getState(), resourceId, plan.date, ids, plan.tasks.map(task => task.id));
                   setNotice("あしたの予定を記録しました。");
                 }} />
-                <span><TaskLabel task={task} />{plan.carryIds.includes(task.id) &&
+                <span className="min-w-0"><TaskLabel task={task} />{plan.carryIds.includes(task.id) &&
                   <span className="ml-2 text-xs text-slate-500">きょうの予定から</span>}</span>
               </label>
               {plannedIds.has(task.id) && <GoalField key={`${resourceId}:${task.id}:${plan.date}:${undoRevision}`}
@@ -696,7 +696,7 @@ function TodayWorkspace({ resourceId, onSwitchPerson }: { resourceId: string; on
         </section>}
         <section className="border-t border-slate-200 pt-6">
           {heading("この日に書いたひとこと")}
-          {comments.length ? <ul className="space-y-3 text-sm">{comments.map(comment => <li className="whitespace-pre-wrap break-words" key={comment.id}>{getTaskPathName({ id: comment.taskId, name: comment.taskName, parentId: tasks.find(task => task.id === comment.taskId)?.parentId }, tasks)}：{comment.text}</li>)}</ul>
+          {comments.length ? <ul className="space-y-3 text-sm">{comments.map(comment => <li className="whitespace-pre-wrap break-words" key={comment.id}>{getShortTaskPathName({ id: comment.taskId, name: comment.taskName, parentId: tasks.find(task => task.id === comment.taskId)?.parentId }, tasks)}：{comment.text}</li>)}</ul>
             : <p className="text-sm text-slate-500">まだありません。</p>}
         </section>
       </div>
