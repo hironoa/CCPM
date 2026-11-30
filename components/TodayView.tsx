@@ -597,7 +597,7 @@ function TodayWorkspace({ resourceId, onSwitchPerson }: { resourceId: string; on
                   setTodayPlan(useStore.getState(), resourceId, date, [...selected], todayPlan.planned.map(task => task.id));
                   setNotice("きょうの予定を直しました。");
                 }} />
-                <span><TaskLabel task={task} />{!todayPlan.fixed && todayPlan.carryIds.includes(task.id) &&
+                <span className="min-w-0"><TaskLabel task={task} />{!todayPlan.fixed && todayPlan.carryIds.includes(task.id) &&
                   <span className="ml-2 text-xs text-slate-500">前の日の予定から</span>}{(task.status === "done" || task.status === "on_hold") &&
                   <span className="ml-2 text-xs text-slate-500">{task.status === "done" ? "終わった" : "困っている"}</span>}</span>
               </label>
@@ -677,7 +677,7 @@ function TodayWorkspace({ resourceId, onSwitchPerson }: { resourceId: string; on
                   setTomorrowPlan(useStore.getState(), resourceId, plan.date, ids, plan.tasks.map(task => task.id));
                   setNotice("あしたの予定を記録しました。");
                 }} />
-                <span><TaskLabel task={task} />{plan.carryIds.includes(task.id) &&
+                <span className="min-w-0"><TaskLabel task={task} />{plan.carryIds.includes(task.id) &&
                   <span className="ml-2 text-xs text-slate-500">きょうの予定から</span>}</span>
               </label>
               {plannedIds.has(task.id) && <GoalField key={`${resourceId}:${task.id}:${plan.date}:${undoRevision}`}
