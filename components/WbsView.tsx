@@ -1818,8 +1818,9 @@ export default function WbsView() {
                               }
                             >
                               <div
-                                className="flex items-center w-full h-full min-h-[30px]"
-                                style={{ paddingLeft: `${depth * 20}px` }}
+                                className="flex items-center h-full min-h-[30px] overflow-hidden"
+                                // 自動レイアウトの表では中身の幅が列幅に勝つ。長い名前でも列幅どおりに切る。
+                                style={{ paddingLeft: `${depth * 20}px`, width: col.width, maxWidth: col.width }}
                               >
                                 <div
                                   draggable
@@ -1875,9 +1876,10 @@ export default function WbsView() {
                                     data-row={index}
                                     data-col={cIndex}
                                     tabIndex={0}
-                                    className={`bg-transparent outline-none focus:ring-1 focus:ring-inset focus:ring-blue-400 px-1.5 py-1 min-h-[30px] flex items-center w-full flex-1 truncate select-none ${isParent ? "font-bold text-slate-800 text-sm" : "font-medium text-slate-600 text-sm"}`}
+                                    title={task.name}
+                                    className={`bg-transparent outline-none focus:ring-1 focus:ring-inset focus:ring-blue-400 px-1.5 py-1 min-h-[30px] flex items-center w-full min-w-0 flex-1 select-none ${isParent ? "font-bold text-slate-800 text-sm" : "font-medium text-slate-600 text-sm"}`}
                                   >
-                                    {task.name}
+                                    <span className="truncate min-w-0">{task.name}</span>
                                     <ConflictIndicator entityId={task.id} field="name" />
                                   </div>
                                 )}
