@@ -1,5 +1,6 @@
 "use client";
 import { getDisplayEndDate } from "@/lib/endDateDisplay";
+import { getScheduledEnd, getScheduledStart, isManualEndExceeded } from "@/lib/scheduledDates";
 import { getEstimateStatus, isTaskUnestimated } from "@/lib/estimateStatus";
 import { cn } from "@/lib/utils";
 import { useImportUiStore } from "@/lib/importUiStore";
@@ -694,8 +695,8 @@ export default function WbsView() {
       }
 
       if (advFilters.periodMode !== "all") {
-        const tStart = task.manualStartDate || task.earlyStart || task.startDate;
-        const tEnd = task.manualEndDate || task.earlyFinish || task.endDate;
+        const tStart = getScheduledStart(task);
+        const tEnd = getScheduledEnd(task);
         if (!tStart || !tEnd) return false;
 
         const start = new Date(tStart);
@@ -1227,12 +1228,12 @@ export default function WbsView() {
         break;
       case "startDate":
         val = formatDate(
-          task.manualStartDate || task.earlyStart || task.startDate,
+          getScheduledStart(task),
         );
         break;
       case "endDate":
         val = formatEndDate(
-          task.manualEndDate || task.earlyFinish || task.endDate,
+          getScheduledEnd(task),
         );
         break;
       case "progress":
@@ -2353,9 +2354,7 @@ export default function WbsView() {
                                   }}
                                   className="w-full h-full min-h-[30px] bg-white ring-1 ring-blue-500 outline-none px-2 py-1 min-w-[max-content] text-slate-600 text-center text-[11px]"
                                   value={formatDate(
-                                    task.manualStartDate ||
-                                      task.earlyStart ||
-                                      task.startDate,
+                                    getScheduledStart(task),
                                   )}
                                   onChange={(e) =>
                                     handleUpdate(task.id, {
@@ -2374,9 +2373,7 @@ export default function WbsView() {
                                   className="w-full h-full min-h-[30px] bg-transparent outline-none focus:ring-1 focus:ring-inset focus:ring-blue-400 px-2 py-1 text-slate-600 text-center text-[11px] flex items-center justify-center truncate"
                                 >
                                   {formatDate(
-                                    task.manualStartDate ||
-                                      task.earlyStart ||
-                                      task.startDate,
+                                    getScheduledStart(task),
                                   )}
                                 </div>
                               )}
@@ -2430,9 +2427,7 @@ export default function WbsView() {
                                   }}
                                   className="w-full h-full min-h-[30px] bg-white ring-1 ring-blue-500 outline-none px-2 py-1 min-w-[max-content] text-slate-600 text-center text-[11px]"
                                   value={formatEndDate(
-                                    task.manualEndDate ||
-                                      task.earlyFinish ||
-                                      task.endDate,
+                                    getScheduledEnd(task),
                                   )}
                                   onChange={(e) =>
                                     handleUpdate(task.id, {
@@ -2448,12 +2443,11 @@ export default function WbsView() {
                                   data-row={index}
                                   data-col={cIndex}
                                   tabIndex={0}
-                                  className="w-full h-full min-h-[30px] bg-transparent outline-none focus:ring-1 focus:ring-inset focus:ring-blue-400 px-2 py-1 text-slate-600 text-center text-[11px] flex items-center justify-center truncate"
+                                  title={isManualEndExceeded(task) ? `入力した終了日（${formatEndDate(task.manualEndDate)}）までに見積もりが収まらないため、計算上の終了日を表示しています。` : undefined}
+                                  className={`w-full h-full min-h-[30px] bg-transparent outline-none focus:ring-1 focus:ring-inset focus:ring-blue-400 px-2 py-1 text-center text-[11px] flex items-center justify-center truncate ${isManualEndExceeded(task) ? "text-amber-700 font-semibold" : "text-slate-600"}`}
                                 >
                                   {formatEndDate(
-                                    task.manualEndDate ||
-                                      task.earlyFinish ||
-                                      task.endDate,
+                                    getScheduledEnd(task),
                                   )}
                                 </div>
                               )}

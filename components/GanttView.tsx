@@ -1,6 +1,7 @@
 "use client";
 import { getBarDaySpan } from "@/lib/ganttBarSpan";
 import { getDisplayEndDate } from "@/lib/endDateDisplay";
+import { getScheduledEnd, getScheduledStart, isManualEndExceeded } from "@/lib/scheduledDates";
 import { getProjectBufferStatus } from "@/lib/scheduling/buffers";
 import { useStore, Task, addWorkingHoursMs, isWorkingDay, ColumnDef, defaultGanttColumns, getTaskPredecessorIds } from "@/lib/store";
 import { Plus, GripVertical, ArrowRight, Columns, Check, ArrowUp, ArrowDown } from "lucide-react";
@@ -172,9 +173,11 @@ const DraggableTaskBar = ({
 
         const newRemaining = newDuration - actual;
 
+        // 入力した終了日が残るとバーがそこまで延びたままになるので、長さを変えたら外す。
         updateTask(task.id, {
           manualStartDate: newStartDate,
           remainingDuration: newRemaining,
+          ...(task.manualEndDate ? { manualEndDate: undefined } : {}),
         });
       } else {
         setLocalDuration(initialDuration);
@@ -295,7 +298,16 @@ const DraggableTaskBar = ({
         Math.round(targetDuration / effectiveWorkingHours) * effectiveWorkingHours,
       );
 
-      if (newDuration !== initialDuration) {
+      if (newDuration !== initialDuration && task.manualEndDate) {
+        // 終了日を入力した作業は、工数ではなく入力した終了日を同じ日数だけ動かす。
+        const movedEnd = new Date(task.manualEndDate);
+        movedEnd.setDate(
+          movedEnd.getDate() +
+            Math.round((newDuration - initialDuration) / effectiveWorkingHours),
+        );
+        updateTask(task.id, { manualEndDate: movedEnd });
+        setLocalDuration(initialDuration);
+      } else if (newDuration !== initialDuration) {
         const safeProgress = task.progress || 0;
         const actual =
           task.actualDuration !== undefined
@@ -353,7 +365,13 @@ const DraggableTaskBar = ({
         const newStartDate = new Date(
           projectStartDate.getTime() + newOffset * 24 * 60 * 60 * 1000,
         );
-        updateTask(task.id, { manualStartDate: newStartDate });
+        // 入力した終了日がある作業は、長さを保ったまま終了日も同じ日数だけ動かす。
+        const movedEnd = task.manualEndDate ? new Date(task.manualEndDate) : undefined;
+        movedEnd?.setDate(movedEnd.getDate() + (newOffset - initialOffset));
+        updateTask(task.id, {
+          manualStartDate: newStartDate,
+          ...(movedEnd ? { manualEndDate: movedEnd } : {}),
+        });
       } else {
         setLocalStartOffset(initialOffset);
       }
@@ -370,7 +388,14 @@ const DraggableTaskBar = ({
     isMoving || isResizingLeft ? localStartOffset : startOffset;
 
   let widthPx = 0;
-  if (isResizing || isResizingLeft || isMoving) {
+  if ((isResizing || isMoving) && task.manualEndDate && !isResizingLeft) {
+    // 終了日を入力した作業は、いまの日数にドラッグした日数を足した長さで見せる。
+    const span = getBarDaySpan(task.earlyStart, task.earlyFinish, projectStartDate);
+    const draggedDays = isResizing
+      ? (localDuration - expectedTotal) / effectiveWorkingHours
+      : 0;
+    widthPx = Math.max(DayWidth, (span.end - span.start + draggedDays) * DayWidth);
+  } else if (isResizing || isResizingLeft || isMoving) {
     const startMs =
       projectStartDate.getTime() + currentStartOffset * 24 * 60 * 60 * 1000;
     const endMs = addWorkingHoursMs(startMs, displayDuration, effectiveWorkingHours);
@@ -2254,9 +2279,7 @@ export default function GanttView() {
                                       autoFocus
                                       className="appearance-none w-full bg-white ring-1 ring-blue-500 outline-none text-[11px] text-slate-600 cursor-text rounded px-1 -mx-1 truncate"
                                       value={formatDate(
-                                        task.manualStartDate ||
-                                          task.earlyStart ||
-                                          task.startDate,
+                                        getScheduledStart(task),
                                       )}
                                       onChange={(e) => {
                                         const parsed = parseDateString(
@@ -2294,18 +2317,14 @@ export default function GanttView() {
                                       className={`w-full truncate h-full flex items-center justify-center outline-none ${selectedCell?.r === index && selectedCell?.c === "startDate" ? "ring-2 ring-inset ring-blue-500 z-10 bg-blue-50/10" : ""}`}
                                     >
                                       {formatDate(
-                                        task.manualStartDate ||
-                                          task.earlyStart ||
-                                          task.startDate,
+                                        getScheduledStart(task),
                                       )}
                                     </div>
                                   ))}
                                 {((task as any).isVirtualGroup || isParent) && (
                                   <div className="w-full truncate h-full flex items-center justify-center opacity-70">
                                     {formatDate(
-                                      task.manualStartDate ||
-                                        task.earlyStart ||
-                                        task.startDate,
+                                      getScheduledStart(task),
                                     )}
                                   </div>
                                 )}
@@ -2328,9 +2347,7 @@ export default function GanttView() {
                                       autoFocus
                                       className="appearance-none w-full bg-white ring-1 ring-blue-500 outline-none text-[11px] text-slate-600 cursor-text rounded px-1 -mx-1 truncate"
                                       value={formatEndDate(
-                                        task.manualEndDate ||
-                                          task.earlyFinish ||
-                                          task.endDate,
+                                        getScheduledEnd(task),
                                       )}
                                       onChange={(e) => {
                                         const parsed = parseEndDateString(
@@ -2362,21 +2379,18 @@ export default function GanttView() {
                                       onDoubleClick={() =>
                                         setEditingCell({ r: index, c: "endDate" })
                                       }
-                                      className={`w-full truncate h-full flex items-center justify-center outline-none ${selectedCell?.r === index && selectedCell?.c === "endDate" ? "ring-2 ring-inset ring-blue-500 z-10 bg-blue-50/10" : ""}`}
+                                      title={isManualEndExceeded(task) ? `入力した終了日（${formatEndDate(task.manualEndDate)}）までに見積もりが収まらないため、計算上の終了日を表示しています。` : undefined}
+                                      className={`w-full truncate h-full flex items-center justify-center outline-none ${isManualEndExceeded(task) ? "text-amber-700 font-semibold" : ""} ${selectedCell?.r === index && selectedCell?.c === "endDate" ? "ring-2 ring-inset ring-blue-500 z-10 bg-blue-50/10" : ""}`}
                                     >
                                       {formatEndDate(
-                                        task.manualEndDate ||
-                                          task.earlyFinish ||
-                                          task.endDate,
+                                        getScheduledEnd(task),
                                       )}
                                     </div>
                                   ))}
                                 {((task as any).isVirtualGroup || isParent) && (
                                   <div className="w-full truncate h-full flex items-center justify-center opacity-70">
                                     {formatEndDate(
-                                      task.manualEndDate ||
-                                        task.earlyFinish ||
-                                        task.endDate,
+                                      getScheduledEnd(task),
                                     )}
                                   </div>
                                 )}
