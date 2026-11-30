@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useStore, type Task } from "@/lib/store";
 import { cn } from "@/lib/utils";
+import { TaskLabel } from "@/components/TaskLabel";
+import { getTaskPathName } from "@/lib/taskPath";
 import { resolveTodayResourceId, selectTodayResource } from "@/lib/todayResource";
 import { deriveQuantityRemaining, quantityDoneForDate, quantityPace, quantityProgressUpdates } from "@/lib/quantityProgress";
 import { resolveDurationDraft } from "@/lib/durationInput";
@@ -237,7 +239,7 @@ function TaskEditor({ task, date, resourceId, waiting, primary, onNotice, onNext
   };
   return <div className="min-w-0 space-y-6 py-4">
     <div>
-      <h3 className="break-words text-base font-bold text-slate-800">{task.name}
+      <h3 className="break-words text-base font-bold text-slate-800"><TaskLabel task={task} />
         {hours !== undefined && <span className="ml-2 text-xs font-normal text-slate-500">入力済み</span>}
       </h3>
       {goal && <p className="break-words text-sm text-slate-600">きょうの目標：{goal}</p>}
@@ -519,7 +521,7 @@ function TodayWorkspace({ resourceId, onSwitchPerson }: { resourceId: string; on
     {/* 開いている行は TaskEditor が作業名と添え書きを出すので、行の見出しは重ねない。 */}
     {openTaskId !== task.id && <>
       <button type="button" className={cn(textButton, "text-left text-sm break-words")} aria-expanded={false}
-        onClick={() => openTask(task.id)}>{task.name}</button>
+        onClick={() => openTask(task.id)}><TaskLabel task={task} /></button>
       {hasTodayInput(task.id, resourceId, date, dailyLogs) && <span className="ml-2 text-xs text-slate-500">入力済み</span>}
       {planned && (task.status === "done" || task.status === "on_hold") && <span className="ml-2 text-xs text-slate-500">{task.status === "done" ? "終わった" : "困っている"}</span>}
       {task.status === "todo" && waitingTaskIds.includes(task.id) && <span className="ml-2 text-xs text-slate-500">前の作業待ち</span>}
@@ -595,12 +597,12 @@ function TodayWorkspace({ resourceId, onSwitchPerson }: { resourceId: string; on
                   setTodayPlan(useStore.getState(), resourceId, date, [...selected], todayPlan.planned.map(task => task.id));
                   setNotice("きょうの予定を直しました。");
                 }} />
-                <span>{task.name}{!todayPlan.fixed && todayPlan.carryIds.includes(task.id) &&
+                <span><TaskLabel task={task} />{!todayPlan.fixed && todayPlan.carryIds.includes(task.id) &&
                   <span className="ml-2 text-xs text-slate-500">前の日の予定から</span>}{(task.status === "done" || task.status === "on_hold") &&
                   <span className="ml-2 text-xs text-slate-500">{task.status === "done" ? "終わった" : "困っている"}</span>}</span>
               </label>
               {todayPlannedIds.has(task.id) && <GoalField key={`${resourceId}:${task.id}:${date}:${undoRevision}`}
-                taskId={task.id} taskName={task.name} date={date} resourceId={resourceId} label="きょうの目標（任意）"
+                taskId={task.id} taskName={getTaskPathName(task, tasks)} date={date} resourceId={resourceId} label="きょうの目標（任意）"
                 placeholder="きょうはどこまでやりますか（例：単体テストまで）" onBeforeSave={beforeInput} />}
             </li>)}
           </ul>
@@ -675,11 +677,11 @@ function TodayWorkspace({ resourceId, onSwitchPerson }: { resourceId: string; on
                   setTomorrowPlan(useStore.getState(), resourceId, plan.date, ids, plan.tasks.map(task => task.id));
                   setNotice("あしたの予定を記録しました。");
                 }} />
-                <span>{task.name}{plan.carryIds.includes(task.id) &&
+                <span><TaskLabel task={task} />{plan.carryIds.includes(task.id) &&
                   <span className="ml-2 text-xs text-slate-500">きょうの予定から</span>}</span>
               </label>
               {plannedIds.has(task.id) && <GoalField key={`${resourceId}:${task.id}:${plan.date}:${undoRevision}`}
-                taskId={task.id} taskName={task.name} date={plan.date} resourceId={resourceId} label="あしたの目標（任意）"
+                taskId={task.id} taskName={getTaskPathName(task, tasks)} date={plan.date} resourceId={resourceId} label="あしたの目標（任意）"
                 placeholder="あしたはどこまでやりますか（例：単体テストまで）" onBeforeSave={() => {
                   const latest = useStore.getState();
                   if (latest.dailyScrumRecords[plan.date]?.resourcePlans[resourceId]?.planTaskIds !== undefined) return;
@@ -694,7 +696,7 @@ function TodayWorkspace({ resourceId, onSwitchPerson }: { resourceId: string; on
         </section>}
         <section className="border-t border-slate-200 pt-6">
           {heading("この日に書いたひとこと")}
-          {comments.length ? <ul className="space-y-3 text-sm">{comments.map(comment => <li className="whitespace-pre-wrap break-words" key={comment.id}>{comment.taskName}：{comment.text}</li>)}</ul>
+          {comments.length ? <ul className="space-y-3 text-sm">{comments.map(comment => <li className="whitespace-pre-wrap break-words" key={comment.id}>{getTaskPathName({ id: comment.taskId, name: comment.taskName, parentId: tasks.find(task => task.id === comment.taskId)?.parentId }, tasks)}：{comment.text}</li>)}</ul>
             : <p className="text-sm text-slate-500">まだありません。</p>}
         </section>
       </div>

@@ -1,4 +1,5 @@
 "use client";
+import { getBarDaySpan } from "@/lib/ganttBarSpan";
 import { getDisplayEndDate } from "@/lib/endDateDisplay";
 import { getProjectBufferStatus } from "@/lib/scheduling/buffers";
 import { useStore, Task, addWorkingHoursMs, isWorkingDay, ColumnDef, defaultGanttColumns, getTaskPredecessorIds } from "@/lib/store";
@@ -378,16 +379,14 @@ const DraggableTaskBar = ({
       ((endMs - startMs) / (24 * 60 * 60 * 1000)) * DayWidth,
     );
   } else {
-    if (task.earlyStart && task.earlyFinish) {
-      widthPx =
-        ((task.earlyFinish.getTime() - task.earlyStart.getTime()) /
-          (24 * 60 * 60 * 1000)) *
-        DayWidth;
-      if (widthPx === 0 && displayDuration > 0)
-        widthPx = (displayDuration / effectiveWorkingHours) * DayWidth;
-    } else {
-      widthPx = (displayDuration / effectiveWorkingHours) * DayWidth;
-    }
+    // 目盛りと開始日・終了日の欄に合わせ、開始日の左端から終了日の右端までを塗る。
+    const span = getBarDaySpan(
+      task.earlyStart,
+      task.earlyFinish,
+      projectStartDate,
+      displayDuration / effectiveWorkingHours,
+    );
+    widthPx = (span.end - span.start) * DayWidth;
   }
 
   const nonWorkingDays = useMemo(() => {
@@ -1017,24 +1016,35 @@ export default function GanttView() {
     };
   }, [drawingConn]);
 
-  const visibleTasks = useMemo(() => {
+  const { rows: visibleTasks, depths: rowDepths } = useMemo(() => {
+    const depths = new Map<string, number>();
+    const ancestorsOf = (task: Task) => {
+      const chain: Task[] = [];
+      const seen = new Set<string>();
+      let current = task.parentId;
+      while (current && !seen.has(current)) {
+        seen.add(current);
+        const parent = tasks.find((p) => p.id === current);
+        if (!parent) break;
+        chain.unshift(parent);
+        current = parent.parentId;
+      }
+      return chain;
+    };
     if (viewMode === "wbs") {
-      return tasks.filter((t) => {
-        let current = t.parentId;
-        while (current) {
-          if (collapsedTasks.has(current)) return false;
-          const parent = tasks.find((p) => p.id === current);
-          current = parent?.parentId;
-        }
-        return true;
+      const rows = tasks.filter((t) => {
+        const ancestors = ancestorsOf(t);
+        depths.set(t.id, ancestors.length);
+        return !ancestors.some((a) => collapsedTasks.has(a.id));
       });
+      return { rows, depths };
     } else {
       const byResId = new Map<string, Task[]>();
       resources.forEach((r) => byResId.set(r.id, []));
       const unassigned: Task[] = [];
 
       tasks.forEach((t) => {
-        // Skip parent tasks in resource view for simplicity
+        // 親タスクは担当を持たない。担当ごとの見出しとして下で差し込む。
         if (tasks.some((p) => p.parentId === t.id)) return;
         if (t.type === "project_buffer" || t.type === "feeding_buffer") return;
         if (t.resourceId && byResId.has(t.resourceId)) {
@@ -1044,98 +1054,92 @@ export default function GanttView() {
         }
       });
 
-      const result: Task[] = [];
-      resources.forEach((res) => {
-        if (selectedResources.length > 0 && !selectedResources.includes(res.id))
-          return;
-
-        const items = byResId.get(res.id)!;
-        if (items.length > 0) {
-          const earlyStarts = items.map(
-            (t) => t.earlyStart?.getTime() || projectStartDate.getTime(),
-          );
-          const ends = items.map((t) => {
-            const st = t.earlyStart?.getTime() || projectStartDate.getTime();
-            const pd = t.progress || 0;
-            const act =
-              t.actualDuration !== undefined
-                ? t.actualDuration
-                : t.duration * (pd / 100);
-            const rem =
-              t.remainingDuration !== undefined
-                ? t.remainingDuration
-                : Math.max(0, t.duration - act);
-            const exp = act + rem;
-            return st + (exp / 8) * 24 * 60 * 60 * 1000;
-          });
-          const minStart = new Date(Math.min(...earlyStarts));
-          const maxEnd = Math.max(...ends);
-          const dur = Math.max(
-            0,
-            ((maxEnd - minStart.getTime()) / (24 * 60 * 60 * 1000)) * 8,
-          );
-
-          result.push({
-            id: `__res_${res.id}`,
-            name: res.name,
-            duration: dur,
-            earlyStart: minStart,
-            status: "todo",
-            type: "regular",
-            predecessors: [],
-            progress: 0,
-            isVirtualGroup: true,
-          } as any);
-          if (!collapsedTasks.has(`__res_${res.id}`)) {
-            result.push(...items);
-          }
-        }
-      });
-      if (
-        unassigned.length > 0 &&
-        (selectedResources.length === 0 ||
-          selectedResources.includes("unassigned"))
-      ) {
-        const earlyStarts = unassigned.map(
-          (t) => t.earlyStart?.getTime() || projectStartDate.getTime(),
-        );
-        const ends = unassigned.map((t) => {
-          const st = t.earlyStart?.getTime() || projectStartDate.getTime();
-          const pd = t.progress || 0;
+      // 見出し行。その担当の作業だけを集計する（親タスク全体の値ではない）。
+      const summaryRow = (id: string, name: string, items: Task[]): Task => {
+        let duration = 0;
+        let actual = 0;
+        let remaining = 0;
+        let start = Infinity;
+        let finish = -Infinity;
+        items.forEach((t) => {
           const act =
             t.actualDuration !== undefined
               ? t.actualDuration
-              : t.duration * (pd / 100);
+              : t.duration * ((t.progress || 0) / 100);
           const rem =
             t.remainingDuration !== undefined
               ? t.remainingDuration
               : Math.max(0, t.duration - act);
-          const exp = act + rem;
-          return st + (exp / 8) * 24 * 60 * 60 * 1000;
+          duration += t.duration;
+          actual += act;
+          remaining += rem;
+          const st = t.earlyStart?.getTime() ?? projectStartDate.getTime();
+          start = Math.min(start, st);
+          finish = Math.max(finish, t.earlyFinish?.getTime() ?? st);
         });
-        const minStart = new Date(Math.min(...earlyStarts));
-        const maxEnd = Math.max(...ends);
-        const dur = Math.max(
-          0,
-          ((maxEnd - minStart.getTime()) / (24 * 60 * 60 * 1000)) * 8,
-        );
-
-        result.push({
-          id: `__res_unassigned`,
-          name: "未割当",
-          duration: dur,
-          earlyStart: minStart,
+        const expected = actual + remaining;
+        const progress = expected > 0 ? (actual / expected) * 100 : 0;
+        return {
+          id,
+          name,
+          duration,
+          earlyStart: new Date(start),
+          earlyFinish: new Date(finish),
           status: "todo",
           type: "regular",
           predecessors: [],
-          progress: 0,
+          progress,
           isVirtualGroup: true,
-        } as any);
-        if (!collapsedTasks.has("__res_unassigned")) {
-          result.push(...unassigned);
-        }
+          virtualTotals: { duration, actual, remaining, expected, progress, isParent: true },
+        } as any;
+      };
+
+      const result: Task[] = [];
+      const pushGroup = (groupId: string, name: string, items: Task[]) => {
+        if (items.length === 0) return;
+        result.push(summaryRow(groupId, name, items));
+        depths.set(groupId, 0);
+        if (collapsedTasks.has(groupId)) return;
+        // 同じ名前の作業を見分けられるよう、親タスクを見出しとして差し込む。
+        const chains = new Map(items.map((t) => [t.id, ancestorsOf(t)]));
+        const shown = new Set<string>();
+        items.forEach((t) => {
+          const chain = chains.get(t.id)!;
+          const rowId = (parent: Task) => `${groupId}__${parent.id}`;
+          let hidden = false;
+          chain.forEach((parent, depth) => {
+            if (hidden) return;
+            if (!shown.has(parent.id)) {
+              shown.add(parent.id);
+              result.push(
+                summaryRow(
+                  rowId(parent),
+                  parent.name,
+                  items.filter((item) => chains.get(item.id)!.includes(parent)),
+                ),
+              );
+              depths.set(rowId(parent), depth + 1);
+            }
+            if (collapsedTasks.has(rowId(parent))) hidden = true;
+          });
+          if (hidden) return;
+          result.push(t);
+          depths.set(t.id, chain.length + 1);
+        });
+      };
+
+      resources.forEach((res) => {
+        if (selectedResources.length > 0 && !selectedResources.includes(res.id))
+          return;
+        pushGroup(`__res_${res.id}`, res.name, byResId.get(res.id)!);
+      });
+      if (
+        selectedResources.length === 0 ||
+        selectedResources.includes("unassigned")
+      ) {
+        pushGroup("__res_unassigned", "未割当", unassigned);
       }
-      return result;
+      return { rows: result, depths };
     }
   }, [
     tasks,
@@ -1455,14 +1459,11 @@ export default function GanttView() {
         const predIndex = visibleTasks.findIndex((t) => t.id === predId);
         if (predIndex !== -1) {
           const pred = visibleTasks[predIndex];
-          const predStartOffset = pred.earlyStart
-            ? (pred.earlyStart.getTime() - projectStartDate.getTime()) /
-              (24 * 60 * 60 * 1000)
-            : 0;
-          const taskStartOffset = task.earlyStart
-            ? (task.earlyStart.getTime() - projectStartDate.getTime()) /
-              (24 * 60 * 60 * 1000)
-            : 0;
+          const taskStartOffset = getBarDaySpan(
+            task.earlyStart,
+            task.earlyFinish,
+            projectStartDate,
+          ).start;
 
           const safeProgress = pred.progress || 0;
           const actual =
@@ -1483,19 +1484,15 @@ export default function GanttView() {
               ? pred.originalBufferDuration
               : expectedTotal;
 
-          let predWidthPx = 0;
-          if (pred.earlyStart && pred.earlyFinish) {
-            predWidthPx =
-              ((pred.earlyFinish.getTime() - pred.earlyStart.getTime()) /
-                (24 * 60 * 60 * 1000)) *
-              DayWidth;
-            if (predWidthPx === 0 && displayDuration > 0)
-              predWidthPx = (displayDuration / 8) * DayWidth;
-          } else {
-            predWidthPx = (displayDuration / 8) * DayWidth;
-          }
+          // バーと同じ日単位の範囲から線の端を決める。
+          const predSpan = getBarDaySpan(
+            pred.earlyStart,
+            pred.earlyFinish,
+            projectStartDate,
+            displayDuration / 8,
+          );
 
-          const x1 = (predStartOffset + extraPastDays) * DayWidth + predWidthPx;
+          const x1 = (predSpan.end + extraPastDays) * DayWidth;
           const y1 = predIndex * RowHeight + RowHeight / 2;
 
           const x2 = (taskStartOffset + extraPastDays) * DayWidth;
@@ -2081,12 +2078,6 @@ export default function GanttView() {
                       );
                       if (startIdx === -1) return null;
                       const pred = visibleTasks[startIdx];
-                      const pStartOffset = pred.earlyStart
-                        ? (pred.earlyStart.getTime() -
-                            projectStartDate.getTime()) /
-                          (24 * 60 * 60 * 1000)
-                        : 0;
-
                       const safeProgress = pred.progress || 0;
                       const actual =
                         pred.actualDuration !== undefined
@@ -2108,20 +2099,13 @@ export default function GanttView() {
                           ? pred.originalBufferDuration
                           : expectedTotal;
 
-                      let predWidthPx = 0;
-                      if (pred.earlyStart && pred.earlyFinish) {
-                        predWidthPx =
-                          ((pred.earlyFinish.getTime() -
-                            pred.earlyStart.getTime()) /
-                            (24 * 60 * 60 * 1000)) *
-                          DayWidth;
-                        if (predWidthPx === 0 && displayDuration > 0)
-                          predWidthPx = (displayDuration / 8) * DayWidth;
-                      } else {
-                        predWidthPx = (displayDuration / 8) * DayWidth;
-                      }
-                      const startX =
-                        (pStartOffset + extraPastDays) * DayWidth + predWidthPx;
+                      const predSpan = getBarDaySpan(
+                        pred.earlyStart,
+                        pred.earlyFinish,
+                        projectStartDate,
+                        displayDuration / 8,
+                      );
+                      const startX = (predSpan.end + extraPastDays) * DayWidth;
                       const startY = startIdx * RowHeight + RowHeight / 2;
 
                       const d = `M ${startX} ${startY} C ${startX + 50} ${startY}, ${drawingConn.currentX - 50} ${drawingConn.currentY}, ${drawingConn.currentX} ${drawingConn.currentY}`;
@@ -2141,16 +2125,17 @@ export default function GanttView() {
                 </svg>
 
                 {visibleTasks.map((task, index) => {
-                  const startOffset = task.earlyStart
-                    ? (task.earlyStart.getTime() - projectStartDate.getTime()) /
-                      (24 * 60 * 60 * 1000)
-                    : 0;
+                  const startOffset = getBarDaySpan(
+                    task.earlyStart,
+                    task.earlyFinish,
+                    projectStartDate,
+                  ).start;
 
                   const isParent =
                     (task as any).isVirtualGroup ||
                     tasks.some((t) => t.parentId === task.id);
                   const isCollapsed = collapsedTasks.has(task.id);
-                  const totals = taskTotals[task.id] || {
+                  const totals = taskTotals[task.id] || (task as any).virtualTotals || {
                     duration: task.duration,
                     actual: task.actualDuration || 0,
                     expected: task.duration,
@@ -2194,7 +2179,7 @@ export default function GanttView() {
                                 className="flex flex-row shrink-0 overflow-hidden pr-1 items-center h-full"
                                 style={{
                                   width: col.width,
-                                  paddingLeft: task.parentId ? "1.5rem" : "0.5rem",
+                                  paddingLeft: `${0.5 + (rowDepths.get(task.id) ?? 0)}rem`,
                                 }}
                               >
                                 <div
@@ -2837,11 +2822,11 @@ export default function GanttView() {
                                 task.calculatedFeedingBuffer!;
                               const bufferWidthPx =
                                 (bufferDuration / 8) * DayWidth;
-                              const endOffset = task.earlyFinish
-                                ? (task.earlyFinish.getTime() -
-                                    projectStartDate.getTime()) /
-                                  (24 * 60 * 60 * 1000)
-                                : 0;
+                              const endOffset = getBarDaySpan(
+                                task.earlyStart,
+                                task.earlyFinish,
+                                projectStartDate,
+                              ).end;
                               return (
                                 <div
                                   className="absolute h-5 opacity-70 bg-amber-200 border border-amber-400 rounded shadow-sm pointer-events-none overflow-hidden z-0"
