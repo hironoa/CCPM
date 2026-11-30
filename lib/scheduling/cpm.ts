@@ -158,17 +158,27 @@ export const calculateSchedule = (input: ScheduleInput): Task[] => {
       const requiredEffort = expectedDuration / resProductivity;
       const requiredBaselineEffort = task.duration / resProductivity;
 
+      // 入力した終了日は「この日まで掛かる」予定として扱い、見積もりより先ならそこまで延ばす。
+      // 見積もりが収まらない（入力した終了日のほうが早い）場合は、見積もりどおりの終了を保つ。
+      const manualEndMs = task.manualEndDate?.getTime();
+      const untilManualEnd = (finishMs: number) =>
+        manualEndMs !== undefined && !isNaN(manualEndMs) && manualEndMs > finishMs
+          ? manualEndMs
+          : finishMs;
+
       task.earlyStart = new Date(maxEarlyFinish);
       task.earlyFinish = new Date(
-        addWorkingHoursMs(maxEarlyFinish, requiredEffort, resCapacity),
+        untilManualEnd(addWorkingHoursMs(maxEarlyFinish, requiredEffort, resCapacity)),
       );
 
       task.baselineEarlyStart = new Date(maxBaselineEarlyFinish);
       task.baselineEarlyFinish = new Date(
-        addWorkingHoursMs(
-          maxBaselineEarlyFinish,
-          requiredBaselineEffort,
-          resCapacity,
+        untilManualEnd(
+          addWorkingHoursMs(
+            maxBaselineEarlyFinish,
+            requiredBaselineEffort,
+            resCapacity,
+          ),
         ),
       );
     }
