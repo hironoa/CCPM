@@ -14,7 +14,10 @@ export type TaskImportField =
   | "parentNo"
   | "predecessorNos"
   | "resourceName"
-  | "quantity";
+  | "quantity"
+  | "startDate"
+  | "endDate"
+  | "remainingDuration";
 
 /**
  * 取り込める項目。並び順は、見出し行が無いときの列の順番でもある。
@@ -62,6 +65,21 @@ export const TASK_IMPORT_FIELDS: ReadonlyArray<{
     aliases: ["担当者", "担当", "リソース", "assignee"],
   },
   { field: "quantity", label: "量", aliases: ["量", "件数", "数量", "規模"] },
+  {
+    field: "startDate",
+    label: "開始日",
+    aliases: ["開始日", "開始", "開始予定", "開始予定日", "着手日", "着手予定日", "start", "startdate"],
+  },
+  {
+    field: "endDate",
+    label: "終了日",
+    aliases: ["終了日", "終了", "終了予定", "終了予定日", "完了日", "完了予定日", "期限", "期日", "納期", "end", "enddate", "finish", "finishdate", "due", "duedate"],
+  },
+  {
+    field: "remainingDuration",
+    label: "残(h)",
+    aliases: ["残", "残り", "残工数", "残り工数", "残時間", "残り時間", "残作業", "残作業時間", "remaining"],
+  },
 ];
 
 export interface TaskImportRow {
@@ -79,6 +97,11 @@ export interface TaskImportRow {
   /** predecessorNos と同じ並びの入力そのままの文字列。既存タスク名との照合に使う。 */
   predecessorLabels: string[];
   resourceName: string;
+  /** 手動の開始日・終了日（その日を含む）。ローカル日付の YYYY-MM-DD。 */
+  startDate?: string;
+  endDate?: string;
+  /** 残工数（時間）。列が無い・空欄・読み取れない行は undefined で、予定と実績から求める。 */
+  remainingDuration?: number;
 }
 
 export interface TaskImportParseResult {
@@ -93,6 +116,8 @@ export interface TaskImportParseResult {
   rows: TaskImportRow[];
   /** 工数を8時間で補った行。rowIndex は rows の添字。 */
   durationIssues: Array<{ rowIndex: number; kind: "unreadable" | "missing"; raw: string }>;
+  /** 値を読み取れず、取り込まなかった開始日・終了日・残工数のセル。rowIndex は rows の添字。 */
+  valueIssues: Array<{ rowIndex: number; field: "startDate" | "endDate" | "remainingDuration"; raw: string }>;
 }
 
 const normalizeHeader = (value: string): string =>
@@ -105,6 +130,40 @@ const normalizeHeader = (value: string): string =>
 /** No は全角・前後の空白・末尾のドット（「1.」）の違いを吸収して突き合わせる。 */
 export const normalizeTaskNo = (value: string): string =>
   value.normalize("NFKC").trim().replace(/\.+$/, "");
+
+const toDateText = (year: number, month: number, day: number): string | null => {
+  const date = new Date(year, month - 1, day);
+  return date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day
+    ? `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`
+    : null;
+};
+
+/**
+ * 日付のセルを YYYY-MM-DD にそろえる。2026/12/1、2026-12-01、2026.12.1、2026年12月1日と、
+ * 末尾の時刻・曜日（「2026/12/1 0:00」「12/1(火)」）を受け付ける。
+ * 年の無い書き方（12/1、12月1日）は baseDate があるときだけ読み、baseDate に最も近い年を当てる。
+ */
+export const parseImportDate = (text: string, baseDate?: Date): string | null => {
+  const value = text
+    .normalize("NFKC")
+    .trim()
+    .replace(/[ T]\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/, "")
+    .replace(/\s*\([月火水木金土日]\)$/, "")
+    .trim();
+  const full = /^(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})日?$/.exec(value);
+  if (full) return toDateText(Number(full[1]), Number(full[2]), Number(full[3]));
+  const short = /^(\d{1,2})[/月](\d{1,2})日?$/.exec(value);
+  if (!short || !baseDate) return null;
+  const month = Number(short[1]);
+  const day = Number(short[2]);
+  const candidates = [-1, 0, 1]
+    .map((offset) => baseDate.getFullYear() + offset)
+    .filter((year) => toDateText(year, month, day) !== null)
+    .sort((a, b) =>
+      Math.abs(new Date(a, month - 1, day).getTime() - baseDate.getTime())
+      - Math.abs(new Date(b, month - 1, day).getTime() - baseDate.getTime()));
+  return candidates.length ? toDateText(candidates[0], month, day) : null;
+};
 
 const findFieldByHeader = (cell: string): TaskImportField | undefined => {
   const normalized = normalizeHeader(cell);
@@ -156,6 +215,8 @@ export interface TaskImportOptions {
   columns?: Partial<Record<TaskImportField, number | null>>;
   hasHeader?: boolean;
   knownResourceNames?: string[];
+  /** 年の無い日付（12/1 など）に年を当てる基準。通常はプロジェクト開始日。 */
+  baseDate?: Date;
 }
 
 export const parseTaskImportTsv = (text: string, hoursPerDay = 8, options: TaskImportOptions = {}): TaskImportParseResult => {
@@ -200,6 +261,7 @@ export const parseTaskImportTsv = (text: string, hoursPerDay = 8, options: TaskI
     const items = values(index);
     return mostly(items, isNo) && new Set(items.map(normalizeTaskNo)).size === items.length;
   };
+  const isDate = (value: string) => parseImportDate(value, options.baseDate) !== null;
   const isTime = (value: string) => parseDurationInput(value, hoursPerDay) !== null;
   // 従来の列順と整合する短い行・空セルも維持する。担当者が4列目の自由形式は除く。
   const isNumeric = (value: string) => !Number.isNaN(Number(value));
@@ -223,6 +285,10 @@ export const parseTaskImportTsv = (text: string, hoursPerDay = 8, options: TaskI
     };
     if (width === 1) take("name", 0);
     else {
+      // 日付の列はNo（2026.12.1）やタスク名と取り違えないよう先に確保する。1つ目を開始日、2つ目を終了日とする。
+      const dateColumns = available.filter((index) => mostly(values(index), isDate));
+      take("startDate", dateColumns[0]);
+      take("endDate", dateColumns[1]);
       take("no", available.find(noColumn));
       take("duration", available.find((index) => mostly(values(index), isTime)));
       const known = new Set((options.knownResourceNames ?? []).map((name) => name.normalize("NFKC").trim().toLowerCase()));
@@ -260,9 +326,10 @@ export const parseTaskImportTsv = (text: string, hoursPerDay = 8, options: TaskI
   const useIndent = cellsByRow.every((cells) => !read(cells, "no"));
   const indentStack: { width: number; no: string }[] = [];
   const durationIssues: TaskImportParseResult["durationIssues"] = [];
+  const valueIssues: TaskImportParseResult["valueIssues"] = [];
   const rows = cellsByRow.map((cells, i): TaskImportRow => {
     const no = nos[i];
-    const quantity = parseQuantityInput(read(cells, "quantity"));
+    const quantity: Pick<TaskImportRow, "quantityTotal" | "quantityUnit"> | null = parseQuantityInput(read(cells, "quantity"));
     if (quantity === null) throw new Error(`量を読み取れませんでした（${i + 1}行目）`);
     const predecessorLabels = read(cells, "predecessorNos")
       .split(/[,、，]/)
@@ -279,6 +346,20 @@ export const parseTaskImportTsv = (text: string, hoursPerDay = 8, options: TaskI
 
     const durationText = read(cells, "duration");
     const duration = parseDurationInput(durationText, hoursPerDay);
+    const optional: Pick<TaskImportRow, "startDate" | "endDate" | "remainingDuration"> = {};
+    for (const field of ["startDate", "endDate"] as const) {
+      const raw = read(cells, field);
+      if (!raw) continue;
+      const date = parseImportDate(raw, options.baseDate);
+      if (date) optional[field] = date;
+      else valueIssues.push({ rowIndex: i, field, raw });
+    }
+    const remainingText = read(cells, "remainingDuration");
+    if (remainingText) {
+      const remaining = parseDurationInput(remainingText, hoursPerDay, { allowZero: true });
+      if (remaining !== null) optional.remainingDuration = remaining;
+      else valueIssues.push({ rowIndex: i, field: "remainingDuration", raw: remainingText });
+    }
     const row: TaskImportRow = {
       ...(quantity.quantityTotal !== undefined ? quantity : {}),
       no,
@@ -290,6 +371,7 @@ export const parseTaskImportTsv = (text: string, hoursPerDay = 8, options: TaskI
       predecessorNos: predecessorLabels.map(normalizeTaskNo),
       predecessorLabels,
       resourceName: read(cells, "resourceName"),
+      ...optional,
     };
     if (duration === null) {
       durationIssues.push({ rowIndex: i, kind: durationText ? "unreadable" : "missing", raw: durationText });
@@ -307,5 +389,6 @@ export const parseTaskImportTsv = (text: string, hoursPerDay = 8, options: TaskI
     columns,
     rows,
     durationIssues,
+    valueIssues,
   };
 };

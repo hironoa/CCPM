@@ -20,18 +20,18 @@ export default function ImportModal({ isOpen, initialText = "", onClose }: {
   const [text, setText] = useState(initialText);
   const [options, setOptions] = useState<TaskImportOptions>({});
   const [importMode, setImportMode] = useState<"replace" | "append">("append");
-  const { tasks, resources, dailyLogs, workingHoursPerDay } = useStore();
+  const { tasks, resources, dailyLogs, workingHoursPerDay, projectStartDate } = useStore();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const importing = useRef(false);
   const knownResourceNames = useMemo(() => resources.map((resource) => resource.name), [resources]);
   const parsed = useMemo(() => {
     try {
-      return { preview: parseTaskImportTsv(text, workingHoursPerDay, { ...options, knownResourceNames }), error: null };
+      return { preview: parseTaskImportTsv(text, workingHoursPerDay, { ...options, knownResourceNames, baseDate: projectStartDate }), error: null };
     } catch (error: unknown) {
       return { preview: null, error: error instanceof Error ? error.message : "読み取りに失敗しました。" };
     }
-  }, [text, options, workingHoursPerDay, knownResourceNames]);
+  }, [text, options, workingHoursPerDay, knownResourceNames, projectStartDate]);
   const preview = parsed.preview;
   const lines = text.split(/\r?\n/).filter((line) => line.trim() !== "");
   const cells = lines.map((line) => line.split("\t"));
@@ -42,7 +42,18 @@ export default function ImportModal({ isOpen, initialText = "", onClose }: {
     .filter((row) => row.resourceName && !resources.some((resource) => normalizeAssigneeName(resource.name) === normalizeAssigneeName(row.resourceName)))
     .map((row) => [normalizeAssigneeName(row.resourceName), row.resourceName])).values()];
   const noName = preview?.columns.name === undefined;
-  const durationIssuesByRow = new Map(preview?.durationIssues.map((issue) => [issue.rowIndex, issue]));
+  // 読み取れなかったセルを「行:列」で引く。
+  const unreadableCells = new Map<string, string>();
+  if (preview) {
+    for (const issue of preview.durationIssues) {
+      if (issue.kind === "unreadable") unreadableCells.set(`${issue.rowIndex}:${preview.columns.duration}`, "読み取れないため8時間にします");
+    }
+    for (const issue of preview.valueIssues) {
+      unreadableCells.set(`${issue.rowIndex}:${preview.columns[issue.field]}`, "読み取れないため取り込みません");
+    }
+  }
+  const parentRowsWithValues = (preview?.rows ?? []).filter((row) => parents.has(row.no)
+    && (row.startDate !== undefined || row.endDate !== undefined || row.remainingDuration !== undefined)).length;
 
   const changeColumn = (index: number, field: TaskImportField | "") => {
     // 全項目を固定し、後から選んだ列だけが同じ項目を担当する。
@@ -95,6 +106,7 @@ export default function ImportModal({ isOpen, initialText = "", onClose }: {
             <li>見出しの名前、またはセルの内容から列を推測します。列の選択で修正できます。</li>
             <li>量は「60件」「60 テスト項目」などで入力できます。見出し（量・件数・数量・規模）か列の選択で指定してください。</li>
             <li>従来の列順の入力も使えます。予定には 2d・0.5人日・4h などを入力できます。</li>
+            <li>開始日・終了日は 2026/12/1、2026-12-01、2026年12月1日、12/1 などで入力できます。残りは見出し（残・残工数・残り時間）か列の選択で指定してください。</li>
             <li>親No が空なら No の階層（1.1 → 1）、No が無いなら先頭の空白で親子関係を補います。</li>
             <li>先行No はカンマで区切れます。Excel で 1.10 が変わらないよう No 列は文字列にしてください。</li>
           </ul>
@@ -119,8 +131,8 @@ export default function ImportModal({ isOpen, initialText = "", onClose }: {
               </th>)}</tr></thead>
               <tbody>{dataCells.slice(0, 8).map((row, rowIndex) => <tr key={rowIndex}>
                 {Array.from({ length: width }, (_, index) => <td key={index}
-                  title={preview?.columns.duration === index && durationIssuesByRow.get(rowIndex)?.kind === "unreadable" ? "読み取れないため8時間にします" : undefined}
-                  className={cn("p-2 border-b border-slate-100 whitespace-pre-wrap", preview?.columns.duration === index && durationIssuesByRow.get(rowIndex)?.kind === "unreadable" && "text-amber-700 bg-amber-50 font-semibold")}>
+                  title={unreadableCells.get(`${rowIndex}:${index}`)}
+                  className={cn("p-2 border-b border-slate-100 whitespace-pre-wrap", unreadableCells.has(`${rowIndex}:${index}`) && "text-amber-700 bg-amber-50 font-semibold")}>
                   {row[index] || "　"}
                 </td>)}
               </tr>)}</tbody>
@@ -131,6 +143,11 @@ export default function ImportModal({ isOpen, initialText = "", onClose }: {
             <p>作業 {preview.rows.length}件（うち親・見出し {preview.rows.filter((row) => parents.has(row.no)).length}件）</p>
             <p>時間が読めた {preview.rows.length - preview.durationIssues.length}件</p>
             <p className="text-amber-700">読み取れず 8 時間とした {preview.durationIssues.filter((issue) => issue.kind === "unreadable").length}件 ／ 時間が空欄で 8 時間とした {preview.durationIssues.filter((issue) => issue.kind === "missing").length}件</p>
+            {(preview.columns.startDate !== undefined || preview.columns.endDate !== undefined || preview.columns.remainingDuration !== undefined) && <p>
+              開始日 {preview.rows.filter((row) => row.startDate).length}件 ／ 終了日 {preview.rows.filter((row) => row.endDate).length}件 ／ 残り {preview.rows.filter((row) => row.remainingDuration !== undefined).length}件 を読み取りました
+            </p>}
+            {preview.valueIssues.length > 0 && <p className="text-amber-700">日付・残りを読み取れず取り込まない {preview.valueIssues.length}件（色の付いたセル）</p>}
+            {parentRowsWithValues > 0 && <p className="text-amber-700">親・見出しの行の日付と残りは取り込みません（子の作業から決まります）: {parentRowsWithValues}件</p>}
             <p>担当のある作業 {preview.rows.filter((row) => row.resourceName).length}件</p>
             <p>新しく追加される担当者: {newNames.join("、") || "なし"}</p>
             <p>親子関係を自動設定: {preview.rows.filter((row) => row.parentInferred).length}件</p>

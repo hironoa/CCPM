@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { TASK_TSV_HEADER } from "./taskTsv.ts";
-import { parseTaskImportTsv } from "./taskImport.ts";
+import { parseImportDate, parseTaskImportTsv } from "./taskImport.ts";
 
 const tsv = (...rows: string[][]): string =>
   rows.map((row) => row.join("\t")).join("\n");
@@ -77,6 +77,9 @@ test("見出しの名前で列を対応づけ、並び順やWBSの列名の違�
     predecessorNos: 5,
     resourceName: 0,
     quantity: undefined,
+    startDate: 2,
+    endDate: undefined,
+    remainingDuration: undefined,
   });
   assert.deepEqual(result.rows[1], {
     no: "2",
@@ -88,6 +91,7 @@ test("見出しの名前で列を対応づけ、並び順やWBSの列名の違�
     predecessorNos: ["1", "1.1"],
     predecessorLabels: ["1", "1.1"],
     resourceName: "Bob",
+    startDate: "2026-01-07",
   });
 });
 
@@ -333,3 +337,60 @@ for (const [label, cells] of [
     assert.equal(parseTaskImportTsv(tsv([...cells])).inferred, true);
   });
 }
+
+test("見出しから開始日・終了日・残工数を読み取る", () => {
+  const result = parseTaskImportTsv(tsv(
+    ["タスク名", "見積(h)", "実績(h)", "残(h)", "開始日", "終了日"],
+    ["設計", "16", "4", "10", "2026/12/1", "2026年12月3日"],
+    ["実装", "2d", "", "0", "２０２６－１２－０４ 0:00", "2026.12.07"],
+    ["試験", "8", "", "", "", ""],
+  ));
+
+  assert.equal(result.mappedByHeader, true);
+  assert.deepEqual(
+    result.rows.map((row) => [row.startDate, row.endDate, row.remainingDuration]),
+    [["2026-12-01", "2026-12-03", 10], ["2026-12-04", "2026-12-07", 0], [undefined, undefined, undefined]],
+  );
+  assert.deepEqual(result.valueIssues, []);
+});
+
+test("読み取れない日付と残工数は取り込まず、該当セルを知らせる", () => {
+  const result = parseTaskImportTsv(tsv(
+    ["タスク名", "開始日", "終了日", "残工数"],
+    ["設計", "2026/2/30", "来週", "たくさん"],
+  ));
+
+  assert.deepEqual(
+    [result.rows[0].startDate, result.rows[0].endDate, result.rows[0].remainingDuration],
+    [undefined, undefined, undefined],
+  );
+  assert.deepEqual(result.valueIssues, [
+    { rowIndex: 0, field: "startDate", raw: "2026/2/30" },
+    { rowIndex: 0, field: "endDate", raw: "来週" },
+    { rowIndex: 0, field: "remainingDuration", raw: "たくさん" },
+  ]);
+});
+
+test("年の無い日付は基準日に最も近い年で読み、基準日が無ければ読まない", () => {
+  const base = new Date(2026, 10, 30);
+  assert.equal(parseImportDate("12/1", base), "2026-12-01");
+  assert.equal(parseImportDate("1月15日(金)", base), "2027-01-15");
+  assert.equal(parseImportDate("10/1", base), "2026-10-01");
+  assert.equal(parseImportDate("12/1"), null);
+  assert.equal(parseImportDate("13/1", base), null);
+});
+
+test("見出しが無くても日付の列を開始日・終了日とし、タスク名やNoと取り違えない", () => {
+  const result = parseTaskImportTsv(tsv(
+    ["設計", "2026.12.01", "2026.12.03"],
+    ["実装", "2026.12.04", "2026.12.08"],
+  ));
+
+  assert.equal(result.inferred, true);
+  assert.equal(result.columns.name, 0);
+  assert.equal(result.columns.no, undefined);
+  assert.deepEqual(
+    result.rows.map((row) => [row.name, row.startDate, row.endDate]),
+    [["設計", "2026-12-01", "2026-12-03"], ["実装", "2026-12-04", "2026-12-08"]],
+  );
+});
