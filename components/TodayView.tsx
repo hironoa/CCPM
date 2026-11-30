@@ -520,7 +520,7 @@ function TodayWorkspace({ resourceId, onSwitchPerson }: { resourceId: string; on
     className={cn("min-w-0", openTaskId === task.id && "rounded-md bg-slate-50 px-4")}>
     {/* 開いている行は TaskEditor が作業名と添え書きを出すので、行の見出しは重ねない。 */}
     {openTaskId !== task.id && <>
-      <button type="button" className={cn(textButton, "text-left text-sm break-words")} aria-expanded={false}
+      <button type="button" className={cn(textButton, "max-w-full text-left text-sm break-words")} aria-expanded={false}
         onClick={() => openTask(task.id)}><TaskLabel task={task} /></button>
       {hasTodayInput(task.id, resourceId, date, dailyLogs) && <span className="ml-2 text-xs text-slate-500">入力済み</span>}
       {planned && (task.status === "done" || task.status === "on_hold") && <span className="ml-2 text-xs text-slate-500">{task.status === "done" ? "終わった" : "困っている"}</span>}
