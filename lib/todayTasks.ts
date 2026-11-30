@@ -1,5 +1,5 @@
 import { isWorkingDay } from "./scheduling/calendar.ts";
-import { getTaskPathName } from "./taskPath.ts";
+import { getShortTaskPathName } from "./taskPath.ts";
 import { getTaskPredecessorIds, type DailyLog, type DailyScrumRecord, type Task, type TaskStatusLog } from "./types.ts";
 
 /** デイリースクラムのカードと同じ担当者・作業の目標を読む。 */
@@ -172,7 +172,7 @@ export const todayInputStatus = (
   if (!targets.length) return "";
   const missing = missingInputTasks(tasks, resourceId, date, dailyLogs, statusLogs);
   return missing.length
-    ? `かけた時間がまだの作業が ${missing.length} 件あります：${missing.map(task => getTaskPathName(task, tasks)).join("、")}`
+    ? `かけた時間がまだの作業が ${missing.length} 件あります：${missing.map(task => getShortTaskPathName(task, tasks)).join("、")}`
     : "きょうの入力はそろっています。「③ あしたの予定と日報」で日報をコピーできます。";
 };
 

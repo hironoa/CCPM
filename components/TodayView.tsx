@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useStore, type Task } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { TaskLabel } from "@/components/TaskLabel";
-import { getTaskPathName } from "@/lib/taskPath";
+import { getShortTaskPathName, getTaskPathName } from "@/lib/taskPath";
 import { resolveTodayResourceId, selectTodayResource } from "@/lib/todayResource";
 import { deriveQuantityRemaining, quantityDoneForDate, quantityPace, quantityProgressUpdates } from "@/lib/quantityProgress";
 import { resolveDurationDraft } from "@/lib/durationInput";
@@ -696,7 +696,7 @@ function TodayWorkspace({ resourceId, onSwitchPerson }: { resourceId: string; on
         </section>}
         <section className="border-t border-slate-200 pt-6">
           {heading("この日に書いたひとこと")}
-          {comments.length ? <ul className="space-y-3 text-sm">{comments.map(comment => <li className="whitespace-pre-wrap break-words" key={comment.id}>{getTaskPathName({ id: comment.taskId, name: comment.taskName, parentId: tasks.find(task => task.id === comment.taskId)?.parentId }, tasks)}：{comment.text}</li>)}</ul>
+          {comments.length ? <ul className="space-y-3 text-sm">{comments.map(comment => <li className="whitespace-pre-wrap break-words" key={comment.id}>{getShortTaskPathName({ id: comment.taskId, name: comment.taskName, parentId: tasks.find(task => task.id === comment.taskId)?.parentId }, tasks)}：{comment.text}</li>)}</ul>
             : <p className="text-sm text-slate-500">まだありません。</p>}
         </section>
       </div>
