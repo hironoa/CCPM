@@ -1,4 +1,4 @@
-import { toLocalDateStr } from "./todayTasks.ts";
+import { parseLocalDate, toLocalDateStr } from "./todayTasks.ts";
 import { QUANTITY_FIELDS, synchronizeQuantityDone, quantityProgressUpdates, laterQuantityConflict, deriveQuantityStatus, quantityStatusForDate } from "./quantityProgress.ts";
 import { removeParentEstimateFlags } from "./estimateStatus.ts";
 import { create } from "zustand";
@@ -3031,6 +3031,23 @@ export const useStore = create<State>((rawSet, get): State => {
       const idMap = new Map<string, string>();
       for (const row of rows) if (!idMap.has(row.no)) idMap.set(row.no, uuidv4());
       const usedIds = new Set<string>();
+      const importedTaskLinks = (row: TaskImportRow, isLeaf: boolean) => {
+        // 終了日は、WBSの入力と同じく「その日の終わり＝翌日0時」で持つ。
+        const end = isLeaf && row.endDate ? parseLocalDate(row.endDate) : undefined;
+        end?.setDate(end.getDate() + 1);
+        return {
+          parentId: row.parentNo ? idMap.get(row.parentNo) : undefined,
+          predecessors: row.predecessorNos.map((no, index) => idMap.get(no)
+            ?? (mode === "append" ? current.tasks.find((task) => task.id === row.predecessorLabels[index] || task.name === row.predecessorLabels[index])?.id : undefined))
+            .filter((id): id is string => id !== undefined),
+          resourceId: row.resourceName ? resources.find((resource) => normalizeAssigneeName(resource.name) === normalizeAssigneeName(row.resourceName))?.id : undefined,
+          ...(isLeaf && row.startDate ? { manualStartDate: parseLocalDate(row.startDate) } : {}),
+          ...(end ? { manualEndDate: end } : {}),
+        };
+      };
+      // 親の日付と残りは子から決まるため、WBSで入力できないのと同じく取り込まない。
+      const parentNos = new Set(rows.map((row) => row.parentNo));
+      const importedStatusLogs: TaskStatusLog[] = [];
       const imported: Task[] = rows.map((row, rowIndex) => {
         let id = idMap.get(row.no)!;
         if (usedIds.has(id)) id = uuidv4();
@@ -3038,6 +3055,21 @@ export const useStore = create<State>((rawSet, get): State => {
         const { name, duration, actualDuration } = row;
         const quantityStatus = row.quantityTotal !== undefined
           ? deriveQuantityStatus(0, row.quantityTotal, actualDuration, duration) : null;
+        const isLeaf = !parentNos.has(row.no);
+        const remaining = isLeaf ? row.remainingDuration : undefined;
+        if (remaining !== undefined) {
+          // 残りを指定した行は、WBSで残りを入力したときと同じ値と記録にする。残り0は完了。
+          const progress = remaining === 0 ? 100 : Math.min(99, Math.round(actualDuration / (actualDuration + remaining) * 100));
+          importedStatusLogs.push({ id: uuidv4(), taskId: id, date: toLocalDateStr(new Date()), progress, remainingDuration: remaining });
+          return {
+            id, name, duration, actualDuration, type: "regular",
+            ...(row.quantityTotal !== undefined ? { quantityTotal: row.quantityTotal, ...(row.quantityUnit ? { quantityUnit: row.quantityUnit } : {}), remainingOverridden: true } : {}),
+            ...(unestimatedRows.has(rowIndex) ? { isUnestimated: true } : {}),
+            status: remaining === 0 ? "done" : actualDuration > 0 ? "in_progress" : "todo",
+            progress, remainingDuration: remaining,
+            ...importedTaskLinks(row, isLeaf),
+          };
+        }
         return {
           id, name, duration, actualDuration, type: "regular",
           ...(row.quantityTotal !== undefined ? { quantityTotal: row.quantityTotal, ...(row.quantityUnit ? { quantityUnit: row.quantityUnit } : {}) } : {}),
@@ -3046,11 +3078,7 @@ export const useStore = create<State>((rawSet, get): State => {
             : actualDuration >= duration ? "done" : actualDuration > 0 ? "in_progress" : "todo",
           progress: quantityStatus?.progress ?? (duration > 0 ? Math.min(100, Math.round(actualDuration / duration * 100)) : 0),
           remainingDuration: quantityStatus?.remainingDuration ?? Math.max(0, duration - actualDuration),
-          parentId: row.parentNo ? idMap.get(row.parentNo) : undefined,
-          predecessors: row.predecessorNos.map((no, index) => idMap.get(no)
-            ?? (mode === "append" ? current.tasks.find((task) => task.id === row.predecessorLabels[index] || task.name === row.predecessorLabels[index])?.id : undefined))
-            .filter((id): id is string => id !== undefined),
-          resourceId: row.resourceName ? resources.find((resource) => normalizeAssigneeName(resource.name) === normalizeAssigneeName(row.resourceName))?.id : undefined,
+          ...importedTaskLinks(row, isLeaf),
         };
       });
       const parentIds = new Set(imported.map((task) => task.parentId));
@@ -3060,8 +3088,10 @@ export const useStore = create<State>((rawSet, get): State => {
       flushUndoSnapshot();
       endUndoGroup();
       // ここから await しない。取り込みと日程再計算を1回の Undo にまとめる。
-      set({ tasks, resources, ...(mode === "replace" ? {
-        dailyLogs: [], taskStatusLogs: [], countermeasures: [], nonTaskLogs: [], feverHistory: [],
+      set({ tasks, resources,
+        ...(importedStatusLogs.length && mode === "append" ? { taskStatusLogs: [...current.taskStatusLogs, ...importedStatusLogs] } : {}),
+        ...(mode === "replace" ? {
+        dailyLogs: [], taskStatusLogs: importedStatusLogs, countermeasures: [], nonTaskLogs: [], feverHistory: [],
         ganttSettings: { ...current.ganttSettings, collapsedTasks: [], selectedResources: [] },
       } : {}) });
       get().recalculateSchedule(get().projectStartDate);
