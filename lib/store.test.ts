@@ -668,3 +668,21 @@ test("共有編集は循環依存を保存せず、既存のタスクを保つ",
     await restore();
   }
 });
+
+
+test("実績日付の上書きは保存・プロジェクト再読み込み・版復元で残る", async (t) => {
+  const fake = createFakeAdapter({ id: "local", projects: [{ id: "actual-dates", name: "実績日付" }] });
+  t.after(installStorageAdapter(fake.adapter));
+  setProjectState("actual-dates", "実績日付", "作業", [{ id: "actual-dates", name: "実績日付" }]);
+  const task = { ...createTask("a", "作業"), status: "done" as const, progress: 100,
+    actualStartDate: "2026-01-05", actualEndDate: "2026-01-08" };
+  useStore.setState({ tasks: [task] });
+  await useStore.getState().saveDataNow();
+  await useStore.getState().switchProject("actual-dates");
+  assert.equal(useStore.getState().tasks[0].actualStartDate, "2026-01-05");
+  assert.equal(useStore.getState().tasks[0].actualEndDate, "2026-01-08");
+  useStore.setState({ versions: [{ id: "actual-version", timestamp: "2026-01-09", author: "test", message: "実績日付",
+    data: { ...createPersistedProjectData("a", "作業"), tasks: [task] } }] });
+  useStore.getState().restoreVersion("actual-version");
+  assert.equal(useStore.getState().tasks[0].actualEndDate, "2026-01-08");
+});

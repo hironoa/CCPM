@@ -51,3 +51,17 @@ test("共同ファイルの保存・snapshot・操作ログで印の付与と削
   await adapter.appendOperations(scope, operations);
   assert.deepEqual(await adapter.readOperations(scope, {}), JSON.parse(JSON.stringify(operations)));
 });
+
+
+test("実績日付はファイル保存と共同ファイルsnapshotで文字列のまま往復する", async () => {
+  const file = await fileAdapter();
+  const collaborative = new CollaborativeFileStorageAdapter(file, new MemoryFiles(), "actual-dates");
+  const data = { tasks: [{ id: "a", actualStartDate: "2026-12-01", actualEndDate: "2026-12-03" }] };
+  for (const adapter of [file, collaborative]) {
+    await adapter.saveProject("actual", "実績日付", data);
+    assert.deepEqual(await adapter.loadProject("actual"), data);
+  }
+  await collaborative.writeSnapshot({ projectId: "actual", snapshotId: "actual-snapshot", schemaVersion: 1, syncGeneration: 0,
+    revision: {}, appliedOperationIds: [], createdAt: "2026-12-01T00:00:00.000Z", data });
+  assert.deepEqual(await collaborative.loadProject("actual"), data);
+});

@@ -1,4 +1,5 @@
 "use client";
+import { getActualDates } from "@/lib/actualDates";
 import { useStore, isWorkingDay, getWorkingHoursDiff } from "@/lib/store";
 import { getFeverMetricsAtDate } from "@/lib/scheduling/feverMetrics";
 import { useMemo, useState } from "react";
@@ -175,7 +176,8 @@ export default function EvmView() {
 
               let progress = 0;
               const expected = actual + remaining;
-              if (t.status === "done") {
+              const actualEnd = getActualDates(t, tasks, dailyLogs, taskStatusLogs).endDate;
+              if (t.status === "done" && (!actualEnd || dateStr >= actualEnd)) {
                 progress = 100;
               } else if (expected > 0) {
                 progress = (actual / expected) * 100;

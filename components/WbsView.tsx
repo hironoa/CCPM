@@ -1,4 +1,6 @@
 "use client";
+import { getActualDates } from "@/lib/actualDates";
+import { toLocalDateStr } from "@/lib/todayTasks";
 import { getDisplayEndDate } from "@/lib/endDateDisplay";
 import { getScheduledEnd, getScheduledStart, isManualEndExceeded } from "@/lib/scheduledDates";
 import { getEstimateStatus, isTaskUnestimated } from "@/lib/estimateStatus";
@@ -80,6 +82,8 @@ type ColumnId =
   | "predecessors"
   | "startDate"
   | "endDate"
+  | "actualStartDate"
+  | "actualEndDate"
   | "progress"
   | "status"
   | "actions";
@@ -101,6 +105,8 @@ const defaultColumns: ColumnDef[] = [
   { id: "assignee", label: "担当", width: 90, visible: true },
   { id: "startDate", label: "開始日", width: 110, visible: true },
   { id: "endDate", label: "終了日", width: 110, visible: true },
+  { id: "actualStartDate", label: "実績開始", width: 110, visible: true },
+  { id: "actualEndDate", label: "実績終了", width: 110, visible: true },
   { id: "progress", label: "進捗", width: 120, visible: true },
   { id: "status", label: "状態", width: 80, visible: true },
   { id: "actions", label: "操作", width: 100, visible: true },
@@ -249,7 +255,7 @@ function AssigneeEditor({ task, resources, initialText, row, col, onFinish, onCo
 }
 
 export default function WbsView() {
-  const { tasks, resources, addTask, updateTask, deleteTask, workingHoursPerDay, setActiveView } =
+  const { tasks, dailyLogs, taskStatusLogs, resources, addTask, updateTask, deleteTask, workingHoursPerDay, setActiveView } =
     useStore();
 
   const [columns, setColumns] = useState<ColumnDef[]>(() => {
@@ -1048,7 +1054,9 @@ export default function WbsView() {
         ? tasks.some((t) => t.parentId === taskObj.id)
         : false;
       const colId = visibleCols[col]?.id;
-      if (colId !== "actualDuration" && (!isParentRow || colId === "name")) {
+      if (colId !== "actualDuration" && (!isParentRow || colId === "name")
+        && (!(colId === "actualStartDate" || colId === "actualEndDate")
+          || taskObj?.type === "regular" && (colId !== "actualEndDate" || taskObj.status === "done"))) {
         beginEditing({ r: row, c: col });
       }
       return;
@@ -1066,7 +1074,9 @@ export default function WbsView() {
         ? tasks.some((t) => t.parentId === taskObj.id)
         : false;
       const colId = visibleCols[col]?.id;
-      if (colId !== "actualDuration" && (!isParentRow || colId === "name")) {
+      if (colId !== "actualDuration" && (!isParentRow || colId === "name")
+        && (!(colId === "actualStartDate" || colId === "actualEndDate")
+          || taskObj?.type === "regular" && (colId !== "actualEndDate" || taskObj.status === "done"))) {
         const isDurationColumn = colId === "duration" || colId === "remainingDuration" || colId === "quantity" || colId === "assignee";
         if (isDurationColumn) e.preventDefault();
         beginEditing({ r: row, c: col }, isDurationColumn ? e.key : null);
@@ -1152,11 +1162,17 @@ export default function WbsView() {
         if (valStr !== "" && value !== null) updates.remainingDuration = value;
         break;
       }
+      case "actualStartDate":
+      case "actualEndDate":
       case "startDate":
       case "endDate": {
+        const isActualDate = colId === "actualStartDate" || colId === "actualEndDate";
+        if (isActualDate && (!task || task.type !== "regular" || tasks.some(item => item.parentId === task.id)
+          || colId === "actualEndDate" && (updates.status ?? task.status) !== "done")) break;
         const parsed = parseDateString(valStr);
         if (valStr === "" || (/^\d{4}-\d{2}-\d{2}$/.test(valStr) && parsed && formatDate(parsed) === valStr)) {
-          if (colId === "startDate") updates.manualStartDate = parsed;
+          if (colId === "actualStartDate" || colId === "actualEndDate") updates[colId] = parsed ? toLocalDateStr(parsed) : undefined;
+          else if (colId === "startDate") updates.manualStartDate = parsed;
           else updates.manualEndDate = parseEndDateString(valStr);
         }
         break;
@@ -1226,6 +1242,12 @@ export default function WbsView() {
             .filter(Boolean)
             .join(", ") || "";
         break;
+      case "actualStartDate":
+      case "actualEndDate": {
+        const dates = getActualDates(task, tasks, dailyLogs, taskStatusLogs);
+        val = (colId === "actualStartDate" ? dates.startDate : dates.endDate) ?? "";
+        break;
+      }
       case "startDate":
         val = formatDate(
           getScheduledStart(task),
@@ -2306,6 +2328,47 @@ export default function WbsView() {
                               )}
                             </td>
                           );
+                        case "actualStartDate":
+                        case "actualEndDate": {
+                          const dates = getActualDates(task, tasks, dailyLogs, taskStatusLogs);
+                          const field = col.id;
+                          const value = (field === "actualStartDate" ? dates.startDate : dates.endDate) ?? "";
+                          const overridden = field === "actualStartDate" ? dates.startOverridden : dates.endOverridden;
+                          const editable = !isParent && task.type === "regular" && (field === "actualStartDate" || task.status === "done");
+                          return (
+                            <td key={col.id} className={cellClass + " text-center font-mono text-xs"} style={cellStyle}
+                              title={overridden ? "手で入力した日付です。空にすると記録から決まる日付に戻ります。" : undefined}
+                              onMouseDown={(e) => {
+                                if (editingCell?.r !== index || editingCell?.c !== cIndex) {
+                                  handleCellMouseDown(e, index, cIndex);
+                                  endEditing();
+                                  setTimeout(() => {
+                                    const el = document.querySelector(`[data-row="${index}"][data-col="${cIndex}"]`) as HTMLElement | null;
+                                    el?.focus();
+                                  }, 0);
+                                }
+                              }}
+                              onDoubleClick={() => { if (editable) beginEditing({ r: index, c: cIndex }); }}
+                              onMouseEnter={(e) => handleCellMouseEnter(e, index, cIndex)}>
+                              {editable && editingCell?.r === index && editingCell?.c === cIndex ? (
+                                <input type="date" data-row={index} data-col={cIndex} autoFocus
+                                  className="w-full h-full min-h-[30px] bg-white ring-1 ring-blue-500 outline-none px-2 py-1 min-w-[max-content] text-slate-600 text-center text-[11px]"
+                                  value={value}
+                                  onChange={(e) => {
+                                    const updates: Partial<Task> = {};
+                                    parsePastedValue(field, e.target.value, updates, task);
+                                    if (Object.keys(updates).length) handleUpdate(task.id, updates);
+                                  }}
+                                  onBlur={() => endEditing()} />
+                              ) : (
+                                <div data-row={index} data-col={cIndex} tabIndex={0}
+                                  className="w-full h-full min-h-[30px] bg-transparent outline-none focus:ring-1 focus:ring-inset focus:ring-blue-400 px-2 py-1 text-slate-600 text-center text-[11px] flex items-center justify-center truncate">
+                                  {value}
+                                </div>
+                              )}
+                            </td>
+                          );
+                        }
                         case "startDate":
                           return (
                             <td

@@ -39,6 +39,9 @@ export interface Task {
   isTodayFocus?: boolean;
   comments?: { id: string; text: string; createdAt: string }[];
   issues?: TaskIssue[];
+  /** 手入力による実績日付の上書き。自動値はログから導く。 */
+  actualStartDate?: string;
+  actualEndDate?: string;
   actualDuration?: number; // 実績工数
   remainingDuration?: number; // 残り工数
   /** 件数管理中に利用者が残り時間を明示的に指定した。省略は件数から導出。 */

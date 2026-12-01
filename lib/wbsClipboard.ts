@@ -50,6 +50,8 @@ export const getWbsClearUpdates = (
       case "assignee": updates.resourceId = undefined; break;
       case "startDate": updates.manualStartDate = undefined; break;
       case "endDate": updates.manualEndDate = undefined; break;
+      case "actualStartDate": updates.actualStartDate = undefined; break;
+      case "actualEndDate": updates.actualEndDate = undefined; break;
       // 未設定は状態ログと食い違うため、既定値の数値へ戻す。
       case "remainingDuration": updates.remainingDuration = Math.max(0, (overrides.duration ?? task.duration) - (overrides.actualDuration ?? task.actualDuration ?? 0)); break;
     }

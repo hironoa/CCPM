@@ -1,3 +1,4 @@
+import { clearReopenedActualEnd, getActualDates } from "./actualDates.ts";
 import { parseLocalDate, toLocalDateStr } from "./todayTasks.ts";
 import { QUANTITY_FIELDS, synchronizeQuantityDone, quantityProgressUpdates, laterQuantityConflict, deriveQuantityStatus, quantityStatusForDate } from "./quantityProgress.ts";
 import { removeParentEstimateFlags } from "./estimateStatus.ts";
@@ -734,8 +735,17 @@ function sameUndoSnapshot(left: UndoSnapshot, right: UndoSnapshot): boolean {
 function restoreUndoSnapshot(snapshot: UndoSnapshot): void {
   const current = useStore.getState();
   const currentTasks = new Map(current.tasks.map(task => [task.id, task]));
+  const restoredState = { ...current, ...snapshot };
+  let feverHistory = current.feverHistory;
+  for (const task of snapshot.tasks) {
+    const previous = currentTasks.get(task.id);
+    if (previous && previous.actualEndDate !== task.actualEndDate) {
+      feverHistory = reviseActualEndHistory(current, { ...restoredState, feverHistory }, previous, task);
+    }
+  }
   withoutUndoRecording(() => useStore.setState(state => finalizeQuantityUpdate(state, {
     ...snapshot,
+    feverHistory,
     tasks: synchronizeQuantityDone(snapshot.tasks.map(task => {
       const currentTask = currentTasks.get(task.id);
       if (!currentTask) return task;
@@ -768,10 +778,12 @@ interface QuantityUpdateIntent {
   restore?: boolean;
   replay?: boolean;
   remainingSpecified?: boolean;
+  actualDatesOnly?: boolean;
 }
 
 /** 件数を持つ末端の状態を確定する唯一の入口。完了・再開は明示した status だけで決める。 */
 function finalizeQuantityUpdate(state: State, changes: Partial<State>, intent: QuantityUpdateIntent = {}): Partial<State> {
+  if (intent.actualDatesOnly) return changes;
   if (!("tasks" in changes) && !("taskStatusLogs" in changes) && !("dailyLogs" in changes)) return changes;
   let tasks = changes.tasks ?? state.tasks;
   let logs = changes.taskStatusLogs ?? state.taskStatusLogs;
@@ -850,7 +862,54 @@ function finalizeQuantityUpdate(state: State, changes: Partial<State>, intent: Q
     }
     return next;
   });
+  tasks = tasks.map(task => clearReopenedActualEnd(previousTasks.get(task.id), task));
   return { ...changes, tasks, ...(logs !== state.taskStatusLogs ? { taskStatusLogs: logs } : {}) };
+}
+
+/** 指定日の葉タスクのEV合計。計画値とスナップショットの他の指標は扱わない。 */
+function getHistoricalEv(state: Pick<State, "tasks" | "dailyLogs" | "taskStatusLogs">, dateStr: string): number {
+  const getHistoricalTaskData = (taskId: string, t: Task) => {
+    const taskDailyLogs = state.dailyLogs.filter(
+      (l) => l.taskId === taskId && l.date <= dateStr,
+    );
+    const actual = taskDailyLogs.reduce((sum, l) => sum + l.hours, 0);
+
+    const taskStatusLogs = state.taskStatusLogs
+      .filter((l) => l.taskId === taskId && l.date <= dateStr)
+      .sort((a, b) => b.date.localeCompare(a.date));
+    const latestStatus = taskStatusLogs.length > 0 ? taskStatusLogs[0] : null;
+    const remaining = latestStatus
+      ? latestStatus.remainingDuration
+      : Math.max(0, t.duration - actual);
+
+    let progress = 0;
+    const expected = actual + remaining;
+    const actualEnd = getActualDates(t, state.tasks, state.dailyLogs, state.taskStatusLogs).endDate;
+    if (t.status === "done" && (!actualEnd || dateStr >= actualEnd)) {
+      progress = 100;
+    } else if (expected > 0) {
+      progress = (actual / expected) * 100;
+    }
+
+    return { actual, progress, remaining };
+  };
+
+  return state.tasks.reduce((ev, task) => {
+    if (state.tasks.some(item => item.parentId === task.id)
+      || task.type === "project_buffer" || task.type === "feeding_buffer") return ev;
+    return ev + task.duration * (getHistoricalTaskData(task.id, task).progress / 100);
+  }, 0);
+}
+
+/** 終了日の移動で完了扱いが変わる既存の日だけ、EVを更新する。 */
+function reviseActualEndHistory(before: State, after: State, previous: Task, next: Task): State["feverHistory"] {
+  const beforeEnd = getActualDates(previous, before.tasks, before.dailyLogs, before.taskStatusLogs).endDate;
+  const afterEnd = getActualDates(next, after.tasks, after.dailyLogs, after.taskStatusLogs).endDate;
+  if (!beforeEnd || !afterEnd || beforeEnd === afterEnd) return after.feverHistory;
+  const from = beforeEnd < afterEnd ? beforeEnd : afterEnd;
+  const until = beforeEnd > afterEnd ? beforeEnd : afterEnd;
+  return after.feverHistory.map(snapshot => snapshot.date >= from && snapshot.date < until
+    ? { ...snapshot, ev: getHistoricalEv(after, snapshot.date) } : snapshot);
 }
 
 export const useStore = create<State>((rawSet, get): State => {
@@ -2409,6 +2468,8 @@ export const useStore = create<State>((rawSet, get): State => {
       resourceId: task.resourceId,
       position: task.position,
       parentId: task.parentId,
+      actualStartDate: task.actualStartDate,
+      actualEndDate: task.actualEndDate,
       manualStartDate: task.manualStartDate,
       manualEndDate: task.manualEndDate,
     };
@@ -2435,6 +2496,8 @@ export const useStore = create<State>((rawSet, get): State => {
       resourceId: task.resourceId,
       position: task.position,
       parentId: task.parentId,
+      actualStartDate: task.actualStartDate,
+      actualEndDate: task.actualEndDate,
       manualStartDate: task.manualStartDate,
       manualEndDate: task.manualEndDate,
     }));
@@ -2450,6 +2513,31 @@ export const useStore = create<State>((rawSet, get): State => {
   },
 
   updateTask: (id, updates) => {
+    if ("actualStartDate" in updates || "actualEndDate" in updates) {
+      const state = get();
+      const task = state.tasks.find(item => item.id === id);
+      if (!task || task.type !== "regular" || state.tasks.some(item => item.parentId === id)) return;
+      if ("actualEndDate" in updates && (updates.status ?? task.status) !== "done" && updates.actualEndDate !== undefined) return;
+      for (const value of [updates.actualStartDate, updates.actualEndDate]) {
+        if (value !== undefined && (!/^\d{4}-\d{2}-\d{2}$/.test(value) || toLocalDateStr(parseLocalDate(value)) !== value)) return;
+      }
+      const candidate = { ...task, ...updates };
+      const dates = getActualDates(candidate, state.tasks, state.dailyLogs, state.taskStatusLogs);
+      if (dates.startDate && dates.endDate && dates.startDate > dates.endDate) return;
+      if (Object.keys(updates).every(key => key === "actualStartDate" || key === "actualEndDate")) {
+        const tasks = state.tasks.map(item => {
+          if (item.id !== id) return item;
+          const next = { ...item, ...updates };
+          if (next.actualStartDate === undefined) delete next.actualStartDate;
+          if (next.actualEndDate === undefined) delete next.actualEndDate;
+          return next;
+        });
+        const feverHistory = reviseActualEndHistory(state, { ...state, tasks }, task, candidate);
+        set({ tasks, feverHistory }, { actualDatesOnly: true });
+        get().saveData();
+        return;
+      }
+    }
     // 印のみの操作では、工数・進捗・状態の連動や日程再計算を行わない。
     if (Object.keys(updates).length === 1 && "isUnestimated" in updates) {
       const task = get().tasks.find((item) => item.id === id);
@@ -3587,32 +3675,6 @@ export const useStore = create<State>((rawSet, get): State => {
       dateStr = shiftedObj.toISOString().split("T")[0];
     }
 
-    // Helper: get the historical state of a task as of the target date
-    const getHistoricalTaskData = (taskId: string, t: Task) => {
-      const taskDailyLogs = state.dailyLogs.filter(
-        (l) => l.taskId === taskId && l.date <= dateStr,
-      );
-      const actual = taskDailyLogs.reduce((sum, l) => sum + l.hours, 0);
-
-      const taskStatusLogs = state.taskStatusLogs
-        .filter((l) => l.taskId === taskId && l.date <= dateStr)
-        .sort((a, b) => b.date.localeCompare(a.date));
-      const latestStatus = taskStatusLogs.length > 0 ? taskStatusLogs[0] : null;
-      const remaining = latestStatus
-        ? latestStatus.remainingDuration
-        : Math.max(0, t.duration - actual);
-
-      let progress = 0;
-      const expected = actual + remaining;
-      if (t.status === "done") {
-        progress = 100; // Done tasks should always be 100% EV regardless of actual hours
-      } else if (expected > 0) {
-        progress = (actual / expected) * 100;
-      }
-
-      return { actual, progress, remaining };
-    };
-
     const leafTasks = state.tasks.filter(
       (t) => !state.tasks.some((p) => p.parentId === t.id),
     );
@@ -3622,7 +3684,7 @@ export const useStore = create<State>((rawSet, get): State => {
     }, state.dailyLogs, state.taskStatusLogs, dateStr);
 
     // EVM metrics
-    let ev = 0;
+    const ev = getHistoricalEv(state, dateStr);
     let ac = 0;
     let pv = 0;
 
@@ -3634,9 +3696,8 @@ export const useStore = create<State>((rawSet, get): State => {
 
     leafTasks.forEach((t) => {
       if (t.type !== "project_buffer" && t.type !== "feeding_buffer") {
-        const h = getHistoricalTaskData(t.id, t);
-        ev += t.duration * (h.progress / 100);
-        ac += h.actual; // Use the sum of actual past timesheet hours
+        ac += state.dailyLogs.filter(l => l.taskId === t.id && l.date <= dateStr)
+          .reduce((sum, l) => sum + l.hours, 0); // Use the sum of actual past timesheet hours
 
         const targetDateMs = targetDateObj.getTime() + 24 * 60 * 60 * 1000;
         const baseStart = t.baselineEarlyStart || t.earlyStart;
