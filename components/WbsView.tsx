@@ -1,4 +1,6 @@
 "use client";
+import { getCaseFeverMetrics } from "@/lib/scheduling/caseFeverMetrics";
+import { FEVER_ZONE_LABEL, resolveFeverZone } from "@/lib/feverZone";
 import { roundWorkHours } from "@/lib/workHoursMath";
 import { getActualDates } from "@/lib/actualDates";
 import { getDisplayEndDate } from "@/lib/endDateDisplay";
@@ -74,6 +76,7 @@ const parseEndDateString = (val: string) => {
 };
 
 type ColumnId =
+  | "bufferConsumption"
   | "name"
   | "quantity"
   | "duration"
@@ -109,6 +112,7 @@ const defaultColumns: ColumnDef[] = [
   { id: "actualStartDate", label: "実績開始", width: 110, visible: true },
   { id: "actualEndDate", label: "実績終了", width: 110, visible: true },
   { id: "progress", label: "進捗", width: 120, visible: true },
+  { id: "bufferConsumption", label: "バッファ消費", width: 110, visible: true },
   { id: "status", label: "状態", width: 80, visible: true },
   { id: "actions", label: "操作", width: 100, visible: true },
 ];
@@ -256,10 +260,17 @@ function AssigneeEditor({ task, resources, initialText, row, col, onFinish, onCo
 }
 
 export default function WbsView() {
-  const { tasks, dailyLogs, taskStatusLogs, resources, addTask, updateTask, deleteTask, workingHoursPerDay, setActiveView } =
+  const { tasks, dailyLogs, taskStatusLogs, resources, addTask, updateTask, deleteTask, workingHoursPerDay, setActiveView, projectStartDate, bufferConfig, feverZones } =
     useStore();
 
-  const [columns, setColumns] = useState<ColumnDef[]>(() => {
+  const caseMetrics = useMemo(() => getCaseFeverMetrics({ tasks, resources, projectStartDate, workingHoursPerDay, bufferConfig }),
+    [tasks, resources, projectStartDate, workingHoursPerDay, bufferConfig]);
+  const hasCases = caseMetrics.length > 0;
+  const caseBufferLabels = useMemo(() => new Map(caseMetrics.map(item => [item.caseId,
+    `${FEVER_ZONE_LABEL[resolveFeverZone({ ...item, thresholds: feverZones })]} ${Math.round(item.bufferConsumption)}%`,
+  ])), [caseMetrics, feverZones]);
+
+  const [allColumns, setColumns] = useState<ColumnDef[]>(() => {
     if (typeof window !== "undefined") {
       const saved = localStorage.getItem("wbs-columns");
       if (saved) {
@@ -279,9 +290,12 @@ export default function WbsView() {
     return defaultColumns;
   });
 
+  const columns = useMemo(() => allColumns.filter(c => c.id !== "bufferConsumption" || hasCases),
+    [allColumns, hasCases]);
+
   useEffect(() => {
-    localStorage.setItem("wbs-columns", JSON.stringify(columns));
-  }, [columns]);
+    localStorage.setItem("wbs-columns", JSON.stringify(allColumns));
+  }, [allColumns]);
 
   const [showColSettings, setShowColSettings] = useState(false);
   const colMenuRef = useRef<HTMLDivElement>(null);
@@ -388,6 +402,18 @@ export default function WbsView() {
     }
   };
 
+  const reorderColumns = (orderedColumns: ColumnDef[]) => {
+    const orderedIds = orderedColumns.map(column => column.id);
+    setColumns(prev => {
+      const byId = new Map(prev.map(column => [column.id, column]));
+      let index = 0;
+      // 画面に出ない列は元の位置と設定を保ち、対象列のIDの並びだけ反映する。
+      return prev.map(column => orderedIds.includes(column.id)
+        ? byId.get(orderedIds[index++]) ?? column
+        : column);
+    });
+  };
+
   const handleColDrop = (e: React.DragEvent, dropColId: string) => {
     e.preventDefault();
     setDragOverColId(null);
@@ -401,7 +427,7 @@ export default function WbsView() {
     if (fromIndex >= 0 && toIndex >= 0) {
       const [removed] = newCols.splice(fromIndex, 1);
       newCols.splice(toIndex, 0, removed);
-      setColumns(newCols);
+      reorderColumns(newCols);
     }
     setDraggedColId(null);
   };
@@ -415,8 +441,10 @@ export default function WbsView() {
     setDragOverColId(null);
   };
 
-  const moveColumn = (index: number, direction: "up" | "down") => {
+  const moveColumn = (columnId: ColumnId, direction: "up" | "down") => {
+    const index = columns.findIndex(column => column.id === columnId);
     if (
+      index < 0 ||
       (direction === "up" && index === 0) ||
       (direction === "down" && index === columns.length - 1)
     )
@@ -427,7 +455,7 @@ export default function WbsView() {
       newCols[targetIndex],
       newCols[index],
     ];
-    setColumns(newCols);
+    reorderColumns(newCols);
   };
 
   // Determine sticky column positions
@@ -1055,7 +1083,7 @@ export default function WbsView() {
         ? tasks.some((t) => t.parentId === taskObj.id)
         : false;
       const colId = visibleCols[col]?.id;
-      if (colId !== "actualDuration" && (!isParentRow || colId === "name")
+      if (colId !== "actualDuration" && colId !== "bufferConsumption" && (!isParentRow || colId === "name")
         && (!(colId === "actualStartDate" || colId === "actualEndDate")
           || taskObj?.type === "regular" && (colId !== "actualEndDate" || taskObj.status === "done"))) {
         beginEditing({ r: row, c: col });
@@ -1075,7 +1103,7 @@ export default function WbsView() {
         ? tasks.some((t) => t.parentId === taskObj.id)
         : false;
       const colId = visibleCols[col]?.id;
-      if (colId !== "actualDuration" && (!isParentRow || colId === "name")
+      if (colId !== "actualDuration" && colId !== "bufferConsumption" && (!isParentRow || colId === "name")
         && (!(colId === "actualStartDate" || colId === "actualEndDate")
           || taskObj?.type === "regular" && (colId !== "actualEndDate" || taskObj.status === "done"))) {
         const isDurationColumn = colId === "duration" || colId === "remainingDuration" || colId === "quantity" || colId === "assignee";
@@ -1204,6 +1232,8 @@ export default function WbsView() {
   const serializeCell = (task: Task, colId: string | undefined): string => {
     let val = "";
     switch (colId) {
+      case "bufferConsumption":
+        return caseBufferLabels.get(task.id) ?? "";
       case "name":
         val = task.name;
         break;
@@ -1267,6 +1297,7 @@ export default function WbsView() {
     for (const cell of cells) grouped.set(cell.row, [...(grouped.get(cell.row) ?? []), cell]);
     const entries: Parameters<ReturnType<typeof useStore.getState>["applyWbsUpdates"]>[0] = [];
     for (const [row, values] of grouped) {
+      if (values.every(cell => visibleCols[cell.col]?.id === "bufferConsumption")) continue;
       const task = visibleTasks[row]?.task;
       if (!task && !allowNew) continue;
       if (task && tasks.some((item) => item.parentId === task.id)) continue;
@@ -1600,9 +1631,10 @@ export default function WbsView() {
                             type="checkbox"
                             checked={col.visible}
                             onChange={(e) => {
-                              const newCols = [...columns];
-                              newCols[idx].visible = e.target.checked;
-                              setColumns(newCols);
+                              const visible = e.target.checked;
+                              setColumns(prev => prev.map(column => column.id === col.id
+                                ? { ...column, visible }
+                                : column));
                             }}
                             disabled={col.id === "name"}
                             className="accent-blue-500 rounded cursor-pointer"
@@ -1617,14 +1649,14 @@ export default function WbsView() {
                       <div className="flex items-center opacity-0 group-hover:opacity-100 transition-opacity">
                         <button
                           disabled={idx === 0}
-                          onClick={() => moveColumn(idx, "up")}
+                          onClick={() => moveColumn(col.id, "up")}
                           className="p-0.5 text-slate-400 hover:text-blue-600 disabled:opacity-30"
                         >
                           <ArrowUp className="w-4 h-4" />
                         </button>
                         <button
                           disabled={idx === columns.length - 1}
-                          onClick={() => moveColumn(idx, "down")}
+                          onClick={() => moveColumn(col.id, "down")}
                           className="p-0.5 text-slate-400 hover:text-blue-600 disabled:opacity-30"
                         >
                           <ArrowDown className="w-4 h-4" />
@@ -1797,6 +1829,15 @@ export default function WbsView() {
                       const cellStyle = { left: isSticky ? stickyInfo.left : undefined };
                       const renderCell = () => {
                       switch (col.id) {
+                        case "bufferConsumption":
+                          return <td key={col.id} className={cellClass} style={cellStyle}
+                            onMouseDown={e => { handleCellMouseDown(e, index, cIndex); endEditing(); }}
+                            onMouseEnter={e => handleCellMouseEnter(e, index, cIndex)}>
+                            <div data-row={index} data-col={cIndex} tabIndex={0}
+                              className="w-full h-full min-h-[30px] outline-none focus:ring-1 focus:ring-inset focus:ring-blue-400 px-2 py-1 text-center text-slate-600 text-[11px]">
+                              {caseBufferLabels.get(task.id) ?? ""}
+                            </div>
+                          </td>;
                         case "name":
                           return (
                             <td

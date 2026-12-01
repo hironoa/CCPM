@@ -1,4 +1,5 @@
-import type { FeverZone } from "./feverZone.ts";
+import { resolveFeverZone, type FeverZone, type FeverZoneThresholds } from "./feverZone.ts";
+import type { CaseFeverMetrics } from "./scheduling/caseFeverMetrics.ts";
 import { isTaskUnestimated } from "./estimateStatus.ts";
 import { isWorkingDay } from "./scheduling/calendar.ts";
 import { parseLocalDate, remainingForDate, toLocalDateStr } from "./todayTasks.ts";
@@ -62,6 +63,17 @@ export const formatSignalSentence = (input: {
     ? `余裕${buffer}は、まだ使っていません。${progress}`
     : `余裕${buffer}のうち${consumed}を使いました。${progress}`;
 };
+
+/** 注意・危険の案件を、危険から順に読む。同じ信号なら元の並びを保つ。 */
+export const formatCaseSignalSentences = (
+  metrics: readonly Pick<CaseFeverMetrics, "caseId" | "name" | "ccProgress" | "bufferConsumption">[],
+  thresholds: FeverZoneThresholds,
+): { caseId: string; zone: FeverZone; sentence: string }[] => metrics
+  .map(item => ({ ...item, zone: resolveFeverZone({ ...item, thresholds }) }))
+  .filter(item => item.zone !== "safe")
+  .sort((a, b) => Number(b.zone === "danger") - Number(a.zone === "danger"))
+  .map(item => ({ caseId: item.caseId, zone: item.zone,
+    sentence: `${item.name}：${SIGNAL_LABEL[item.zone]}（余裕の ${Math.round(item.bufferConsumption)}% を使いました）` }));
 
 export const SIGNAL_GUIDE: Record<FeverZone, string> = {
   safe: "余裕は十分です。対策は急ぎません。",
