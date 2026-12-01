@@ -1,4 +1,5 @@
-import type { Resource, Task } from "./types.ts";
+import { getActualDates } from "./actualDates.ts";
+import type { DailyLog, TaskStatusLog, Resource, Task } from "./types.ts";
 
 export const TASK_TSV_HEADER = [
   "No",
@@ -8,6 +9,8 @@ export const TASK_TSV_HEADER = [
   "親No",
   "先行No",
   "担当者",
+  "実績開始日",
+  "実績終了日",
 ] as const;
 
 const sanitizeTsvCell = (value: string | number): string =>
@@ -21,6 +24,8 @@ const sanitizeProjectName = (projectName: string): string =>
 export const buildTaskTsv = (
   tasks: Task[],
   resources: Resource[],
+  dailyLogs: DailyLog[] = [],
+  taskStatusLogs: TaskStatusLog[] = [],
 ): string => {
   const exportedTasks = tasks.filter((task) => task.type === "regular");
   const taskNumberById = new Map(
@@ -39,6 +44,7 @@ export const buildTaskTsv = (
       ? resources.find((resource) => resource.id === task.resourceId)?.name ?? ""
       : "";
 
+    const actualDates = getActualDates(task, tasks, dailyLogs, taskStatusLogs);
     return [
       index + 1,
       task.name,
@@ -47,6 +53,8 @@ export const buildTaskTsv = (
       parentNumber ?? "",
       predecessorNumbers,
       resourceName,
+      actualDates.startDate ?? "",
+      actualDates.endDate ?? "",
     ]
       .map(sanitizeTsvCell)
       .join("\t");

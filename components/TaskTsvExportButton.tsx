@@ -10,6 +10,8 @@ const defaultClassName = 'px-3 py-1.5 flex items-center gap-1.5 text-sm font-med
 export function TaskTsvExportButton({ className = defaultClassName }: { className?: string }) {
   const tasks = useStore((state) => state.tasks);
   const resources = useStore((state) => state.resources);
+  const dailyLogs = useStore((state) => state.dailyLogs);
+  const taskStatusLogs = useStore((state) => state.taskStatusLogs);
   const currentProjectId = useStore((state) => state.currentProjectId);
   const projects = useStore((state) => state.projects);
   const project = currentProjectId
@@ -21,7 +23,7 @@ export function TaskTsvExportButton({ className = defaultClassName }: { classNam
   const exportTaskTsv = () => {
     try {
       const fileName = buildTaskTsvFileName(project.name, new Date());
-      const tsv = buildTaskTsv(tasks, resources);
+      const tsv = buildTaskTsv(tasks, resources, dailyLogs, taskStatusLogs);
       const url = URL.createObjectURL(
         new Blob([`\uFEFF${tsv}`], {
           type: 'text/tab-separated-values;charset=utf-8',
