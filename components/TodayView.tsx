@@ -1,4 +1,5 @@
 "use client";
+import { sumWorkHours } from "@/lib/workHoursMath";
 
 import { useEffect, useRef, useState } from "react";
 import { useStore, type Task } from "@/lib/store";
@@ -186,14 +187,14 @@ function TaskEditor({ task, date, resourceId, waiting, primary, onNotice, onNext
   const recordedDay = parseLocalDate(date);
   const remaining = remainingForDate(task, date, dailyLogs, taskStatusLogs);
   const logs = dailyLogs.filter(log => log.taskId === task.id && log.date === date && log.resourceId === resourceId);
-  const hours = logs.length ? logs.reduce((sum, log) => sum + log.hours, 0) : undefined;
+  const hours = logs.length ? sumWorkHours(logs) : undefined;
   const inputNextPrimary = Boolean(onNext) && hours !== undefined && !quantityFinished;
   const reportProgress = () => {
     const latest = useStore.getState();
     const updatedTask = latest.tasks.find(item => item.id === task.id);
     if (!updatedTask) return;
     const actual = updatedTask.quantityTotal !== undefined ? updatedTask.actualDuration ?? 0
-      : latest.dailyLogs.filter(log => log.taskId === task.id && log.date <= date).reduce((sum, log) => sum + log.hours, 0);
+      : sumWorkHours(latest.dailyLogs.filter(log => log.taskId === task.id && log.date <= date));
     const remaining = remainingForDate(updatedTask, date, latest.dailyLogs, latest.taskStatusLogs);
     const pace = quantityPace(latest.taskStatusLogs.filter(log => log.taskId === task.id && log.date <= date));
     const message = updatedTask.quantityTotal !== undefined && updatedTask.status !== "done" && (updatedTask.quantityDone ?? 0) >= updatedTask.quantityTotal

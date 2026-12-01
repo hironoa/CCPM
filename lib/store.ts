@@ -1,3 +1,4 @@
+import { roundWorkHours, sumWorkHours } from "./workHoursMath.ts";
 import { getHistoricalTaskMetrics } from "./evmTaskMetrics.ts";
 import { clearReopenedActualEnd, getActualDates, validateActualDateUpdates } from "./actualDates.ts";
 import { parseLocalDate, toLocalDateStr } from "./todayTasks.ts";
@@ -337,7 +338,7 @@ const computeTaskStatus = (
   taskStatusLogs: TaskStatusLog[],
 ): Task => {
   const tDailyLogs = dailyLogs.filter((l) => l.taskId === taskId);
-  const actualDuration = tDailyLogs.reduce((acc, l) => acc + l.hours, 0);
+  const actualDuration = sumWorkHours(tDailyLogs);
 
   const tStatusLogs = taskStatusLogs
     .filter((l) => l.taskId === taskId)
@@ -347,12 +348,10 @@ const computeTaskStatus = (
 
   if (tStatusLogs.length > 0) {
     const latestStatusLog = tStatusLogs[0];
-    const postLogHours = tDailyLogs
-      .filter((l) => l.date > latestStatusLog.date)
-      .reduce((acc, l) => acc + l.hours, 0);
+    const postLogHours = sumWorkHours(tDailyLogs.filter((l) => l.date > latestStatusLog.date));
     remainingDuration = Math.max(
       0,
-      latestStatusLog.remainingDuration - postLogHours,
+      roundWorkHours(latestStatusLog.remainingDuration - postLogHours),
     );
     if (postLogHours === 0) {
       computedProgress = latestStatusLog.progress;
@@ -364,7 +363,7 @@ const computeTaskStatus = (
   } else {
     remainingDuration = Math.max(
       0,
-      (currentTask.duration || 0) - actualDuration,
+      roundWorkHours((currentTask.duration || 0) - actualDuration),
     );
     const expected = actualDuration + remainingDuration;
     computedProgress =
@@ -814,7 +813,7 @@ function finalizeQuantityUpdate(state: State, changes: Partial<State>, intent: Q
     }
     // deleteDailyLog は従来タスクを更新しない。件数管理中だけ他の実績経路と揃える。
     tasks = tasks.map(task => task.quantityTotal !== undefined && !parentIds.has(task.id) && changedLogTasks.has(task.id)
-      ? { ...task, actualDuration: dailyLogs.filter(log => log.taskId === task.id).reduce((sum, log) => sum + log.hours, 0) } : task);
+      ? { ...task, actualDuration: sumWorkHours(dailyLogs.filter(log => log.taskId === task.id)) } : task);
   }
   tasks = synchronizeQuantityDone(tasks, logs);
   // 読み込み・同期・版の復元・Undoは、保存された値をそのまま再生する。
@@ -2713,25 +2712,25 @@ export const useStore = create<State>((rawSet, get): State => {
           if (updates.remainingDuration !== undefined) {
             newRemainingDuration = updates.remainingDuration;
           } else if (updates.duration !== undefined && updates.progress === undefined) {
-            newRemainingDuration = Math.max(0, newDuration - newActualDuration);
+            newRemainingDuration = Math.max(0, roundWorkHours(newDuration - newActualDuration));
           } else {
             newRemainingDuration = t.remainingDuration !== undefined
               ? t.remainingDuration
-              : Math.max(0, newDuration - newActualDuration);
+              : Math.max(0, roundWorkHours(newDuration - newActualDuration));
           }
 
           // Kanban 等から status だけ変更された場合、progress 等を追従させる
           if (updates.status !== undefined && updates.progress === undefined) {
             if (updates.status === "todo") {
               newProgress = 0;
-              newRemainingDuration = Math.max(0, newDuration - newActualDuration);
+              newRemainingDuration = Math.max(0, roundWorkHours(newDuration - newActualDuration));
             } else if (updates.status === "done") {
               newProgress = 100;
               newRemainingDuration = 0;
             } else if (updates.status === "in_progress" && newProgress >= 100) {
               newProgress = 50; // doneから戻した場合、とりあえず50%にする
               if (newRemainingDuration === 0) {
-                newRemainingDuration = Math.max(0, newDuration - newActualDuration);
+                newRemainingDuration = Math.max(0, roundWorkHours(newDuration - newActualDuration));
               }
             } else if (updates.status === "in_progress" && newProgress === 0) {
               // todoから移した場合
@@ -2749,7 +2748,7 @@ export const useStore = create<State>((rawSet, get): State => {
             // 進捗を更新したときに残工数を自動で計算する
             newRemainingDuration = Math.max(
               0,
-              newDuration * (1 - newProgress / 100),
+              roundWorkHours(newDuration * (1 - newProgress / 100)),
             );
           } else if (
             updates.actualDuration !== undefined ||
@@ -3224,7 +3223,7 @@ export const useStore = create<State>((rawSet, get): State => {
           status: quantityStatus ? actualDuration > 0 ? "in_progress" : "todo"
             : actualDuration >= duration ? "done" : actualDuration > 0 ? "in_progress" : "todo",
           progress: quantityStatus?.progress ?? (duration > 0 ? Math.min(100, Math.round(actualDuration / duration * 100)) : 0),
-          remainingDuration: quantityStatus?.remainingDuration ?? Math.max(0, duration - actualDuration),
+          remainingDuration: quantityStatus?.remainingDuration ?? Math.max(0, roundWorkHours(duration - actualDuration)),
           ...importedTaskLinks(row, isLeaf),
         };
       });

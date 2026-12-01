@@ -1,4 +1,5 @@
 "use client";
+import { roundWorkHours } from "@/lib/workHoursMath";
 import { useStore, TaskStatus, Task } from "@/lib/store";
 import {
   DndContext,
@@ -47,7 +48,7 @@ function TaskCard({
   const estimatedRemaining =
     task.remainingDuration !== undefined
       ? task.remainingDuration
-      : Math.max(0, task.duration - (task.actualDuration || 0));
+      : Math.max(0, roundWorkHours(task.duration - (task.actualDuration || 0)));
 
   return (
     <div

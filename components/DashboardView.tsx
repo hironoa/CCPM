@@ -1,4 +1,5 @@
 "use client";
+import { roundWorkHours } from "@/lib/workHoursMath";
 import { getEstimateStatus } from "@/lib/estimateStatus";
 import { useStore, Task } from "@/lib/store";
 import { BarChart3, CheckCircle2, Clock, PlayCircle, Flame } from "lucide-react";
@@ -280,11 +281,7 @@ export default function DashboardView() {
                               <span className="font-mono text-blue-600 font-medium">
                                 {task.remainingDuration !== undefined
                                   ? task.remainingDuration
-                                  : Math.max(
-                                      0,
-                                      task.duration -
-                                        (task.actualDuration || 0),
-                                    )}
+                                  : Math.max(0, roundWorkHours(task.duration - (task.actualDuration || 0)))}
                                 h
                               </span>
                             </div>

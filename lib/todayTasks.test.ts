@@ -165,3 +165,15 @@ test("別の担当者の目標は拾わない", () => {
   assert.equal(taskGoal(goals, "2026-11-30", "another", "task-a"), "");
   assert.equal(taskGoal(goals, "2026-11-30", "other", "task-a"), "レビューまで");
 });
+
+for (const [hours, dates, plan, expected, before] of [
+  [[1.15, 1.15, 1.14, 1.14, 1.14, 1.14, 1.14], ["2026-11-20", "2026-11-24", "2026-11-25", "2026-11-26", "2026-11-27", "2026-11-30", "2026-12-01"], 16, 8, 9.14],
+  [[0.1, 0.1, 0.1], ["2026-11-27", "2026-11-30", "2026-12-01"], 1, 0.7, 0.8],
+] as const) test(`小数ログ${hours.length}件の日別残りを計画・最新の残りから正確に求める`, () => {
+  const logs = hours.map((hours, index) => ({ id: String(index), taskId: "t", date: dates[index], hours }));
+  for (const statuses of [[], [{ id: "s", taskId: "t", date: "2026-11-19", progress: 0, remainingDuration: plan }]]) {
+    assert.equal(remainingForDate(task("t", { duration: plan }), "2026-11-30", logs, statuses), before);
+    assert.equal(remainingForDate(task("t", { duration: plan }), "2026-12-01", logs, statuses), expected);
+    assert.equal(remainingForDate(task("t", { duration: plan }), "2026-12-02", logs, statuses), expected);
+  }
+});

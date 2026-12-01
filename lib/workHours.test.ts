@@ -1,3 +1,4 @@
+import { roundWorkHours, sumWorkHours } from "./workHoursMath.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { monthRange, workedHoursOn, monthlyWorkSummary, formatTodayWorkHours, formatMeetingWorkHours } from "./workHours.ts";
@@ -62,4 +63,24 @@ test("作業なし0時間は日次・月次合計と朝会の文を変えない"
   const after = monthlyWorkSummary({ resource, date, tasks, dailyLogs, nonTaskLogs: noWork })!;
   assert.deepEqual(after, before);
   assert.equal(formatMeetingWorkHours("鈴木", after), formatMeetingWorkHours("鈴木", before));
+});
+
+test("工数の合計と差分を小数4桁で丸め、入力ログは変更しない", () => {
+  const logs = [1.14, 1.14, 1.14, 1.14, 1.14, 1.15, 1.15].map(hours => ({ hours }));
+  assert.equal(sumWorkHours(logs), 8);
+  assert.equal(sumWorkHours([{ hours: 0.1 }, { hours: 0.1 }, { hours: 0.1 }]), 0.3);
+  assert.equal(sumWorkHours([]), 0);
+  assert.equal(sumWorkHours([{ hours: 0.00004 }, { hours: 0.00004 }]), 0.0001);
+  assert.equal(roundWorkHours(2.34567), 2.3457);
+  assert.equal(roundWorkHours(1 - 0.7), 0.3);
+  assert.deepEqual(logs.map(log => log.hours), [1.14, 1.14, 1.14, 1.14, 1.14, 1.15, 1.15]);
+});
+
+test("担当者の日次・月次の実績合計と残時間にも浮動小数点誤差を残さない", () => {
+  const dailyLogs = [log("2026-12-01", 0.1), log("2026-12-01", 0.1)];
+  const nonTaskLogs = [other("2026-12-01", 0.1)];
+  assert.equal(workedHoursOn("r", "2026-12-01", tasks, dailyLogs, nonTaskLogs), 0.3);
+  const result = monthlyWorkSummary({ resource: { ...resource, monthlyHourLimit: 1 }, date: "2026-12-01", tasks, dailyLogs, nonTaskLogs })!;
+  assert.equal(result.worked, 0.3);
+  assert.equal(result.remainingHours, 0.7);
 });

@@ -1,3 +1,4 @@
+import { roundWorkHours, sumWorkHours } from "./workHoursMath.ts";
 import { getActualDates } from "./actualDates.ts";
 import type { DailyLog, Task, TaskStatusLog } from "./types.ts";
 
@@ -9,7 +10,7 @@ export function getHistoricalTaskMetrics(
   const taskDailyLogs = dailyLogs.filter(
     (l) => l.taskId === t.id && l.date <= dateStr,
   );
-  const actual = taskDailyLogs.reduce((sum, l) => sum + l.hours, 0);
+  const actual = sumWorkHours(taskDailyLogs);
 
   const statuses = taskStatusLogs
     .filter((l) => l.taskId === t.id && l.date <= dateStr)
@@ -17,7 +18,7 @@ export function getHistoricalTaskMetrics(
   const latestStatus = statuses.length > 0 ? statuses[0] : null;
   const remaining = latestStatus
     ? latestStatus.remainingDuration
-    : Math.max(0, t.duration - actual);
+    : Math.max(0, roundWorkHours(t.duration - actual));
 
   let progress = 0;
   const expected = actual + remaining;

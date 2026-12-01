@@ -1,7 +1,9 @@
 "use client";
+import { sumWorkHours } from "@/lib/workHoursMath";
 import { useState, useRef, useEffect } from "react";
 import { Task, DailyLog } from "@/lib/store";
 import { TASK_STATUS_BADGE_CLASS, TASK_STATUS_LABEL } from "@/lib/taskStatus";
+import { remainingForDate } from "@/lib/todayTasks";
 
 const HOURS_START = 8;
 const HOURS_TOTAL = 16; // 08:00 to 24:00
@@ -278,34 +280,9 @@ export default function TimelineTaskRow({
     window.addEventListener("pointerup", onPointerUp);
   };
 
-  const totalHoursForDay = logs.reduce((acc, log) => acc + log.hours, 0);
+  const totalHoursForDay = sumWorkHours(logs);
 
-  const remaining = (() => {
-    const historicalLogs = taskStatusLogs
-      .filter((l) => l.taskId === task.id && l.date <= selectedDate)
-      .sort((a, b) => b.date.localeCompare(a.date));
-    const latestStatusDate =
-      historicalLogs.length > 0 ? historicalLogs[0].date : null;
-
-    const allRelevantLogs = allDailyLogs.filter(
-      (l) => l.taskId === task.id && l.date <= selectedDate,
-    );
-
-    if (latestStatusDate) {
-      const baseRem = historicalLogs[0].remainingDuration;
-      const laterLogs = allRelevantLogs.filter(
-        (l) => l.date > latestStatusDate,
-      );
-      const consumedAfterStatus = laterLogs.reduce(
-        (sum, l) => sum + l.hours,
-        0,
-      );
-      return Math.max(0, baseRem - consumedAfterStatus);
-    } else {
-      const actual = allRelevantLogs.reduce((sum, l) => sum + l.hours, 0);
-      return Math.max(0, task.duration - actual);
-    }
-  })();
+  const remaining = remainingForDate(task, selectedDate, allDailyLogs, taskStatusLogs);
 
   return (
     <div className="flex items-center py-2 border-b border-slate-200 group">

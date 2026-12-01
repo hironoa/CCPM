@@ -1,4 +1,5 @@
 "use client";
+import { roundWorkHours } from "@/lib/workHoursMath";
 import { getActualDates } from "@/lib/actualDates";
 import { getDisplayEndDate } from "@/lib/endDateDisplay";
 import { getScheduledEnd, getScheduledStart, isManualEndExceeded } from "@/lib/scheduledDates";
@@ -122,7 +123,7 @@ function DurationEditor({ task, field, row, col, hoursPerDay, initialText, onCom
   onCommit: (id: string, updates: Partial<Task>) => void;
   onFinish: () => void;
 }) {
-  const [draft, setDraft] = useState(initialText ?? (field === "quantity" ? quantityInputText(task) : String(task[field] ?? Math.max(0, task.duration - (task.actualDuration || 0)))));
+  const [draft, setDraft] = useState(initialText ?? (field === "quantity" ? quantityInputText(task) : String(task[field] ?? Math.max(0, roundWorkHours(task.duration - (task.actualDuration || 0))))));
   const finished = useRef(false);
   const edited = useRef(initialText !== null);
   const commit = () => {
@@ -2127,11 +2128,7 @@ export default function WbsView() {
                                     >
                                       {task.remainingDuration !== undefined
                                         ? task.remainingDuration
-                                        : Math.max(
-                                            0,
-                                            task.duration -
-                                              (task.actualDuration || 0),
-                                          )}
+                                        : Math.max(0, roundWorkHours(task.duration - (task.actualDuration || 0)))}
                                     </div>
                                   )
                                 ) : (
@@ -2143,11 +2140,7 @@ export default function WbsView() {
                                   >
                                     {task.remainingDuration !== undefined
                                       ? task.remainingDuration
-                                      : Math.max(
-                                          0,
-                                          task.duration -
-                                            (task.actualDuration || 0),
-                                        )}
+                                      : Math.max(0, roundWorkHours(task.duration - (task.actualDuration || 0)))}
                                   </div>
                                 )}
                               </div>

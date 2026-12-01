@@ -1,3 +1,4 @@
+import { sumWorkHours } from "./workHoursMath.ts";
 import { monthlyWorkSummary, workedHoursOn } from "./workHours.ts";
 import { remainingIncreaseOn } from "./meetingAgenda.ts";
 import { getTaskPathName } from "./taskPath.ts";
@@ -30,7 +31,7 @@ export const buildDailyReport = (input: DailyReportInput): string => {
   const own = ownLeafTasks(tasks, resourceId);
   const { blocked } = selectTodayTasks(tasks, resourceId);
   const logs = dailyLogs.filter(log => log.date === date && log.resourceId === resourceId);
-  const hours = (id: string) => logs.filter(log => log.taskId === id).reduce((sum, log) => sum + log.hours, 0);
+  const hours = (id: string) => sumWorkHours(logs.filter(log => log.taskId === id));
   const remaining = (task: Task) => remainingForDate(task, date, dailyLogs, taskStatusLogs);
   const completedIds = new Set(taskStatusLogs.filter(log => log.date === date && log.progress === 100 && log.remainingDuration === 0).map(log => log.taskId));
   // 状態ログ自体には保留の状態がないため、既存のその日のスクラム記録を使う。
@@ -88,7 +89,7 @@ export const buildDailyReport = (input: DailyReportInput): string => {
     if (reason) notes.push(`・${name(task)}（残りが増えた）：${reason}`);
   }
   const nonTaskLogs = input.nonTaskLogs ?? [];
-  const nonTaskHours = nonTaskLogs.filter(log => log.resourceId === resourceId && log.date === date).reduce((sum, log) => sum + log.hours, 0);
+  const nonTaskHours = sumWorkHours(nonTaskLogs.filter(log => log.resourceId === resourceId && log.date === date));
   const totalHours = workedHoursOn(resourceId, date, tasks, dailyLogs, nonTaskLogs);
   const resource = input.resources?.find(item => item.id === resourceId);
   const summary = resource ? monthlyWorkSummary({ resource, date, tasks, dailyLogs, nonTaskLogs }) : null;

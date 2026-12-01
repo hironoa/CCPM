@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { afterEach, beforeEach, test, mock } from "node:test";
 import { isWorkingDay, useStore } from "./store.ts";
 import { parseTaskImportTsv } from "./taskImport.ts";
-import { parseLocalDate, toLocalDateStr } from "./todayTasks.ts";
+import { remainingForDate, parseLocalDate, toLocalDateStr } from "./todayTasks.ts";
 import { getHistoricalTaskMetrics } from "./evmTaskMetrics.ts";
 import { buildProjectPayload } from "./projectPayload.ts";
 import { storageManager } from "./storage/index.ts";
@@ -299,4 +299,50 @@ for (const { hours, start, end, expectedDays, expectedHours } of [
   const log = state.dailyLogs[0];
   state.updateDailyLogById(log.id, log.hours, 0);
   assert.deepEqual(status(), before);
+});
+
+for (const quantity of [false, true]) for (const [actual, start, expectedHours] of [
+  [8, "2026-11-20", [1.15, 1.15, 1.14, 1.14, 1.14, 1.14, 1.14]],
+  [0.3, "2026-11-27", [0.1, 0.1, 0.1]],
+] as const) test(`実績${actual}・件数管理${quantity}: 取り込みとログ追加・削除後の実績と残りに誤差を残さない`, async () => {
+  mock.timers.setTime(new Date(2026, 11, 1).getTime());
+  await importRows([["タスク名", "予定", "実績", "実績開始日", "量"],
+    ["端数再現", "16", String(actual), start, quantity ? "60件" : ""]]);
+  const state = useStore.getState();
+  const imported = state.tasks[0];
+  assert.equal(imported.actualDuration, actual);
+  assert.deepEqual(state.dailyLogs.map(log => log.hours), expectedHours);
+  const expectedRemaining = quantity ? 16 : actual === 8 ? 8 : 15.7;
+  assert.equal(remainingForDate(imported, "2026-12-01", state.dailyLogs, state.taskStatusLogs), expectedRemaining);
+  if (!quantity && actual === 8) {
+    assert.equal(remainingForDate(imported, "2026-11-30", state.dailyLogs, state.taskStatusLogs), 9.14);
+    assert.equal(remainingForDate(imported, "2026-12-02", state.dailyLogs, state.taskStatusLogs), 8);
+  }
+  assert.equal(getHistoricalTaskMetrics(imported, "2026-12-01", state.tasks, state.dailyLogs, state.taskStatusLogs).actual, actual);
+  const log = state.dailyLogs[0];
+  state.updateDailyLogById(log.id, log.hours, 0);
+  assert.equal(useStore.getState().tasks[0].actualDuration, actual);
+  assert.equal(useStore.getState().tasks[0].remainingDuration, expectedRemaining);
+  state.addDailyLog(imported.id, "2026-12-02", 0.1, 8);
+  assert.equal(useStore.getState().tasks[0].actualDuration, actual === 8 ? 8.1 : 0.4);
+  if (!quantity) assert.equal(useStore.getState().tasks[0].remainingDuration, actual === 8 ? 7.9 : 15.6);
+  const added = useStore.getState().dailyLogs.find(log => log.date === "2026-12-02")!;
+  state.removeDailyLogById(added.id);
+  assert.equal(useStore.getState().tasks[0].actualDuration, actual);
+  assert.equal(useStore.getState().tasks[0].remainingDuration, expectedRemaining);
+});
+
+test("ログ・状態履歴のない再計算と見積・状態変更でも保存する残りを丸める", async () => {
+  mock.timers.setTime(new Date(2026, 11, 1).getTime());
+  await importRows([["タスク名", "予定", "実績"], ["小数", "0.4", "0.1"]]);
+  const state = useStore.getState();
+  const id = state.tasks[0].id;
+  state.updateTask(id, { duration: 0.4 });
+  assert.equal(useStore.getState().tasks[0].remainingDuration, 0.3);
+  state.updateTask(id, { status: "todo" });
+  assert.equal(useStore.getState().tasks[0].remainingDuration, 0.3);
+  useStore.setState({ dailyLogs: [], taskStatusLogs: [] });
+  for (const date of ["2026-11-27", "2026-11-30", "2026-12-01"]) state.addDailyLog(id, date, 0.1, 8);
+  assert.equal(useStore.getState().tasks[0].actualDuration, 0.3);
+  assert.equal(useStore.getState().tasks[0].remainingDuration, 0.1);
 });
