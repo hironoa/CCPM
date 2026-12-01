@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  buildMeetingAgenda, formatDelaySentence, formatSignalSentence, formatWorkAmount,
+  buildMeetingAgenda, formatCaseSignalSentences, formatDelaySentence, formatSignalSentence, formatWorkAmount,
   previousWorkingDate, remainingIncreaseOn,
 } from "./meetingAgenda.ts";
 import type { Countermeasure, DailyLog, Resource, Task, TaskStatusLog } from "./types.ts";
@@ -153,4 +153,31 @@ test("ほかの人の作業を手伝って時間を入れた人も、入力あ�
   const tasks = [task("a", { resourceId: "r1" }), task("b", { resourceId: "r2" })];
   const result = agenda({ tasks, dailyLogs: [hours("a", reportDay, 4, "r2")] });
   assert.deepEqual(result.missingReporters.map(item => item.name), ["鈴木"]);
+});
+
+const caseThresholds = { startYellow: 30, endYellow: 30, startRed: 70, endRed: 70 };
+const caseMetric = (caseId: string, bufferConsumption: number) => ({ caseId, name: `案件${caseId}`, ccProgress: 0, bufferConsumption });
+
+test("案件の信号は注意・危険だけを名前と消費率付きで読む", () => {
+  assert.deepEqual(formatCaseSignalSentences([caseMetric("A", 85), caseMetric("B", 62), caseMetric("C", 20)], caseThresholds), [
+    { caseId: "A", zone: "danger", sentence: "案件A：赤（余裕の 85% を使いました）" },
+    { caseId: "B", zone: "warning", sentence: "案件B：黄（余裕の 62% を使いました）" },
+  ]);
+});
+
+test("全案件が安全、または案件が無ければ信号の文を足さない", () => {
+  assert.deepEqual(formatCaseSignalSentences([caseMetric("A", 0), caseMetric("B", 30)], caseThresholds), []);
+  assert.deepEqual(formatCaseSignalSentences([], caseThresholds), []);
+});
+
+test("案件の信号は危険・注意の順で、同じ信号なら元の並びを保つ", () => {
+  const result = formatCaseSignalSentences([
+    caseMetric("A", 50), caseMetric("B", 80), caseMetric("C", 100), caseMetric("D", 60),
+  ], caseThresholds);
+  assert.deepEqual(result.map(item => item.caseId), ["B", "C", "A", "D"]);
+});
+
+test("案件の信号も全体と同じ進捗に応じたしきい値で決める", () => {
+  assert.deepEqual(formatCaseSignalSentences([{ ...caseMetric("A", 50), ccProgress: 100 }],
+    { startYellow: 0, endYellow: 60, startRed: 30, endRed: 90 }), []);
 });

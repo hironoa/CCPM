@@ -3,6 +3,7 @@ import { roundWorkHours } from "@/lib/workHoursMath";
 import { getEstimateStatus } from "@/lib/estimateStatus";
 import { useStore, Task } from "@/lib/store";
 import { BarChart3, CheckCircle2, Clock, PlayCircle, Flame } from "lucide-react";
+import { getCaseFeverMetrics } from "@/lib/scheduling/caseFeverMetrics";
 import { getFeverMetrics } from "@/lib/scheduling/feverMetrics";
 import { useMemo } from "react";
 import { TASK_STATUS_BADGE_CLASS, TASK_STATUS_LABEL } from "@/lib/taskStatus";
@@ -10,6 +11,15 @@ import { FEVER_ZONE_LABEL, resolveFeverZone } from "@/lib/feverZone";
 
 export default function DashboardView() {
   const { tasks, resources, loadSampleData, workingHoursPerDay, feverZones, bufferConfig, projectStartDate } = useStore();
+
+  const caseRows = useMemo(() => {
+    const progressById = new Map(tasks.map(task => [task.id, task.progress]));
+    const priority = { danger: 0, warning: 1, safe: 2 };
+    return getCaseFeverMetrics({ tasks, resources, projectStartDate, workingHoursPerDay, bufferConfig })
+      .map(item => ({ ...item, progress: progressById.get(item.caseId) ?? 0,
+        zone: resolveFeverZone({ ...item, thresholds: feverZones }) }))
+      .sort((a, b) => priority[a.zone] - priority[b.zone]);
+  }, [tasks, resources, projectStartDate, workingHoursPerDay, bufferConfig, feverZones]);
 
   const estimateStatus = useMemo(() => getEstimateStatus(tasks), [tasks]);
   const metrics = useMemo(() => {
@@ -155,6 +165,26 @@ export default function DashboardView() {
           </div>
         </div>
       </div>
+
+      {caseRows.length > 0 && <section className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden shrink-0">
+        <h3 className="p-4 border-b border-slate-100 bg-slate-50/50 text-sm font-bold text-slate-800">案件ごとの状況</h3>
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs text-slate-600">
+            <thead className="bg-slate-50/50 text-slate-500"><tr>
+              <th className="px-4 py-2 text-left font-medium">案件名</th>
+              <th className="px-4 py-2 text-right font-medium">進捗</th>
+              <th className="px-4 py-2 text-right font-medium">バッファ消費</th>
+              <th className="px-4 py-2 text-left font-medium">信号</th>
+            </tr></thead>
+            <tbody>{caseRows.map(item => <tr key={item.caseId} className="border-t border-slate-100">
+              <td className="px-4 py-2">{item.name}</td>
+              <td className="px-4 py-2 text-right font-mono">{Math.round(item.progress)}%</td>
+              <td className="px-4 py-2 text-right font-mono">{Math.round(item.bufferConsumption)}%</td>
+              <td className="px-4 py-2">{FEVER_ZONE_LABEL[item.zone]}</td>
+            </tr>)}</tbody>
+          </table>
+        </div>
+      </section>}
 
       {/* Work Metrics Summary */}
       <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm flex flex-col gap-4">

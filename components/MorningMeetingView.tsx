@@ -8,10 +8,11 @@ import { cn } from "@/lib/utils";
 import { TaskLabel } from "@/components/TaskLabel";
 import { getShortTaskPathName } from "@/lib/taskPath";
 import { resolveFeverZone, type FeverZone } from "@/lib/feverZone";
+import { getCaseFeverMetricsAtDate } from "@/lib/scheduling/caseFeverMetrics";
 import { getFeverMetricsAtDate } from "@/lib/scheduling/feverMetrics";
 import { parseLocalDate, toLocalDateStr } from "@/lib/todayTasks";
 import {
-  buildMeetingAgenda, formatDelaySentence, formatSignalSentence, isCountermeasureOpen,
+  buildMeetingAgenda, formatCaseSignalSentences, formatDelaySentence, formatSignalSentence, isCountermeasureOpen,
   SIGNAL_GUIDE, SIGNAL_LABEL,
 } from "@/lib/meetingAgenda";
 
@@ -112,6 +113,9 @@ function MeetingBody() {
   const fever = useMemo(() => getFeverMetricsAtDate(
     { tasks, resources, projectStartDate, workingHoursPerDay, bufferConfig }, dailyLogs, taskStatusLogs, date,
   ), [tasks, resources, projectStartDate, workingHoursPerDay, bufferConfig, dailyLogs, taskStatusLogs, date]);
+  const caseSignals = useMemo(() => formatCaseSignalSentences(getCaseFeverMetricsAtDate(
+    { tasks, resources, projectStartDate, workingHoursPerDay, bufferConfig }, dailyLogs, taskStatusLogs, date,
+  ), feverZones), [tasks, resources, projectStartDate, workingHoursPerDay, bufferConfig, dailyLogs, taskStatusLogs, date, feverZones]);
   const zone = resolveFeverZone({ ccProgress: fever.ccProgress, bufferConsumption: fever.bufferConsumption, thresholds: feverZones });
   const agenda = useMemo(() => buildMeetingAgenda({ date, tasks, resources, dailyLogs, taskStatusLogs, countermeasures }),
     [date, tasks, resources, dailyLogs, taskStatusLogs, countermeasures]);
@@ -147,6 +151,7 @@ function MeetingBody() {
           <span className={cn("mr-3 font-bold", signalClass[zone])}>{SIGNAL_LABEL[zone]}</span>
           {formatSignalSentence({ zone, projectBuffer: fever.projectBuffer, consumedHours: fever.consumedHours, ccProgress: fever.ccProgress, workingHoursPerDay })}
         </p>
+        {caseSignals.map(item => <p key={item.caseId} className={cn("mt-1 text-sm", signalClass[item.zone])}>{item.sentence}</p>)}
         <p className="mt-1 text-sm text-slate-500">{SIGNAL_GUIDE[zone]}</p>
       </section>
 

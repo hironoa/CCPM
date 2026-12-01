@@ -26,10 +26,16 @@ export const getFeverMetricsAtDate = (
 export const getFeverMetricsAtDateIndexed = (
   input: ScheduleInput, dailyLogs: DailyLog[], statusLogs: TaskStatusLog[], date: string,
   index?: { daily: ReadonlyMap<string, DailyLog[]>; status: ReadonlyMap<string, TaskStatusLog[]> },
-) => {
+) => getFeverMetrics(getFeverScheduleAtDateIndexed(input, dailyLogs, statusLogs, date, index));
+
+/** 今日の入力はそのまま使い、過去日だけ記録から状態を復元して再計算する。 */
+export const getFeverScheduleAtDateIndexed = (
+  input: ScheduleInput, dailyLogs: DailyLog[], statusLogs: TaskStatusLog[], date: string,
+  index?: { daily: ReadonlyMap<string, DailyLog[]>; status: ReadonlyMap<string, TaskStatusLog[]> },
+): ScheduleInput => {
   const now = new Date();
   const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-  if (date === today) return getFeverMetrics(input);
+  if (date === today) return input;
   const tasks = input.tasks.map(task => {
     if (task.type !== "regular") return task;
     const logs = (index ? index.daily.get(task.id) ?? [] : dailyLogs).filter(l => l.taskId === task.id && l.date <= date);
@@ -44,5 +50,5 @@ export const getFeverMetricsAtDateIndexed = (
     const progress = latest?.progress ?? (total > 0 ? actualDuration / total * 100 : 0);
     return { ...task, actualDuration, remainingDuration, progress };
   });
-  return getFeverMetrics({ ...input, tasks: calculateSchedule({ ...input, tasks }) });
+  return { ...input, tasks: calculateSchedule({ ...input, tasks }) };
 };

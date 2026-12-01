@@ -1,6 +1,7 @@
 "use client";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { getFeverMetrics, getFeverMetricsAtDate } from "@/lib/scheduling/feverMetrics";
+import { getCaseFeverMetrics, getCaseFeverMetricsAtDate } from "@/lib/scheduling/caseFeverMetrics";
 import { useStore } from "@/lib/store";
 import { FEVER_ZONE_LABEL, resolveFeverZone } from "@/lib/feverZone";
 import {
@@ -27,7 +28,12 @@ export default function FeverView() {
     taskStatusLogs,
   } = useStore();
 
-  const { projectBuffer, ccProgress, bufferConsumption, remainingBuffer } = getFeverMetrics({ tasks, resources, projectStartDate, workingHoursPerDay, bufferConfig });
+  const [selectedCaseId, setSelectedCaseId] = useState<string | null>(null);
+  const caseMetrics = useMemo(() => getCaseFeverMetrics({ tasks, resources, projectStartDate, workingHoursPerDay, bufferConfig }),
+    [tasks, resources, projectStartDate, workingHoursPerDay, bufferConfig]);
+  const selectedCase = caseMetrics.find(item => item.caseId === selectedCaseId);
+  const activeCaseId = selectedCase ? selectedCaseId : null;
+  const { projectBuffer, ccProgress, bufferConsumption, remainingBuffer } = selectedCase ?? getFeverMetrics({ tasks, resources, projectStartDate, workingHoursPerDay, bufferConfig });
 
   const getYValues = (x: number) => {
     const f = x / 100;
@@ -55,10 +61,13 @@ export default function FeverView() {
   const historyData = useMemo(() => {
     const dates = Array.from(new Set([...dailyLogs.map(l => l.date), ...taskStatusLogs.map(l => l.date), ...feverHistory.map(h => h.date)])).sort();
     return dates.map(date => {
-      const point = getFeverMetricsAtDate({ tasks, resources, projectStartDate, workingHoursPerDay, bufferConfig }, dailyLogs, taskStatusLogs, date);
-      return { x: point.ccProgress, y: point.bufferConsumption, date };
-    });
-  }, [tasks, resources, projectStartDate, workingHoursPerDay, bufferConfig, dailyLogs, taskStatusLogs, feverHistory]);
+      const input = { tasks, resources, projectStartDate, workingHoursPerDay, bufferConfig };
+      const point = activeCaseId
+        ? getCaseFeverMetricsAtDate(input, dailyLogs, taskStatusLogs, date).find(item => item.caseId === activeCaseId)
+        : getFeverMetricsAtDate(input, dailyLogs, taskStatusLogs, date);
+      return point ? { x: point.ccProgress, y: point.bufferConsumption, date } : null;
+    }).filter(point => point !== null);
+  }, [tasks, resources, projectStartDate, workingHoursPerDay, bufferConfig, dailyLogs, taskStatusLogs, feverHistory, activeCaseId]);
 
   const currentFeverZone = resolveFeverZone({
     ccProgress,
@@ -69,10 +78,18 @@ export default function FeverView() {
   return (
     <div className="flex flex-col h-full bg-white">
       <div className="w-full max-w-5xl mx-auto px-4 sm:px-6 pt-4 pb-6 flex flex-col gap-6 h-full min-h-0">
+        {caseMetrics.length > 0 && <label className="flex items-center gap-2 text-xs text-slate-600 shrink-0">
+          対象
+          <select className="rounded border border-slate-200 bg-slate-50 px-2 py-1 text-slate-700"
+            value={activeCaseId ?? ""} onChange={event => setSelectedCaseId(event.target.value || null)}>
+            <option value="">全体</option>
+            {caseMetrics.map(item => <option key={item.caseId} value={item.caseId}>{item.name}</option>)}
+          </select>
+        </label>}
         {/* KPI Metrics & Zone Settings */}
         <div className="flex flex-col gap-3 shrink-0">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <h2 className="text-sm font-semibold text-slate-800">プロジェクトサマリー</h2>
+            <h2 className="text-sm font-semibold text-slate-800">{selectedCase ? "案件サマリー" : "プロジェクトサマリー"}</h2>
             {/* Zone Settings */}
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-xs font-semibold text-slate-500 whitespace-nowrap">ゾーン設定:</span>
@@ -140,7 +157,7 @@ export default function FeverView() {
               </div>
             </div>
             <div className="bg-slate-50 border border-slate-200 rounded-lg p-3">
-              <div className="text-xs text-slate-500 font-medium mb-1">残バッファ / プロジェクトバッファ</div>
+              <div className="text-xs text-slate-500 font-medium mb-1">{selectedCase ? "残バッファ / 案件のバッファ" : "残バッファ / プロジェクトバッファ"}</div>
               <div className="text-2xl font-bold text-slate-800 font-mono flex items-baseline gap-1">
                 <span className={remainingBuffer < 0 ? "text-red-600" : "text-blue-600"}>{remainingBuffer.toFixed(1)}</span>
                 <span className="text-base text-slate-400">/</span>
