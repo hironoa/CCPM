@@ -12,6 +12,18 @@ import { getWorkingHoursDiff } from "./calendar.ts";
 import { resolveLeafPredecessors } from "./dependencies.ts";
 import type { BufferConfig, Task } from "../types.ts";
 
+/** 案件と全体で、安全余裕のプールとフォールバックの算定式をそろえる。 */
+export const calculateRatioBufferHours = (tasks: Task[], ratio: number): number => {
+  const totalPooledDuration = tasks.reduce(
+    (acc, t) => acc + ((t.originalEstimate || t.duration) - t.duration),
+    0,
+  );
+  if (totalPooledDuration > 0) {
+    return totalPooledDuration * (ratio / 100);
+  }
+  return tasks.reduce((acc, t) => acc + t.duration, 0) * (ratio / 100);
+};
+
 export const calculateProjectBufferHours = (
   tasks: Task[],
   bufferConfig: BufferConfig,
@@ -29,21 +41,7 @@ export const calculateProjectBufferHours = (
     );
 
     if (config.type === "ratio") {
-      const totalPooledDuration = criticalTasks.reduce(
-        (acc, t) => acc + ((t.originalEstimate || t.duration) - t.duration),
-        0,
-      );
-      if (totalPooledDuration > 0) {
-        // CCPM: 削られた安全余裕（プール）の合計の ratio % をプロジェクトバッファとする
-        return totalPooledDuration * (config.ratio / 100);
-      } else {
-        // フォールバック: 削られていない場合は、現在のクリティカルパスの比率とする
-        const totalCriticalDuration = criticalTasks.reduce(
-          (acc, t) => acc + t.duration,
-          0,
-        );
-        return totalCriticalDuration * (config.ratio / 100);
-      }
+      return calculateRatioBufferHours(criticalTasks, config.ratio);
     } else if (config.type === "hours") {
       return config.hours;
     } else if (config.type === "endDate" && config.endDate) {
