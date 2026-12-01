@@ -1,9 +1,11 @@
 "use client";
+import { sumWorkHours } from "@/lib/workHoursMath";
 import { useState, useMemo, useEffect } from "react";
 import * as JapaneseHolidays from "japanese-holidays";
-import { useStore } from "@/lib/store";
+import { useStore, type Task } from "@/lib/store";
 import { resolveResourceId } from "@/lib/preferences";
 import { TASK_STATUS_BADGE_CLASS, TASK_STATUS_LABEL } from "@/lib/taskStatus";
+import { remainingForDate } from "@/lib/todayTasks";
 import TimelineTaskRow from "./TimelineTaskRow";
 import WeeklyCalendarView from "./WeeklyCalendarView";
 import {
@@ -112,28 +114,10 @@ export default function TimesheetView() {
     return dailyLogs.filter((l) => l.taskId === taskId && l.date === date);
   };
 
-  const getRemainingForDate = (task: any, date: string) => {
-    const pastLogs = taskStatusLogs
-      .filter((l) => l.taskId === task.id && l.date <= date)
-      .sort((a, b) => b.date.localeCompare(a.date));
-    const taskDailyLogs = dailyLogs.filter(
-      (l) => l.taskId === task.id && l.date <= date,
-    );
+  const getRemainingForDate = (task: Task, date: string) =>
+    remainingForDate(task, date, dailyLogs, taskStatusLogs);
 
-    if (pastLogs.length > 0) {
-      const latestStatusDate = pastLogs[0].date;
-      const baseRem = pastLogs[0].remainingDuration;
-      const consumedAfterStatus = taskDailyLogs
-        .filter((l) => l.date > latestStatusDate)
-        .reduce((sum, l) => sum + l.hours, 0);
-      return Math.max(0, baseRem - consumedAfterStatus);
-    } else {
-      const actual = taskDailyLogs.reduce((sum, l) => sum + l.hours, 0);
-      return Math.max(0, task.duration - actual);
-    }
-  };
-
-  const getRemaining = (task: any) => {
+  const getRemaining = (task: Task) => {
     return getRemainingForDate(task, selectedDate);
   };
 
@@ -385,8 +369,8 @@ export default function TimesheetView() {
                                 const dayLogs = getLogsForDate(task.id, wd.dateStr);
                                 const myLogs = dayLogs.filter((l) => l.resourceId === targetResourceId);
                                 const otherLogs = dayLogs.filter((l) => l.resourceId !== targetResourceId);
-                                const myHours = myLogs.reduce((acc, l) => acc + l.hours, 0);
-                                const otherHours = otherLogs.reduce((acc, l) => acc + l.hours, 0);
+                                const myHours = sumWorkHours(myLogs);
+                                const otherHours = sumWorkHours(otherLogs);
                                 const hoursStr = myHours > 0 ? myHours : "";
                                 const isSelected = selectedDate === wd.dateStr;
                                 const isSaturday = wd.shortName === "土";

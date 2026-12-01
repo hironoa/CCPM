@@ -53,7 +53,12 @@ export default function ImportModal({ isOpen, initialText = "", onClose }: {
     }
   }
   const parentRowsWithValues = (preview?.rows ?? []).filter((row) => parents.has(row.no)
-    && (row.startDate !== undefined || row.endDate !== undefined || row.remainingDuration !== undefined)).length;
+    && (row.startDate !== undefined || row.endDate !== undefined || row.remainingDuration !== undefined
+      || row.actualStartDate !== undefined || row.actualEndDate !== undefined)).length;
+  const actualDateRows = (preview?.rows ?? []).filter((row) => row.actualStartDate || row.actualEndDate);
+  const ignoredActualEnds = actualDateRows.filter((row) => !parents.has(row.no) && row.actualEndDate
+    && !(row.remainingDuration !== undefined ? row.remainingDuration === 0
+      : row.quantityTotal === undefined && row.actualDuration >= row.duration)).length;
 
   const changeColumn = (index: number, field: TaskImportField | "") => {
     // 全項目を固定し、後から選んだ列だけが同じ項目を担当する。
@@ -101,12 +106,13 @@ export default function ImportModal({ isOpen, initialText = "", onClose }: {
         </label>
         <details className="text-sm text-slate-600 bg-blue-50/50 border border-blue-100 rounded-lg p-3">
           <summary className="cursor-pointer">取り込みの使い方・列の見本</summary>
-          <pre className="mt-2 text-xs overflow-x-auto">{"No\tタスク名\t予定(h)\t実績(h)\t親No\t先行No\t担当者\n1\t設計\t16\t0\t\t\t佐藤\n1.1\t画面設計\t8\t0\t\t\t佐藤"}</pre>
+          <pre className="mt-2 text-xs overflow-x-auto">{"No\tタスク名\t予定(h)\t実績(h)\t親No\t先行No\t担当者\t実績開始日\t実績終了日\n1\t設計\t16\t0\t\t\t佐藤\t\t\n1.1\t画面設計\t8\t8\t\t\t佐藤\t2026/12/1\t2026/12/2"}</pre>
           <ul className="list-disc list-inside mt-2 space-y-1">
             <li>見出しの名前、またはセルの内容から列を推測します。列の選択で修正できます。</li>
             <li>量は「60件」「60 テスト項目」などで入力できます。見出し（量・件数・数量・規模）か列の選択で指定してください。</li>
             <li>従来の列順の入力も使えます。予定には 2d・0.5人日・4h などを入力できます。</li>
             <li>開始日・終了日は 2026/12/1、2026-12-01、2026年12月1日、12/1 などで入力できます。残りは見出し（残・残工数・残り時間）か列の選択で指定してください。</li>
+            <li>実績開始日・実績終了日は予定とは別の日付です。同じ日付の書き方で指定できます。実績終了日は完了した作業だけに取り込みます。</li>
             <li>親No が空なら No の階層（1.1 → 1）、No が無いなら先頭の空白で親子関係を補います。</li>
             <li>先行No はカンマで区切れます。Excel で 1.10 が変わらないよう No 列は文字列にしてください。</li>
           </ul>
@@ -146,6 +152,11 @@ export default function ImportModal({ isOpen, initialText = "", onClose }: {
             {(preview.columns.startDate !== undefined || preview.columns.endDate !== undefined || preview.columns.remainingDuration !== undefined) && <p>
               開始日 {preview.rows.filter((row) => row.startDate).length}件 ／ 終了日 {preview.rows.filter((row) => row.endDate).length}件 ／ 残り {preview.rows.filter((row) => row.remainingDuration !== undefined).length}件 を読み取りました
             </p>}
+            {(preview.columns.actualStartDate !== undefined || preview.columns.actualEndDate !== undefined) && <p>
+              実績開始日 {preview.rows.filter((row) => row.actualStartDate).length}件 ／ 実績終了日 {preview.rows.filter((row) => row.actualEndDate).length}件 を読み取りました
+            </p>}
+            {actualDateRows.length > 0 && <p>実績開始日から実績終了日（進行中の作業は取り込む日）までの営業日に、実績(h)を均等に割り振ってタイムシートへ記録します。実績開始日が空欄なら実績終了日を開始として使います。</p>}
+            {ignoredActualEnds > 0 && <p className="text-amber-700">未完了のため実績終了日を取り込まない作業: {ignoredActualEnds}件</p>}
             {preview.valueIssues.length > 0 && <p className="text-amber-700">日付・残りを読み取れず取り込まない {preview.valueIssues.length}件（色の付いたセル）</p>}
             {parentRowsWithValues > 0 && <p className="text-amber-700">親・見出しの行の日付と残りは取り込みません（子の作業から決まります）: {parentRowsWithValues}件</p>}
             <p>担当のある作業 {preview.rows.filter((row) => row.resourceName).length}件</p>

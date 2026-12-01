@@ -1,3 +1,4 @@
+import { roundWorkHours } from "./workHoursMath.ts";
 import { isValidActualDate } from "./actualDates.ts";
 import { TASK_STATUS_LABEL } from "./taskStatus.ts";
 import type { Task, TaskStatus } from "./types.ts";
@@ -54,7 +55,7 @@ export const getWbsClearUpdates = (
       case "actualStartDate": if (!task.type || task.type === "regular") updates.actualStartDate = undefined; break;
       case "actualEndDate": if ((!task.type || task.type === "regular") && task.status === "done") updates.actualEndDate = undefined; break;
       // 未設定は状態ログと食い違うため、既定値の数値へ戻す。
-      case "remainingDuration": updates.remainingDuration = Math.max(0, (overrides.duration ?? task.duration) - (overrides.actualDuration ?? task.actualDuration ?? 0)); break;
+      case "remainingDuration": updates.remainingDuration = Math.max(0, roundWorkHours((overrides.duration ?? task.duration) - (overrides.actualDuration ?? task.actualDuration ?? 0))); break;
     }
   }
   return updates;

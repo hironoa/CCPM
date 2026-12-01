@@ -17,18 +17,24 @@ export const getFeverMetrics = (input: ScheduleInput) => {
   };
 };
 
-/** 履歴も現在と同じ完了日差で算定する。基準計画自体の固定・世代管理は行わない。 */
+/** 既存の単日計算の入口。 */
 export const getFeverMetricsAtDate = (
   input: ScheduleInput, dailyLogs: DailyLog[], statusLogs: TaskStatusLog[], date: string,
+) => getFeverMetricsAtDateIndexed(input, dailyLogs, statusLogs, date);
+
+/** 履歴も現在と同じ完了日差で算定する。基準計画自体の固定・世代管理は行わない。 */
+export const getFeverMetricsAtDateIndexed = (
+  input: ScheduleInput, dailyLogs: DailyLog[], statusLogs: TaskStatusLog[], date: string,
+  index?: { daily: ReadonlyMap<string, DailyLog[]>; status: ReadonlyMap<string, TaskStatusLog[]> },
 ) => {
   const now = new Date();
   const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
   if (date === today) return getFeverMetrics(input);
   const tasks = input.tasks.map(task => {
     if (task.type !== "regular") return task;
-    const logs = dailyLogs.filter(l => l.taskId === task.id && l.date <= date);
+    const logs = (index ? index.daily.get(task.id) ?? [] : dailyLogs).filter(l => l.taskId === task.id && l.date <= date);
     const actualDuration = logs.reduce((sum, l) => sum + l.hours, 0);
-    const latest = statusLogs.filter(l => l.taskId === task.id && l.date <= date)
+    const latest = (index ? index.status.get(task.id) ?? [] : statusLogs).filter(l => l.taskId === task.id && l.date <= date)
       .sort((a, b) => b.date.localeCompare(a.date))[0];
     const afterStatus = latest ? logs.filter(l => l.date > latest.date).reduce((sum, l) => sum + l.hours, 0) : 0;
     const remainingDuration = latest

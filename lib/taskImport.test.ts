@@ -80,6 +80,8 @@ test("見出しの名前で列を対応づけ、並び順やWBSの列名の違�
     startDate: 2,
     endDate: undefined,
     remainingDuration: undefined,
+    actualStartDate: undefined,
+    actualEndDate: undefined,
   });
   assert.deepEqual(result.rows[1], {
     no: "2",
@@ -393,4 +395,50 @@ test("見出しが無くても日付の列を開始日・終了日とし、タ�
     result.rows.map((row) => [row.name, row.startDate, row.endDate]),
     [["設計", "2026-12-01", "2026-12-03"], ["実装", "2026-12-04", "2026-12-08"]],
   );
+});
+
+test("実績日付の全別名は予定日・実績工数と衝突しない", () => {
+  const starts = ["実績開始日", "実績開始", "実績着手日", "実績着手", "actualstart", "actualstartdate"];
+  const ends = ["実績終了日", "実績終了", "実績完了日", "実績完了", "actualend", "actualenddate", "actualfinish", "actualfinishdate"];
+  for (const start of starts) for (const end of ends) {
+    const result = parseTaskImportTsv(tsv(
+      ["タスク名", "着手日", "完了日", "実績工数", start, end],
+      ["設計", "2026/11/1", "2026/11/30", "4", "11/2", "11/27"],
+    ), 8, { baseDate: new Date(2026, 10, 1) });
+    const row = result.rows[0];
+    assert.deepEqual([row.startDate, row.endDate, row.actualDuration, row.actualStartDate, row.actualEndDate],
+      ["2026-11-01", "2026-11-30", 4, "2026-11-02", "2026-11-27"]);
+    assert.deepEqual(result.valueIssues, []);
+  }
+  assert.equal(parseTaskImportTsv(tsv(["タスク名", "実績", "実績開始日"], ["設計", "2", "2026/11/1"])).rows[0].actualDuration, 2);
+});
+test("実績開始が終了を超える場合は両セル、無効な日付はそのセルを注意にする", () => {
+  const result = parseTaskImportTsv(tsv(
+    ["タスク名", "実績開始日", "実績終了日"],
+    ["逆順", "2026/12/2", "2026/12/1"],
+    ["不正", "2026/2/30", "2026/12/1"],
+  ));
+  assert.equal(result.rows[0].actualStartDate, undefined);
+  assert.equal(result.rows[0].actualEndDate, undefined);
+  assert.equal(result.rows[1].actualEndDate, "2026-12-01");
+  assert.deepEqual(result.valueIssues, [
+    { rowIndex: 0, field: "actualStartDate", raw: "2026/12/2" },
+    { rowIndex: 0, field: "actualEndDate", raw: "2026/12/1" },
+    { rowIndex: 1, field: "actualStartDate", raw: "2026/2/30" },
+  ]);
+});
+test("従来7列と内容推測では実績日付を推測せず、手動割当でのみ読める", () => {
+  const legacy = parseTaskImportTsv("1\t作業\t8\t4\t\t\t佐藤");
+  assert.equal(legacy.inferred, false);
+  assert.equal(legacy.rows[0].actualDuration, 4);
+  assert.equal(legacy.columns.actualStartDate, undefined);
+  const text = "長い作業の名前\t8h\t2026/11/2\t2026/11/3\t2026/11/4";
+  const inferred = parseTaskImportTsv(text);
+  assert.equal(inferred.inferred, true);
+  assert.equal(inferred.rows[0].startDate, "2026-11-02");
+  assert.equal(inferred.rows[0].endDate, "2026-11-03");
+  assert.equal(inferred.columns.actualStartDate, undefined);
+  assert.equal(inferred.columns.actualEndDate, undefined);
+  const assigned = parseTaskImportTsv(text, 8, { columns: { actualStartDate: 4 } });
+  assert.equal(assigned.rows[0].actualStartDate, "2026-11-04");
 });

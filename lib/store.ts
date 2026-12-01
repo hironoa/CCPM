@@ -1,3 +1,4 @@
+import { roundWorkHours, sumWorkHours } from "./workHoursMath.ts";
 import { getHistoricalTaskMetrics } from "./evmTaskMetrics.ts";
 import { clearReopenedActualEnd, getActualDates, validateActualDateUpdates } from "./actualDates.ts";
 import { parseLocalDate, toLocalDateStr } from "./todayTasks.ts";
@@ -69,7 +70,7 @@ import {
   assertAcyclicLeafDependencies,
   assertSchedulableDependencies,
 } from "./scheduling/dependencies.ts";
-import { getFeverMetricsAtDate } from "./scheduling/feverMetrics.ts";
+import { getFeverMetricsAtDateIndexed } from "./scheduling/feverMetrics.ts";
 import { calculateSchedule } from "./scheduling/cpm.ts";
 import { levelResources } from "./scheduling/levelResources.ts";
 import {
@@ -337,7 +338,7 @@ const computeTaskStatus = (
   taskStatusLogs: TaskStatusLog[],
 ): Task => {
   const tDailyLogs = dailyLogs.filter((l) => l.taskId === taskId);
-  const actualDuration = tDailyLogs.reduce((acc, l) => acc + l.hours, 0);
+  const actualDuration = sumWorkHours(tDailyLogs);
 
   const tStatusLogs = taskStatusLogs
     .filter((l) => l.taskId === taskId)
@@ -347,12 +348,10 @@ const computeTaskStatus = (
 
   if (tStatusLogs.length > 0) {
     const latestStatusLog = tStatusLogs[0];
-    const postLogHours = tDailyLogs
-      .filter((l) => l.date > latestStatusLog.date)
-      .reduce((acc, l) => acc + l.hours, 0);
+    const postLogHours = sumWorkHours(tDailyLogs.filter((l) => l.date > latestStatusLog.date));
     remainingDuration = Math.max(
       0,
-      latestStatusLog.remainingDuration - postLogHours,
+      roundWorkHours(latestStatusLog.remainingDuration - postLogHours),
     );
     if (postLogHours === 0) {
       computedProgress = latestStatusLog.progress;
@@ -364,7 +363,7 @@ const computeTaskStatus = (
   } else {
     remainingDuration = Math.max(
       0,
-      (currentTask.duration || 0) - actualDuration,
+      roundWorkHours((currentTask.duration || 0) - actualDuration),
     );
     const expected = actualDuration + remainingDuration;
     computedProgress =
@@ -635,7 +634,11 @@ const undoKeys = [
   "tasks", "resources", "dailyLogs", "taskStatusLogs", "dailyScrumRecords", "countermeasures", "nonTaskLogs",
   "bufferConfig", "projectStartDate", "workingHoursPerDay",
 ] as const;
-type UndoSnapshot = Pick<State, typeof undoKeys[number]>;
+type UndoSnapshot = Pick<State, typeof undoKeys[number]> & {
+  feverHistory: State["feverHistory"];
+  importHistoryRevision: number;
+};
+let importHistoryRevision = 0;
 const undoHistory = new UndoHistory<UndoSnapshot>();
 let undoSuppressionDepth = 0;
 let pendingUndoSnapshot: UndoSnapshot | null = null;
@@ -653,6 +656,7 @@ export function setUndoGroupKeyProvider(provider: (() => object | null) | null):
 
 function pickUndoSnapshot(state: State): UndoSnapshot {
   return {
+    feverHistory: state.feverHistory, importHistoryRevision,
     tasks: state.tasks, resources: state.resources, dailyLogs: state.dailyLogs,
     taskStatusLogs: state.taskStatusLogs, dailyScrumRecords: state.dailyScrumRecords,
     countermeasures: state.countermeasures, nonTaskLogs: state.nonTaskLogs, bufferConfig: state.bufferConfig, projectStartDate: state.projectStartDate,
@@ -730,22 +734,27 @@ function sameUndoSnapshot(left: UndoSnapshot, right: UndoSnapshot): boolean {
       return data;
     }),
   });
-  return sameUndoValue(normalize(left), normalize(right));
+  const a = normalize(left), b = normalize(right);
+  return sameUndoValue({ ...a, feverHistory: undefined, importHistoryRevision: undefined },
+    { ...b, feverHistory: undefined, importHistoryRevision: undefined });
 }
 
 function restoreUndoSnapshot(snapshot: UndoSnapshot): void {
   const current = useStore.getState();
   const currentTasks = new Map(current.tasks.map(task => [task.id, task]));
   const restoredState = { ...current, ...snapshot };
-  let feverHistory = current.feverHistory;
+  const { importHistoryRevision: restoredRevision, feverHistory: importedHistory, ...restoredSnapshot } = snapshot;
+  const restoringImport = importHistoryRevision !== restoredRevision;
+  let feverHistory = restoringImport ? importedHistory : current.feverHistory;
+  importHistoryRevision = restoredRevision;
   for (const task of snapshot.tasks) {
     const previous = currentTasks.get(task.id);
-    if (previous && previous.actualEndDate !== task.actualEndDate) {
+    if (!restoringImport && previous && previous.actualEndDate !== task.actualEndDate) {
       feverHistory = reviseActualEndHistory(current, { ...restoredState, feverHistory }, previous, task);
     }
   }
   withoutUndoRecording(() => useStore.setState(state => finalizeQuantityUpdate(state, {
-    ...snapshot,
+    ...restoredSnapshot,
     feverHistory,
     tasks: synchronizeQuantityDone(snapshot.tasks.map(task => {
       const currentTask = currentTasks.get(task.id);
@@ -780,6 +789,7 @@ interface QuantityUpdateIntent {
   replay?: boolean;
   remainingSpecified?: boolean;
   actualDatesOnly?: boolean;
+  importedActualTaskIds?: ReadonlySet<string>;
 }
 
 /** 件数を持つ末端の状態を確定する唯一の入口。完了・再開は明示した status だけで決める。 */
@@ -803,7 +813,7 @@ function finalizeQuantityUpdate(state: State, changes: Partial<State>, intent: Q
     }
     // deleteDailyLog は従来タスクを更新しない。件数管理中だけ他の実績経路と揃える。
     tasks = tasks.map(task => task.quantityTotal !== undefined && !parentIds.has(task.id) && changedLogTasks.has(task.id)
-      ? { ...task, actualDuration: dailyLogs.filter(log => log.taskId === task.id).reduce((sum, log) => sum + log.hours, 0) } : task);
+      ? { ...task, actualDuration: sumWorkHours(dailyLogs.filter(log => log.taskId === task.id)) } : task);
   }
   tasks = synchronizeQuantityDone(tasks, logs);
   // 読み込み・同期・版の復元・Undoは、保存された値をそのまま再生する。
@@ -811,7 +821,7 @@ function finalizeQuantityUpdate(state: State, changes: Partial<State>, intent: Q
   if (restoring) return { ...changes, tasks };
   const previousTasks = new Map(state.tasks.map(task => [task.id, task]));
   tasks = tasks.map(task => {
-    if (task.quantityTotal === undefined || parentIds.has(task.id)) return task;
+    if (task.quantityTotal === undefined || parentIds.has(task.id) || intent.importedActualTaskIds?.has(task.id)) return task;
     const previous = previousTasks.get(task.id);
     const explicitStatus = intent.taskId === task.id ? intent.status : undefined;
     const historical = intent.taskId === task.id && intent.historical === true;
@@ -874,6 +884,73 @@ function getHistoricalEv(state: Pick<State, "tasks" | "dailyLogs" | "taskStatusL
       || task.type === "project_buffer" || task.type === "feeding_buffer") return ev;
     return ev + task.duration * (getHistoricalTaskMetrics(task, dateStr, state.tasks, state.dailyLogs, state.taskStatusLogs).progress / 100);
   }, 0);
+}
+
+function createFeverHistoryIndex(state: State) {
+  const daily = new Map<string, DailyLog[]>();
+  const status = new Map<string, TaskStatusLog[]>();
+  for (const log of state.dailyLogs) {
+    const logs = daily.get(log.taskId) ?? [];
+    logs.push(log);
+    daily.set(log.taskId, logs);
+  }
+  for (const log of state.taskStatusLogs) {
+    const logs = status.get(log.taskId) ?? [];
+    logs.push(log);
+    status.set(log.taskId, logs);
+  }
+  const parents = new Set(state.tasks.map(task => task.parentId));
+  return { daily, status, leaves: state.tasks.filter(task => !parents.has(task.id)) };
+}
+
+/** 状態とローカル日付から計算する。記録・保存は呼び出し側でまとめる。 */
+function calculateFeverSnapshot(state: State, dateStr: string, index?: ReturnType<typeof createFeverHistoryIndex>): State["feverHistory"][number] {
+  const targetDateObj = parseLocalDate(dateStr);
+  const leafTasks = index?.leaves ?? state.tasks.filter(
+    (t) => !state.tasks.some((p) => p.parentId === t.id),
+  );
+  const { ccProgress, bufferConsumption } = getFeverMetricsAtDateIndexed({
+    tasks: state.tasks, resources: state.resources, bufferConfig: state.bufferConfig,
+    workingHoursPerDay: state.workingHoursPerDay, projectStartDate: state.projectStartDate,
+  }, state.dailyLogs, state.taskStatusLogs, dateStr, index);
+
+  // EVM metrics
+  const ev = index ? leafTasks.reduce((sum, task) => task.type === "project_buffer" || task.type === "feeding_buffer" ? sum
+    : sum + task.duration * (getHistoricalTaskMetrics(task, dateStr, [], index.daily.get(task.id) ?? [], index.status.get(task.id) ?? []).progress / 100), 0) : getHistoricalEv(state, dateStr);
+  let ac = 0;
+  let pv = 0;
+
+  const projectStartDate = state.projectStartDate;
+
+  leafTasks.forEach((t) => {
+    if (t.type !== "project_buffer" && t.type !== "feeding_buffer") {
+      ac += (index ? index.daily.get(t.id) ?? [] : state.dailyLogs).filter(l => l.taskId === t.id && l.date <= dateStr)
+        .reduce((sum, l) => sum + l.hours, 0); // Use the sum of actual past timesheet hours
+
+      const targetDateMs = targetDateObj.getTime() + 24 * 60 * 60 * 1000;
+      const baseStart = t.baselineEarlyStart || t.earlyStart;
+      const baseFinish = t.baselineEarlyFinish || t.earlyFinish;
+      const startMs = baseStart
+        ? baseStart.getTime()
+        : projectStartDate.getTime();
+      const endMs = baseFinish ? baseFinish.getTime() : startMs;
+
+      if (targetDateMs >= endMs) {
+        pv += t.duration;
+      } else if (targetDateMs > startMs && endMs > startMs) {
+        const workingDiff = getWorkingHoursDiff(startMs, targetDateMs);
+        const totalWorking = getWorkingHoursDiff(startMs, endMs);
+        if (totalWorking > 0) {
+          pv +=
+            t.duration * Math.min(1, Math.max(0, workingDiff / totalWorking));
+        } else {
+          pv += t.duration * ((targetDateMs - startMs) / (endMs - startMs));
+        }
+      }
+    }
+  });
+
+  return { date: dateStr, ccProgress, bufferConsumption, pv, ev, ac };
 }
 
 /** 終了日の移動で完了扱いが変わる既存の日だけ、EVを更新する。 */
@@ -2635,25 +2712,25 @@ export const useStore = create<State>((rawSet, get): State => {
           if (updates.remainingDuration !== undefined) {
             newRemainingDuration = updates.remainingDuration;
           } else if (updates.duration !== undefined && updates.progress === undefined) {
-            newRemainingDuration = Math.max(0, newDuration - newActualDuration);
+            newRemainingDuration = Math.max(0, roundWorkHours(newDuration - newActualDuration));
           } else {
             newRemainingDuration = t.remainingDuration !== undefined
               ? t.remainingDuration
-              : Math.max(0, newDuration - newActualDuration);
+              : Math.max(0, roundWorkHours(newDuration - newActualDuration));
           }
 
           // Kanban 等から status だけ変更された場合、progress 等を追従させる
           if (updates.status !== undefined && updates.progress === undefined) {
             if (updates.status === "todo") {
               newProgress = 0;
-              newRemainingDuration = Math.max(0, newDuration - newActualDuration);
+              newRemainingDuration = Math.max(0, roundWorkHours(newDuration - newActualDuration));
             } else if (updates.status === "done") {
               newProgress = 100;
               newRemainingDuration = 0;
             } else if (updates.status === "in_progress" && newProgress >= 100) {
               newProgress = 50; // doneから戻した場合、とりあえず50%にする
               if (newRemainingDuration === 0) {
-                newRemainingDuration = Math.max(0, newDuration - newActualDuration);
+                newRemainingDuration = Math.max(0, roundWorkHours(newDuration - newActualDuration));
               }
             } else if (updates.status === "in_progress" && newProgress === 0) {
               // todoから移した場合
@@ -2671,7 +2748,7 @@ export const useStore = create<State>((rawSet, get): State => {
             // 進捗を更新したときに残工数を自動で計算する
             newRemainingDuration = Math.max(
               0,
-              newDuration * (1 - newProgress / 100),
+              roundWorkHours(newDuration * (1 - newProgress / 100)),
             );
           } else if (
             updates.actualDuration !== undefined ||
@@ -3114,6 +3191,8 @@ export const useStore = create<State>((rawSet, get): State => {
       };
       // 親の日付と残りは子から決まるため、WBSで入力できないのと同じく取り込まない。
       const parentNos = new Set(rows.map((row) => row.parentNo));
+      const importDate = toLocalDateStr(new Date());
+      const importedDailyLogs: DailyLog[] = [];
       const importedStatusLogs: TaskStatusLog[] = [];
       const imported: Task[] = rows.map((row, rowIndex) => {
         let id = idMap.get(row.no)!;
@@ -3144,9 +3223,46 @@ export const useStore = create<State>((rawSet, get): State => {
           status: quantityStatus ? actualDuration > 0 ? "in_progress" : "todo"
             : actualDuration >= duration ? "done" : actualDuration > 0 ? "in_progress" : "todo",
           progress: quantityStatus?.progress ?? (duration > 0 ? Math.min(100, Math.round(actualDuration / duration * 100)) : 0),
-          remainingDuration: quantityStatus?.remainingDuration ?? Math.max(0, duration - actualDuration),
+          remainingDuration: quantityStatus?.remainingDuration ?? Math.max(0, roundWorkHours(duration - actualDuration)),
           ...importedTaskLinks(row, isLeaf),
         };
+      });
+      imported.forEach((task, index) => {
+        const row = rows[index];
+        if (parentNos.has(row.no)) return;
+        const start = row.actualStartDate ?? row.actualEndDate;
+        if (!start) return;
+        let end = task.status === "done" ? row.actualEndDate ?? importDate : importDate;
+        if (end < start) end = start;
+        if (row.actualDuration > 0) {
+          const days: string[] = [];
+          for (const day = parseLocalDate(start); toLocalDateStr(day) <= end; day.setDate(day.getDate() + 1)) {
+            if (isWorkingDay(day)) days.push(toLocalDateStr(day));
+          }
+          if (!days.length) days.push(end);
+          const cents = Math.floor(row.actualDuration * 100 + 1e-9);
+          const shares = days.map((_, index) => Math.floor(cents / days.length) + (index < cents % days.length ? 1 : 0));
+          const precise = Math.round(row.actualDuration * 100) / 100 === row.actualDuration;
+          const hoursByDay = shares.map((value, index) => index === days.length - 1 && !precise
+            ? row.actualDuration - shares.slice(0, -1).reduce((sum, cents) => sum + cents / 100, 0) : value / 100);
+          days.forEach((date, dayIndex) => {
+            const hours = hoursByDay[dayIndex];
+            if (hours > 0) importedDailyLogs.push({ id: uuidv4(), taskId: task.id, date, hours,
+              ...(task.resourceId ? { resourceId: task.resourceId } : {}) });
+          });
+          task.actualDuration = row.actualDuration;
+        }
+        const statusDate = task.status === "done" ? end : importDate;
+        const existing = importedStatusLogs.find(log => log.taskId === task.id);
+        if (existing) existing.date = statusDate;
+        else if (task.status === "done" || row.quantityTotal !== undefined) {
+          importedStatusLogs.push({ id: uuidv4(), taskId: task.id, date: statusDate,
+            progress: task.progress, remainingDuration: task.remainingDuration! });
+        }
+        Object.assign(task, validateActualDateUpdates(task, {
+          ...(row.actualStartDate ? { actualStartDate: row.actualStartDate } : {}),
+          ...(task.status === "done" && row.actualEndDate ? { actualEndDate: row.actualEndDate } : {}),
+        }, imported, importedDailyLogs, importedStatusLogs));
       });
       const parentIds = new Set(imported.map((task) => task.parentId));
       for (const task of imported) if (parentIds.has(task.id)) task.isExpanded = true;
@@ -3156,12 +3272,29 @@ export const useStore = create<State>((rawSet, get): State => {
       endUndoGroup();
       // ここから await しない。取り込みと日程再計算を1回の Undo にまとめる。
       set({ tasks, resources,
+        ...(importedDailyLogs.length && mode === "append" ? { dailyLogs: [...current.dailyLogs, ...importedDailyLogs] } : {}),
         ...(importedStatusLogs.length && mode === "append" ? { taskStatusLogs: [...current.taskStatusLogs, ...importedStatusLogs] } : {}),
         ...(mode === "replace" ? {
-        dailyLogs: [], taskStatusLogs: importedStatusLogs, countermeasures: [], nonTaskLogs: [], feverHistory: [],
+        dailyLogs: importedDailyLogs, taskStatusLogs: importedStatusLogs, countermeasures: [], nonTaskLogs: [], feverHistory: [],
         ganttSettings: { ...current.ganttSettings, collapsedTasks: [], selectedResources: [] },
-      } : {}) });
+      } : {}) }, { importedActualTaskIds: new Set(imported.filter((_, index) => rows[index].actualStartDate || rows[index].actualEndDate).map(task => task.id)) });
+      importHistoryRevision += 1;
       get().recalculateSchedule(get().projectStartDate);
+      const from = [...importedDailyLogs.map(log => log.date),
+        ...importedStatusLogs.filter(log => log.date < importDate).map(log => log.date)].sort()[0];
+      if (from && from <= importDate) {
+        const state = get();
+        const history = new Map(state.feverHistory.map(snapshot => [snapshot.date, snapshot]));
+        const index = createFeverHistoryIndex(state);
+        for (const day = parseLocalDate(from); toLocalDateStr(day) <= importDate; day.setDate(day.getDate() + 1)) {
+          const date = toLocalDateStr(day);
+          const snapshot = calculateFeverSnapshot(state, date, index);
+          const existing = history.get(date);
+          history.set(date, existing && mode === "append"
+            ? { ...existing, ev: snapshot.ev, ac: snapshot.ac } : snapshot);
+        }
+        set({ feverHistory: [...history.values()].sort((a, b) => a.date.localeCompare(b.date)) });
+      }
       get().saveData();
       flushUndoSnapshot();
       endUndoGroup();
@@ -3636,95 +3769,11 @@ export const useStore = create<State>((rawSet, get): State => {
   recordFeverSnapshot: (skipSave = false, targetDateStr?: string) => withoutUndoRecording(() => {
     const state = get();
 
-    // Determine the target date string properly without messing up the original date object for diff calculations
-    let targetDateObj: Date;
-    let dateStr: string;
-
-    if (targetDateStr) {
-      const [y, m, d] = targetDateStr.split("-").map(Number);
-      targetDateObj = new Date(y, m - 1, d);
-      dateStr = targetDateStr;
-    } else {
-      targetDateObj = new Date();
-      targetDateObj.setHours(0, 0, 0, 0); // Normalize to local midnight
-      const shiftedObj = new Date(targetDateObj);
-      shiftedObj.setMinutes(
-        shiftedObj.getMinutes() - shiftedObj.getTimezoneOffset(),
-      );
-      dateStr = shiftedObj.toISOString().split("T")[0];
-    }
-
-    const leafTasks = state.tasks.filter(
-      (t) => !state.tasks.some((p) => p.parentId === t.id),
-    );
-    const { ccProgress, bufferConsumption } = getFeverMetricsAtDate({
-      tasks: state.tasks, resources: state.resources, bufferConfig: state.bufferConfig,
-      workingHoursPerDay: state.workingHoursPerDay, projectStartDate: state.projectStartDate,
-    }, state.dailyLogs, state.taskStatusLogs, dateStr);
-
-    // EVM metrics
-    const ev = getHistoricalEv(state, dateStr);
-    let ac = 0;
-    let pv = 0;
-
-    const projectStartDate = state.projectStartDate;
-    const dayIndexForToday = Math.floor(
-      (targetDateObj.getTime() - projectStartDate.getTime()) /
-        (24 * 60 * 60 * 1000),
-    );
-
-    leafTasks.forEach((t) => {
-      if (t.type !== "project_buffer" && t.type !== "feeding_buffer") {
-        ac += state.dailyLogs.filter(l => l.taskId === t.id && l.date <= dateStr)
-          .reduce((sum, l) => sum + l.hours, 0); // Use the sum of actual past timesheet hours
-
-        const targetDateMs = targetDateObj.getTime() + 24 * 60 * 60 * 1000;
-        const baseStart = t.baselineEarlyStart || t.earlyStart;
-        const baseFinish = t.baselineEarlyFinish || t.earlyFinish;
-        const startMs = baseStart
-          ? baseStart.getTime()
-          : projectStartDate.getTime();
-        const endMs = baseFinish ? baseFinish.getTime() : startMs;
-
-        if (targetDateMs >= endMs) {
-          pv += t.duration;
-        } else if (targetDateMs > startMs && endMs > startMs) {
-          const workingDiff = getWorkingHoursDiff(startMs, targetDateMs);
-          const totalWorking = getWorkingHoursDiff(startMs, endMs);
-          if (totalWorking > 0) {
-            pv +=
-              t.duration * Math.min(1, Math.max(0, workingDiff / totalWorking));
-          } else {
-            pv += t.duration * ((targetDateMs - startMs) / (endMs - startMs));
-          }
-        }
-      }
-    });
-
-    set((s) => {
-      const newHistory = s.feverHistory ? [...s.feverHistory] : [];
-      const existingIdx = newHistory.findIndex((h) => h.date === dateStr);
-      if (existingIdx !== -1) {
-        newHistory[existingIdx] = {
-          date: dateStr,
-          ccProgress,
-          bufferConsumption,
-          pv,
-          ev,
-          ac,
-        };
-      } else {
-        newHistory.push({
-          date: dateStr,
-          ccProgress,
-          bufferConsumption,
-          pv,
-          ev,
-          ac,
-        });
-      }
-      return { feverHistory: newHistory };
-    });
+    const dateStr = targetDateStr ?? toLocalDateStr(new Date());
+    const snapshot = calculateFeverSnapshot(state, dateStr);
+    const history = new Map(state.feverHistory.map(item => [item.date, item]));
+    history.set(dateStr, snapshot);
+    set({ feverHistory: [...history.values()] });
     if (!skipSave) get().saveData();
   }),
 

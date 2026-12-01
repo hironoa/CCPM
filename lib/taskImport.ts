@@ -17,7 +17,9 @@ export type TaskImportField =
   | "quantity"
   | "startDate"
   | "endDate"
-  | "remainingDuration";
+  | "remainingDuration"
+  | "actualStartDate"
+  | "actualEndDate";
 
 /**
  * 取り込める項目。並び順は、見出し行が無いときの列の順番でもある。
@@ -80,6 +82,16 @@ export const TASK_IMPORT_FIELDS: ReadonlyArray<{
     label: "残(h)",
     aliases: ["残", "残り", "残工数", "残り工数", "残時間", "残り時間", "残作業", "残作業時間", "remaining"],
   },
+  {
+    field: "actualStartDate",
+    label: "実績開始日",
+    aliases: ["実績開始日", "実績開始", "実績着手日", "実績着手", "actualstart", "actualstartdate"],
+  },
+  {
+    field: "actualEndDate",
+    label: "実績終了日",
+    aliases: ["実績終了日", "実績終了", "実績完了日", "実績完了", "actualend", "actualenddate", "actualfinish", "actualfinishdate"],
+  },
 ];
 
 export interface TaskImportRow {
@@ -100,6 +112,8 @@ export interface TaskImportRow {
   /** 手動の開始日・終了日（その日を含む）。ローカル日付の YYYY-MM-DD。 */
   startDate?: string;
   endDate?: string;
+  actualStartDate?: string;
+  actualEndDate?: string;
   /** 残工数（時間）。列が無い・空欄・読み取れない行は undefined で、予定と実績から求める。 */
   remainingDuration?: number;
 }
@@ -117,7 +131,7 @@ export interface TaskImportParseResult {
   /** 工数を8時間で補った行。rowIndex は rows の添字。 */
   durationIssues: Array<{ rowIndex: number; kind: "unreadable" | "missing"; raw: string }>;
   /** 値を読み取れず、取り込まなかった開始日・終了日・残工数のセル。rowIndex は rows の添字。 */
-  valueIssues: Array<{ rowIndex: number; field: "startDate" | "endDate" | "remainingDuration"; raw: string }>;
+  valueIssues: Array<{ rowIndex: number; field: "startDate" | "endDate" | "remainingDuration" | "actualStartDate" | "actualEndDate"; raw: string }>;
 }
 
 const normalizeHeader = (value: string): string =>
@@ -346,13 +360,19 @@ export const parseTaskImportTsv = (text: string, hoursPerDay = 8, options: TaskI
 
     const durationText = read(cells, "duration");
     const duration = parseDurationInput(durationText, hoursPerDay);
-    const optional: Pick<TaskImportRow, "startDate" | "endDate" | "remainingDuration"> = {};
-    for (const field of ["startDate", "endDate"] as const) {
+    const optional: Pick<TaskImportRow, "startDate" | "endDate" | "remainingDuration" | "actualStartDate" | "actualEndDate"> = {};
+    for (const field of ["startDate", "endDate", "actualStartDate", "actualEndDate"] as const) {
       const raw = read(cells, field);
       if (!raw) continue;
       const date = parseImportDate(raw, options.baseDate);
       if (date) optional[field] = date;
       else valueIssues.push({ rowIndex: i, field, raw });
+    }
+    if (optional.actualStartDate && optional.actualEndDate && optional.actualStartDate > optional.actualEndDate) {
+      for (const field of ["actualStartDate", "actualEndDate"] as const) {
+        valueIssues.push({ rowIndex: i, field, raw: read(cells, field) });
+        delete optional[field];
+      }
     }
     const remainingText = read(cells, "remainingDuration");
     if (remainingText) {

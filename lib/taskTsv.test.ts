@@ -5,6 +5,7 @@ import {
   buildTaskTsv,
   buildTaskTsvFileName,
 } from "./taskTsv.ts";
+import { parseTaskImportTsv } from "./taskImport.ts";
 import type { Resource, Task } from "./types.ts";
 
 const createTask = (overrides: Partial<Task> = {}): Task => ({
@@ -25,7 +26,7 @@ const createResource = (overrides: Partial<Resource> = {}): Resource => ({
   ...overrides,
 });
 
-test("取り込み側と同じ7列のヘッダーだけを空タスクでも出力する", () => {
+test("取り込み側と同じ9列のヘッダーだけを空タスクでも出力する", () => {
   const expectedHeader = [
     "No",
     "タスク名",
@@ -34,6 +35,8 @@ test("取り込み側と同じ7列のヘッダーだけを空タスクでも出�
     "親No",
     "先行No",
     "担当者",
+    "実績開始日",
+    "実績終了日",
   ];
 
   assert.deepEqual(TASK_TSV_HEADER, expectedHeader);
@@ -70,9 +73,9 @@ test("親子と論理先行関係を出力順の連番で出力する", () => {
     output,
     [
       TASK_TSV_HEADER.join("\t"),
-      "1\t親\t8\t0\t\t\tAlice",
-      "2\t子\t4\t2\t1\t1\tBob",
-      "3\t後続\t1\t0\t\t1,2\t",
+      "1\t親\t8\t0\t\t\tAlice\t\t",
+      "2\t子\t4\t2\t1\t1\tBob\t\t",
+      "3\t後続\t1\t0\t\t1,2\t\t\t",
     ].join("\n"),
   );
 });
@@ -122,8 +125,8 @@ test("バッファタスクを除外し、残るタスクの連番と先行Noを
     output,
     [
       TASK_TSV_HEADER.join("\t"),
-      "1\t先行\t8\t0\t\t\t",
-      "2\t後続\t8\t0\t\t1\t",
+      "1\t先行\t8\t0\t\t\t\t\t",
+      "2\t後続\t8\t0\t\t1\t\t\t",
     ].join("\n"),
   );
 });
@@ -166,7 +169,7 @@ test("実績未設定は0、担当者未割当は空欄で出力する", () => {
   assert.equal(row[6], "");
 });
 
-test("タスク名のタブ・改行・復帰を半角スペースにして7列を保つ", () => {
+test("タスク名のタブ・改行・復帰を半角スペースにして9列を保つ", () => {
   const output = buildTaskTsv(
     [createTask({ name: "設計\tレビュー\r\n完了\r確認" })],
     [],
@@ -175,7 +178,7 @@ test("タスク名のタブ・改行・復帰を半角スペースにして7列�
   const row = lines[1].split("\t");
 
   assert.equal(lines.length, 2);
-  assert.equal(row.length, 7);
+  assert.equal(row.length, 9);
   assert.equal(row[1], "設計 レビュー 完了 確認");
 });
 
@@ -199,4 +202,17 @@ test("空または使用できない文字だけのプロジェクト名をフ�
     buildTaskTsvFileName("開発/計画:*?\"<>|\\\u0000", now),
     "ccpm-tasks-開発計画-20260822-1435.tsv",
   );
+});
+
+test("自動と手動の実績日付を出力し、見出しで再取り込みできる", () => {
+  const tasks = [
+    createTask({ id: "a", status: "done", actualDuration: 8 }),
+    createTask({ id: "b", actualStartDate: "2026-11-28" }),
+  ];
+  const logs = [{ id: "w", taskId: "a", date: "2026-11-30", hours: 8 }];
+  const output = buildTaskTsv(tasks, [], logs);
+  const parsed = parseTaskImportTsv(output);
+  assert.equal(parsed.mappedByHeader, true);
+  assert.deepEqual(parsed.rows.map(row => [row.actualStartDate, row.actualEndDate]),
+    [["2026-11-30", "2026-11-30"], ["2026-11-28", undefined]]);
 });

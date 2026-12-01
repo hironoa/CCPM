@@ -1,5 +1,7 @@
 "use client";
 import { getHistoricalTaskMetrics } from "@/lib/evmTaskMetrics";
+import { getEvmStartLoopDay, shouldZeroEvmActuals } from "@/lib/evmHistoryRange";
+import { toLocalDateStr } from "@/lib/todayTasks";
 import { useStore, isWorkingDay, getWorkingHoursDiff } from "@/lib/store";
 import { getFeverMetricsAtDate } from "@/lib/scheduling/feverMetrics";
 import { useMemo, useState } from "react";
@@ -89,16 +91,18 @@ export default function EvmView() {
       ) + 2,
     );
 
-    let startLoopDay = Math.min(-1, minStartDay - 1);
+    const historyScope = {
+      taskIds: new Set(leafTasks.map(task => task.id)),
+      dailyLogs,
+      taskStatusLogs,
+      feverHistory: selectedResource === "all" ? feverHistory : undefined,
+    };
+    const startLoopDay = getEvmStartLoopDay(projectStartDate, minStartDay, historyScope);
 
     for (let day = startLoopDay; day <= endLoopDay; day++) {
       const currentDate = new Date(projectStartDate);
       currentDate.setDate(currentDate.getDate() + day);
-      const localDate = new Date(currentDate);
-      localDate.setMinutes(
-        localDate.getMinutes() - localDate.getTimezoneOffset(),
-      );
-      const dateStr = localDate.toISOString().split("T")[0];
+      const dateStr = toLocalDateStr(currentDate);
       const formattedDate = `${currentDate.getMonth() + 1}/${currentDate.getDate()}`;
 
       let pv = 0;
@@ -142,13 +146,14 @@ export default function EvmView() {
       let acLocal = 0;
 
       if (dateStr <= todayStr) {
+        const zeroActuals = shouldZeroEvmActuals(day, dateStr, historyScope);
         if (selectedResource === "all") {
           const historyRecord = historyMap.get(dateStr);
           if (historyRecord) {
             lastEV = historyRecord.ev || 0;
             lastAC = historyRecord.ac || 0;
           }
-          if (day === -1) {
+          if (zeroActuals) {
             evLocal = 0;
             acLocal = 0;
           } else {
@@ -156,7 +161,7 @@ export default function EvmView() {
             acLocal = lastAC;
           }
         } else {
-          if (day === -1) {
+          if (zeroActuals) {
             evLocal = 0;
             acLocal = 0;
           } else {

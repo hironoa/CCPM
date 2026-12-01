@@ -1,3 +1,4 @@
+import { roundWorkHours, sumWorkHours } from "./workHoursMath.ts";
 import { isWorkingDay } from "./scheduling/calendar.ts";
 import { getShortTaskPathName } from "./taskPath.ts";
 import { getTaskPredecessorIds, type DailyLog, type DailyScrumRecord, type Task, type TaskStatusLog } from "./types.ts";
@@ -117,13 +118,12 @@ export const selectCompletedTodayTasks = (
   return ownLeafTasks(tasks, resourceId).filter(task => task.status === "done" && recordedIds.has(task.id));
 };
 
-/** TimesheetView.getRemainingForDate と同じ、指定日までの実績・状態ログによる残り。 */
+/** 指定日までの実績・状態ログによる残り。各ビューで共用する。 */
 export const remainingForDate = (task: Task, date: string, dailyLogs: DailyLog[], statusLogs: TaskStatusLog[]): number => {
   const latest = statusLogs.filter(log => log.taskId === task.id && log.date <= date)
     .sort((a, b) => b.date.localeCompare(a.date))[0];
-  const consumed = dailyLogs.filter(log => log.taskId === task.id && log.date <= date && (!latest || log.date > latest.date))
-    .reduce((sum, log) => sum + log.hours, 0);
-  return Math.max(0, (latest ? latest.remainingDuration : task.duration) - consumed);
+  const consumed = sumWorkHours(dailyLogs.filter(log => log.taskId === task.id && log.date <= date && (!latest || log.date > latest.date)));
+  return Math.max(0, roundWorkHours((latest ? latest.remainingDuration : task.duration) - consumed));
 };
 
 export const progressMessage = (estimate: number, actual: number, remaining: number, hoursPerDay: number): string => {

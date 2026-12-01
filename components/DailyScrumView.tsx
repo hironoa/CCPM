@@ -1,4 +1,5 @@
 "use client";
+import { roundWorkHours, sumWorkHours } from "@/lib/workHoursMath";
 import { resolveFeverZone, type FeverZoneThresholds } from "@/lib/feverZone";
 import { getFeverMetricsAtDate } from "@/lib/scheduling/feverMetrics";
 import { useStore, Task, Resource, TaskStatusLog } from "@/lib/store";
@@ -45,7 +46,7 @@ const TaskCard = ({ task, variant, date, isOverlay = false, columnResourceId, so
   const { updateTask, dailyScrumRecords, updateDailyScrumGoal, addTaskIssue, resolveTaskIssue, resources } = useStore();
 
   const [editingRem, setEditingRem] = useState(false);
-  const [tempRem, setTempRem] = useState(String(task.remainingDuration ?? Math.max(0, task.duration - (task.actualDuration || 0))));
+  const [tempRem, setTempRem] = useState(String(task.remainingDuration ?? Math.max(0, roundWorkHours(task.duration - (task.actualDuration || 0)))));
 
   const [editingGoal, setEditingGoal] = useState(false);
   const [addingIssue, setAddingIssue] = useState(false);
@@ -165,7 +166,7 @@ const TaskCard = ({ task, variant, date, isOverlay = false, columnResourceId, so
                   className={`font-mono font-bold px-1 rounded ${variant !== "done" ? "text-blue-600 cursor-pointer hover:underline hover:bg-blue-50" : "text-slate-500"}`}
                   onClick={() => variant !== "done" && setEditingRem(true)}
                 >
-                  {task.remainingDuration !== undefined ? task.remainingDuration : Math.max(0, task.duration - (task.actualDuration || 0))}h
+                  {task.remainingDuration !== undefined ? task.remainingDuration : Math.max(0, roundWorkHours(task.duration - (task.actualDuration || 0)))}h
                 </span>
               )}
             </span>
@@ -383,7 +384,7 @@ const ResourceSection = ({
                   const wasPlanned = yesterdayPlannedIds.includes(t.id);
                   const isDone = t.status === "done";
                   const logsYesterday = dailyLogs.filter(l => l.date === prevDateStr && l.taskId === t.id && l.resourceId === resource.id);
-                  const hoursLogged = logsYesterday.reduce((acc, l) => acc + l.hours, 0);
+                  const hoursLogged = sumWorkHours(logsYesterday);
 
                   return (
                     <div key={t.id} className="border rounded-lg p-2.5 bg-white border-slate-200 flex flex-col gap-1.5 shadow-sm">
