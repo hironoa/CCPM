@@ -1,6 +1,5 @@
 "use client";
 import { getActualDates } from "@/lib/actualDates";
-import { toLocalDateStr } from "@/lib/todayTasks";
 import { getDisplayEndDate } from "@/lib/endDateDisplay";
 import { getScheduledEnd, getScheduledStart, isManualEndExceeded } from "@/lib/scheduledDates";
 import { getEstimateStatus, isTaskUnestimated } from "@/lib/estimateStatus";
@@ -40,7 +39,8 @@ import {
   buildWbsPasteCells,
   getWbsClearUpdates,
   resolveProgressForStatus,
-  resolveStatusPaste,
+  applyWbsCellValues,
+  parseWbsStatusAndActualDate,
 } from "@/lib/wbsClipboard";
 
 import { parseQuantityInput, quantityInputText } from "@/lib/quantityProgress";
@@ -1164,15 +1164,15 @@ export default function WbsView() {
       }
       case "actualStartDate":
       case "actualEndDate":
+      case "progress":
+      case "status":
+        parseWbsStatusAndActualDate(colId, valStr, updates, task, tasks.some(item => item.parentId === task?.id));
+        break;
       case "startDate":
       case "endDate": {
-        const isActualDate = colId === "actualStartDate" || colId === "actualEndDate";
-        if (isActualDate && (!task || task.type !== "regular" || tasks.some(item => item.parentId === task.id)
-          || colId === "actualEndDate" && (updates.status ?? task.status) !== "done")) break;
         const parsed = parseDateString(valStr);
         if (valStr === "" || (/^\d{4}-\d{2}-\d{2}$/.test(valStr) && parsed && formatDate(parsed) === valStr)) {
-          if (colId === "actualStartDate" || colId === "actualEndDate") updates[colId] = parsed ? toLocalDateStr(parsed) : undefined;
-          else if (colId === "startDate") updates.manualStartDate = parsed;
+          if (colId === "startDate") updates.manualStartDate = parsed;
           else updates.manualEndDate = parseEndDateString(valStr);
         }
         break;
@@ -1191,20 +1191,6 @@ export default function WbsView() {
           updates.predecessors = [];
         }
         break;
-      case "progress":
-        if (Number.isFinite(Number(valStr)) && Number(valStr) >= 0 && Number(valStr) <= 100) updates.progress = Number(valStr);
-        break;
-      case "status": {
-        const status = resolveStatusPaste(valStr);
-        if (status !== null) {
-          updates.status = status;
-          updates.progress = resolveProgressForStatus(
-            status,
-            task?.progress ?? 0,
-          );
-        }
-        break;
-      }
       case "assignee": {
         // 担当名は applyCells が集め、ストアの同じ追加・割当経路で解決する。
         break;
@@ -1286,13 +1272,10 @@ export default function WbsView() {
       const updates: Partial<Task> = task ? {} : { name: "新規タスク", duration: 8, isUnestimated: true, type: "regular", parentId };
       let assigneeName: string | undefined;
       let resetRemaining = false;
-      for (const cell of values) {
-        const colId = visibleCols[cell.col]?.id;
-        if (!colId) continue;
-        const value = cell.value.trim();
+      applyWbsCellValues(values.map(cell => ({ column: visibleCols[cell.col]?.id ?? "", value: cell.value })), (colId, value) => {
         if (colId === "assignee") assigneeName = value;
         resetRemaining = parsePastedValue(colId, value, updates, task) || resetRemaining;
-      }
+      });
       if (resetRemaining) Object.assign(updates, getWbsClearUpdates(["remainingDuration"], task ?? { duration: 8 }, updates));
       entries.push({ taskId: task?.id, updates, assigneeName });
     }

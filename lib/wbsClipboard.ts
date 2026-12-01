@@ -1,3 +1,4 @@
+import { parseLocalDate, toLocalDateStr } from "./todayTasks.ts";
 import { TASK_STATUS_LABEL } from "./taskStatus.ts";
 import type { Task, TaskStatus } from "./types.ts";
 
@@ -84,4 +85,36 @@ export const buildWbsPasteCells = (
     cols.forEach((value, colIndex) => cells.push({ row: startRow + rowIndex, col: startCol + colIndex, value }));
   });
   return { cells, allowNewRows: true };
+};
+
+/** 行内は進捗→状態→通常列→実績日付の順で解決し、表示列順に依存させない。 */
+export const applyWbsCellValues = (
+  cells: readonly { column: string; value: string }[],
+  parse: (column: string, value: string) => void,
+): void => {
+  const priority = (column: string) => column === "progress" ? 0 : column === "status" ? 1
+    : column === "actualStartDate" || column === "actualEndDate" ? 3 : 2;
+  for (const cell of [...cells].sort((a, b) => priority(a.column) - priority(b.column))) {
+    parse(cell.column, cell.value.trim());
+  }
+};
+
+/** 状態と実績日付の貼り付け。実績終了は同じ行で解決済みの進捗で判定する。 */
+export const parseWbsStatusAndActualDate = (
+  column: string, value: string, updates: Partial<Task>, task?: Task, isParent = false,
+): void => {
+  if (column === "progress") {
+    if (Number.isFinite(Number(value)) && Number(value) >= 0 && Number(value) <= 100) updates.progress = Number(value);
+  } else if (column === "status") {
+    const status = resolveStatusPaste(value);
+    if (status !== null) {
+      updates.status = status;
+      updates.progress = resolveProgressForStatus(status, task?.progress ?? 0);
+    }
+  } else if (column === "actualStartDate" || column === "actualEndDate") {
+    const done = updates.progress !== undefined ? updates.progress === 100 : (updates.status ?? task?.status) === "done";
+    if (!task || task.type !== "regular" || isParent || column === "actualEndDate" && !done) return;
+    if (value === "") updates[column] = undefined;
+    else if (/^\d{4}-\d{2}-\d{2}$/.test(value) && toLocalDateStr(parseLocalDate(value)) === value) updates[column] = value;
+  }
 };

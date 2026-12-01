@@ -140,3 +140,44 @@ test("共同編集の削除をnullで伝え受信側も項目を削除する", (
   assert.ok(Array.isArray(merged));
   assert.equal(Object.hasOwn(merged[0], "actualEndDate"), false);
 });
+
+for (const updates of [
+  { progress: 100, actualEndDate: "2026-12-03" },
+  { status: "done" as const, actualEndDate: "2026-12-03" },
+  { name: "コピー元", duration: 8, actualDuration: 8, remainingDuration: 0, progress: 100,
+    status: "done" as const, actualStartDate: "2026-12-01", actualEndDate: "2026-12-03" },
+]) test(`未完了行へのWBS貼り付けで実績終了日を保存する: ${Object.keys(updates).join(",")}`, async () => {
+  useStore.setState({ tasks: [task({ status: "todo", progress: 0, remainingDuration: 8, actualEndDate: undefined })] });
+  await useStore.getState().applyWbsUpdates([{ taskId: "a", updates }]);
+  assert.equal(current().status, "done");
+  assert.equal(current().actualEndDate, "2026-12-03");
+});
+for (const dates of [
+  { actualStartDate: "2026-02-30" }, { actualEndDate: "不正" },
+  { actualEndDate: "2026-11-30" }, { actualStartDate: "2026-12-04" },
+]) test(`不正な実績日付だけを落とし見積・担当を保存する: ${JSON.stringify(dates)}`, async () => {
+  await useStore.getState().applyWbsUpdates([{ taskId: "a", updates: { ...dates, name: "変更", duration: 16, progress: 100, resourceId: "r" } }]);
+  assert.equal(current().name, "変更");
+  assert.equal(current().duration, 16);
+  assert.equal(current().resourceId, "r");
+  assert.equal(current().actualStartDate, "2026-12-01");
+  assert.equal(current().actualEndDate, "2026-12-03");
+});
+test("未完了への更新では実績終了だけを落として他の列を保存する", async () => {
+  await useStore.getState().applyWbsUpdates([{ taskId: "a", updates: { status: "todo", progress: 0,
+    actualEndDate: "2026-12-04", name: "未着手行", resourceId: "r" } }]);
+  assert.equal(current().status, "todo");
+  assert.equal(current().actualEndDate, undefined);
+  assert.equal(current().name, "未着手行");
+  assert.equal(current().resourceId, "r");
+});
+test("非通常タスク・親への実績日付を落として他の列を適用する", () => {
+  useStore.setState({ tasks: [task(), task({ id: "b", parentId: "a" })] });
+  useStore.getState().updateTask("a", { actualStartDate: "2026-11-30", name: "親" });
+  assert.equal(current().name, "親");
+  assert.equal(current().actualStartDate, "2026-12-01");
+  useStore.setState({ tasks: [task({ type: "feeding_buffer" })] });
+  useStore.getState().updateTask("a", { actualStartDate: "2026-11-30", name: "節目" });
+  assert.equal(current().name, "節目");
+  assert.equal(current().actualStartDate, "2026-12-01");
+});

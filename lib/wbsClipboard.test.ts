@@ -2,11 +2,14 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   buildWbsPasteCells,
+  applyWbsCellValues,
+  parseWbsStatusAndActualDate,
   getWbsClearUpdates,
   resolveAssigneePaste,
   resolveProgressForStatus,
   resolveStatusPaste,
 } from "./wbsClipboard.ts";
+import type { Task } from "./types.ts";
 import { TASK_STATUS_LABEL } from "./taskStatus.ts";
 
 const resources = [
@@ -138,4 +141,46 @@ test("単一の空値を範囲へ貼る経路では空行除外を適用しな�
   assert.deepEqual(buildWbsPasteCells(" ", 2, 1, { top: 2, bottom: 3, left: 1, right: 1 }), {
     cells: [{ row: 2, col: 1, value: " " }, { row: 3, col: 1, value: " " }], allowNewRows: false,
   });
+});
+
+const pasteTask = (status: Task["status"]): Task => ({ id: "a", name: "先", type: "regular", duration: 8,
+  predecessors: [], status, progress: status === "done" ? 100 : 0 });
+const pasteRow = (columns: string[], values: string[], task: Task): Partial<Task> => {
+  const updates: Partial<Task> = {};
+  const { cells } = buildWbsPasteCells(values.join("\t"), 0, 0);
+  applyWbsCellValues(cells.map(cell => ({ column: columns[cell.col], value: cell.value })), (column, value) => {
+    if (column === "name") updates.name = value;
+    else parseWbsStatusAndActualDate(column, value, updates, task);
+  });
+  return updates;
+};
+test("完了行から未完了行への貼り付け・フィルで実績終了日を写す", () => {
+  const updates = pasteRow(["name", "actualStartDate", "actualEndDate", "progress", "status"],
+    ["コピー元", "2026-11-28", "2026-11-30", "100", "完了"], pasteTask("todo"));
+  assert.deepEqual(updates, { name: "コピー元", actualStartDate: "2026-11-28", actualEndDate: "2026-11-30", progress: 100, status: "done" });
+});
+test("実績日付・状態・進捗の表示列を並べ替えても行更新は同じ", () => {
+  const columns = ["actualEndDate", "progress", "status"];
+  const values = ["2026-11-30", "100", "完了"];
+  const expected = pasteRow(columns, values, pasteTask("todo"));
+  for (const order of [[2, 0, 1], [1, 2, 0], [0, 2, 1], [2, 1, 0]]) {
+    assert.deepEqual(pasteRow(order.map(i => columns[i]), order.map(i => values[i]), pasteTask("todo")), expected);
+  }
+});
+test("未完了行を完了行へ貼る場合は実績終了日を含めない", () => {
+  for (const [progress, status] of [["0", "未着手"], ["50", "進行中"]]) {
+    const updates = pasteRow(["actualEndDate", "progress", "status"], ["2026-11-30", progress, status], pasteTask("done"));
+    assert.equal(Object.hasOwn(updates, "actualEndDate"), false);
+    assert.notEqual(updates.status, "done");
+  }
+});
+test("不正な実績日付でも同じ行の他の列を残す", () => {
+  const updates = pasteRow(["name", "actualStartDate", "actualEndDate", "progress"],
+    ["変更名", "不正", "2026-02-30", "100"], pasteTask("todo"));
+  assert.deepEqual(updates, { name: "変更名", progress: 100 });
+});
+test("状態列がなくても進捗100%への貼り付けで実績終了を許可する", () => {
+  assert.deepEqual(pasteRow(["actualEndDate", "progress"], ["2026-11-30", "100"], pasteTask("todo")),
+    { progress: 100, actualEndDate: "2026-11-30" });
+  assert.deepEqual(pasteRow(["actualEndDate", "progress"], ["2026-11-30", "50"], pasteTask("done")), { progress: 50 });
 });

@@ -2516,15 +2516,20 @@ export const useStore = create<State>((rawSet, get): State => {
     if ("actualStartDate" in updates || "actualEndDate" in updates) {
       const state = get();
       const task = state.tasks.find(item => item.id === id);
-      if (!task || task.type !== "regular" || state.tasks.some(item => item.parentId === id)) return;
-      if ("actualEndDate" in updates && (updates.status ?? task.status) !== "done" && updates.actualEndDate !== undefined) return;
-      for (const value of [updates.actualStartDate, updates.actualEndDate]) {
-        if (value !== undefined && (!/^\d{4}-\d{2}-\d{2}$/.test(value) || toLocalDateStr(parseLocalDate(value)) !== value)) return;
+      if (!task) return;
+      updates = { ...updates };
+      for (const field of ["actualStartDate", "actualEndDate"] as const) {
+        const value = updates[field];
+        if (task.type !== "regular" || state.tasks.some(item => item.parentId === id)
+          || value !== undefined && (!/^\d{4}-\d{2}-\d{2}$/.test(value) || toLocalDateStr(parseLocalDate(value)) !== value)) delete updates[field];
       }
+      if (!Object.keys(updates).length) return;
       const candidate = { ...task, ...updates };
-      const dates = getActualDates(candidate, state.tasks, state.dailyLogs, state.taskStatusLogs);
-      if (dates.startDate && dates.endDate && dates.startDate > dates.endDate) return;
       if (Object.keys(updates).every(key => key === "actualStartDate" || key === "actualEndDate")) {
+        if (candidate.status !== "done" && updates.actualEndDate !== undefined) delete updates.actualEndDate;
+        const dates = getActualDates({ ...task, ...updates }, state.tasks, state.dailyLogs, state.taskStatusLogs);
+        if (dates.startDate && dates.endDate && dates.startDate > dates.endDate) return;
+        if (!Object.keys(updates).length) return;
         const tasks = state.tasks.map(item => {
           if (item.id !== id) return item;
           const next = { ...item, ...updates };
@@ -2771,6 +2776,23 @@ export const useStore = create<State>((rawSet, get): State => {
           if (newStatus !== undefined) finalTask.status = newStatus as any;
           if (newRemainingDuration !== undefined) finalTask.remainingDuration = newRemainingDuration;
           if (newActualDuration !== undefined) finalTask.actualDuration = newActualDuration;
+
+          // 工数・進捗・状態の連動後に実績日付を検証し、不正な項目だけを除く。
+          if ("actualStartDate" in filteredUpdates || "actualEndDate" in filteredUpdates) {
+            if (finalTask.status !== "done" && filteredUpdates.actualEndDate !== undefined) {
+              delete filteredUpdates.actualEndDate;
+              finalTask.actualEndDate = t.actualEndDate;
+            }
+            const dates = getActualDates(finalTask, state.tasks, state.dailyLogs, state.taskStatusLogs);
+            if (dates.startDate && dates.endDate && dates.startDate > dates.endDate) {
+              for (const field of ["actualStartDate", "actualEndDate"] as const) {
+                if (field in filteredUpdates) finalTask[field] = t[field];
+              }
+            }
+            for (const field of ["actualStartDate", "actualEndDate"] as const) {
+              if (finalTask[field] === undefined) delete finalTask[field];
+            }
+          }
 
           return finalTask;
         }
