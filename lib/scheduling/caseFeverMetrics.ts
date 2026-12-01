@@ -1,5 +1,6 @@
 import type { DailyLog, Task, TaskStatusLog } from "../types.ts";
 import { calculateRatioBufferHours, getProjectBufferStatus } from "./buffers.ts";
+import { snapToWorkingDay } from "./calendar.ts";
 import { extractCriticalChain } from "./criticalChain.ts";
 import { resolveLeafPredecessors } from "./dependencies.ts";
 import { getFeverScheduleAtDateIndexed } from "./feverMetrics.ts";
@@ -20,10 +21,18 @@ export const getCaseFeverMetrics = (input: ScheduleInput): CaseFeverMetrics[] =>
   const leafPredecessors = chainMode ? new Map<string, string[]>() : resolveLeafPredecessors(tasks);
   const drivers = new Map(tasks.map(task => {
     if (chainMode) return [task.id, task.drivingPredecessorId] as const;
-    const candidates = [
+    const predecessors = [
       ...(leafPredecessors.get(task.id) ?? []),
       ...(task.resourcePredecessors ?? []),
     ].map(id => byId.get(id)).filter((pred): pred is Task => !!pred?.earlyFinish);
+    let maxEarlyFinish = snapToWorkingDay((task.manualStartDate ?? input.projectStartDate).getTime());
+    predecessors.forEach(pred => {
+      const predFinish = snapToWorkingDay(pred.earlyFinish!.getTime());
+      if (predFinish > maxEarlyFinish) maxEarlyFinish = predFinish;
+    });
+    // CPMと同じく、開始日を実際に決めた先行だけをチェーンに含める。
+    const candidates = predecessors.filter(pred =>
+      snapToWorkingDay(pred.earlyFinish!.getTime()) === maxEarlyFinish);
     candidates.sort((a, b) =>
       b.earlyFinish!.getTime() - a.earlyFinish!.getTime() ||
       Number(task.resourcePredecessors?.includes(b.id) ?? false) - Number(task.resourcePredecessors?.includes(a.id) ?? false) ||

@@ -215,3 +215,44 @@ test("資源均し無しでcalculateScheduleを通しても案件チェーンが
   assert.equal(result.projectBuffer, 18);
   assert.equal(result.ccProgress, 12 / 36 * 100);
 });
+
+test("手動開始が先行完了より遅い案件指標は駆動先行の記録有無で変わらない", () => {
+  const plan = input([
+    task("case", 0),
+    task("A", 6, { parentId: "case", progress: 100, actualDuration: 6, remainingDuration: 0 }),
+    task("B", 6, { parentId: "case", predecessors: ["A"],
+      manualStartDate: new Date(2026, 8, 9), remainingDuration: 9 }),
+  ]);
+  const unrecorded = { ...plan, tasks: calculateSchedule(plan) };
+  const recorded = { ...plan, tasks: calculateSchedule({ ...plan,
+    tasks: plan.tasks.map(t => t.id === "A" ? { ...t, drivingPredecessorId: null } : t),
+  }) };
+  assert.ok(unrecorded.tasks.every(t => t.drivingPredecessorId === undefined));
+  assert.equal(recorded.tasks.find(t => t.id === "B")!.drivingPredecessorId, null);
+  const [result] = getCaseFeverMetrics(unrecorded);
+  assert.deepEqual(getCaseFeverMetrics(unrecorded), getCaseFeverMetrics(recorded));
+  assert.equal(result.projectBuffer, 3);
+  assert.equal(result.ccProgress, 0);
+  assert.equal(result.consumedHours, 3);
+  assert.equal(result.bufferConsumption, 100);
+});
+
+test("手動開始が先行完了より早ければ未記録でも先行を案件チェーンに含める", () => {
+  const plan = input([
+    task("case", 0),
+    task("A", 6, { parentId: "case", progress: 100, actualDuration: 6, remainingDuration: 0 }),
+    task("B", 6, { parentId: "case", predecessors: ["A"],
+      manualStartDate: new Date(2026, 8, 7), remainingDuration: 9 }),
+  ]);
+  const unrecorded = { ...plan, tasks: calculateSchedule(plan) };
+  const recorded = { ...plan, tasks: calculateSchedule({ ...plan,
+    tasks: plan.tasks.map(t => t.id === "A" ? { ...t, drivingPredecessorId: null } : t),
+  }) };
+  assert.ok(unrecorded.tasks.every(t => t.drivingPredecessorId === undefined));
+  assert.equal(recorded.tasks.find(t => t.id === "B")!.drivingPredecessorId, "A");
+  const [result] = getCaseFeverMetrics(unrecorded);
+  assert.deepEqual(getCaseFeverMetrics(unrecorded), getCaseFeverMetrics(recorded));
+  assert.equal(result.projectBuffer, 6);
+  assert.equal(result.ccProgress, 50);
+  assert.equal(result.bufferConsumption, 50);
+});
