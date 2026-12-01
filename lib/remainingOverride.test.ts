@@ -3,7 +3,7 @@ import { afterEach, beforeEach, test } from "node:test";
 import { endUndoGroup, useStore } from "./store.ts";
 import { parseQuantityInput } from "./quantityProgress.ts";
 import { buildDailyReport } from "./dailyReport.ts";
-import { selectCompletedTodayTasks, selectTodayTasks, remainingForDate } from "./todayTasks.ts";
+import { selectCompletedTodayTasks, selectTodayTasks, remainingForDate, toLocalDateStr } from "./todayTasks.ts";
 import { changeTodayTaskStatus, updateTodayDailyLog } from "./todayActions.ts";
 import { createUpdateOperation } from "./collaboration/operation-factory.ts";
 import { applyProjectOperations } from "./collaboration/shared-change.ts";
@@ -148,10 +148,11 @@ test("印の付与・削除をJSONの差分とマージで往復する", () => {
 });
 
 test("同じ残りの明示的なWBS確定でも印が付き、同じ件数の再報告で印が外れる", async () => {
-  reportQuantity();
+  const today = toLocalDateStr(new Date());
+  useStore.getState().updateTask("a", { quantityDone: 30, asOfDate: today });
   await useStore.getState().applyWbsUpdates([{ taskId: "a", updates: { remainingDuration: 8 } }]);
   assert.equal(current().remainingOverridden, true);
-  reportQuantity();
+  useStore.getState().updateTask("a", { quantityDone: 30, asOfDate: today });
   assert.equal(Object.hasOwn(current(), "remainingOverridden"), false);
 });
 test("実績の増加後も199/200は丸めで完了せず、最新ログの残りは正", () => {
