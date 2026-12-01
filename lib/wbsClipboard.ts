@@ -1,4 +1,4 @@
-import { parseLocalDate, toLocalDateStr } from "./todayTasks.ts";
+import { isValidActualDate } from "./actualDates.ts";
 import { TASK_STATUS_LABEL } from "./taskStatus.ts";
 import type { Task, TaskStatus } from "./types.ts";
 
@@ -40,7 +40,7 @@ export const resolveProgressForStatus = (
 /** Deleteで空にできる列だけの更新を作る。 */
 export const getWbsClearUpdates = (
   columns: readonly string[],
-  task: Pick<Task, "duration" | "actualDuration">,
+  task: Pick<Task, "duration" | "actualDuration"> & Partial<Pick<Task, "type" | "status">>,
   overrides: Partial<Pick<Task, "duration" | "actualDuration">> = {},
 ): Partial<Task> => {
   const updates: Partial<Task> = {};
@@ -51,8 +51,8 @@ export const getWbsClearUpdates = (
       case "assignee": updates.resourceId = undefined; break;
       case "startDate": updates.manualStartDate = undefined; break;
       case "endDate": updates.manualEndDate = undefined; break;
-      case "actualStartDate": updates.actualStartDate = undefined; break;
-      case "actualEndDate": updates.actualEndDate = undefined; break;
+      case "actualStartDate": if (!task.type || task.type === "regular") updates.actualStartDate = undefined; break;
+      case "actualEndDate": if ((!task.type || task.type === "regular") && task.status === "done") updates.actualEndDate = undefined; break;
       // 未設定は状態ログと食い違うため、既定値の数値へ戻す。
       case "remainingDuration": updates.remainingDuration = Math.max(0, (overrides.duration ?? task.duration) - (overrides.actualDuration ?? task.actualDuration ?? 0)); break;
     }
@@ -66,6 +66,7 @@ export const buildWbsPasteCells = (
   startRow: number,
   startCol: number,
   selection?: { top: number; bottom: number; left: number; right: number } | null,
+  preserveEmptyRows = false,
 ): { cells: { row: number; col: number; value: string }[]; allowNewRows: boolean } => {
   const rows = text.split("\n").map((row) => row.split("\t"));
   const last = rows.at(-1);
@@ -81,7 +82,7 @@ export const buildWbsPasteCells = (
   }
 
   rows.forEach((cols, rowIndex) => {
-    if (cols.length === 0 || (cols.length === 1 && cols[0].trim() === "")) return;
+    if (!preserveEmptyRows && (cols.length === 0 || (cols.length === 1 && cols[0].trim() === ""))) return;
     cols.forEach((value, colIndex) => cells.push({ row: startRow + rowIndex, col: startCol + colIndex, value }));
   });
   return { cells, allowNewRows: true };
@@ -109,12 +110,12 @@ export const parseWbsStatusAndActualDate = (
     const status = resolveStatusPaste(value);
     if (status !== null) {
       updates.status = status;
-      updates.progress = resolveProgressForStatus(status, task?.progress ?? 0);
+      updates.progress = resolveProgressForStatus(status, updates.progress ?? task?.progress ?? 0);
     }
   } else if (column === "actualStartDate" || column === "actualEndDate") {
     const done = updates.progress !== undefined ? updates.progress === 100 : (updates.status ?? task?.status) === "done";
-    if (!task || task.type !== "regular" || isParent || column === "actualEndDate" && !done) return;
+    if ((task?.type ?? updates.type) !== "regular" || isParent || column === "actualEndDate" && !done) return;
     if (value === "") updates[column] = undefined;
-    else if (/^\d{4}-\d{2}-\d{2}$/.test(value) && toLocalDateStr(parseLocalDate(value)) === value) updates[column] = value;
+    else if (isValidActualDate(value)) updates[column] = value;
   }
 };

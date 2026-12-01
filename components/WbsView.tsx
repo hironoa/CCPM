@@ -1339,7 +1339,9 @@ export default function WbsView() {
     }
 
     e.preventDefault();
-    const { cells, allowNewRows } = buildWbsPasteCells(text, currentRowIndex, currentColIndex, activeRect);
+    const column = columns.filter(item => item.visible)[currentColIndex]?.id;
+    const { cells, allowNewRows } = buildWbsPasteCells(text, currentRowIndex, currentColIndex, activeRect,
+      column === "actualStartDate" || column === "actualEndDate");
     applyCells(cells, allowNewRows, visibleTasks[currentRowIndex]?.task?.parentId);
   };
 

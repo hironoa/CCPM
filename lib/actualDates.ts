@@ -1,3 +1,4 @@
+import { parseLocalDate, toLocalDateStr } from "./todayTasks.ts";
 import type { DailyLog, Task, TaskStatusLog } from "./types.ts";
 
 export interface ActualDates {
@@ -59,4 +60,24 @@ export function clearReopenedActualEnd(previous: Task | undefined, next: Task): 
   const result = { ...next };
   delete result.actualEndDate;
   return result;
+}
+
+export const isValidActualDate = (value: string): boolean =>
+  /^\d{4}-\d{2}-\d{2}$/.test(value) && toLocalDateStr(parseLocalDate(value)) === value;
+
+/** 作成・更新共通。無効な入力は無視し、前後関係は自動値も含めて判定する。 */
+export function validateActualDateUpdates(
+  task: Task, updates: Partial<Task>, tasks: readonly Task[],
+  dailyLogs: readonly DailyLog[] = [], taskStatusLogs: readonly TaskStatusLog[] = [],
+): Partial<Pick<Task, "actualStartDate" | "actualEndDate">> {
+  const dates: Partial<Pick<Task, "actualStartDate" | "actualEndDate">> = {};
+  if (task.type !== "regular" || tasks.some(item => item.parentId === task.id)) return dates;
+  for (const field of ["actualStartDate", "actualEndDate"] as const) {
+    if (!(field in updates) || field === "actualEndDate" && task.status !== "done") continue;
+    const value = updates[field];
+    if (value === undefined || isValidActualDate(value)) dates[field] = value;
+  }
+  const effective = getActualDates({ ...task, ...dates }, tasks, dailyLogs, taskStatusLogs);
+  if (effective.startDate && effective.endDate && effective.startDate > effective.endDate) return {};
+  return dates;
 }

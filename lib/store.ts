@@ -1,4 +1,5 @@
-import { clearReopenedActualEnd, getActualDates } from "./actualDates.ts";
+import { getHistoricalTaskMetrics } from "./evmTaskMetrics.ts";
+import { clearReopenedActualEnd, getActualDates, validateActualDateUpdates } from "./actualDates.ts";
 import { parseLocalDate, toLocalDateStr } from "./todayTasks.ts";
 import { QUANTITY_FIELDS, synchronizeQuantityDone, quantityProgressUpdates, laterQuantityConflict, deriveQuantityStatus, quantityStatusForDate } from "./quantityProgress.ts";
 import { removeParentEstimateFlags } from "./estimateStatus.ts";
@@ -868,36 +869,10 @@ function finalizeQuantityUpdate(state: State, changes: Partial<State>, intent: Q
 
 /** 指定日の葉タスクのEV合計。計画値とスナップショットの他の指標は扱わない。 */
 function getHistoricalEv(state: Pick<State, "tasks" | "dailyLogs" | "taskStatusLogs">, dateStr: string): number {
-  const getHistoricalTaskData = (taskId: string, t: Task) => {
-    const taskDailyLogs = state.dailyLogs.filter(
-      (l) => l.taskId === taskId && l.date <= dateStr,
-    );
-    const actual = taskDailyLogs.reduce((sum, l) => sum + l.hours, 0);
-
-    const taskStatusLogs = state.taskStatusLogs
-      .filter((l) => l.taskId === taskId && l.date <= dateStr)
-      .sort((a, b) => b.date.localeCompare(a.date));
-    const latestStatus = taskStatusLogs.length > 0 ? taskStatusLogs[0] : null;
-    const remaining = latestStatus
-      ? latestStatus.remainingDuration
-      : Math.max(0, t.duration - actual);
-
-    let progress = 0;
-    const expected = actual + remaining;
-    const actualEnd = getActualDates(t, state.tasks, state.dailyLogs, state.taskStatusLogs).endDate;
-    if (t.status === "done" && (!actualEnd || dateStr >= actualEnd)) {
-      progress = 100;
-    } else if (expected > 0) {
-      progress = (actual / expected) * 100;
-    }
-
-    return { actual, progress, remaining };
-  };
-
   return state.tasks.reduce((ev, task) => {
     if (state.tasks.some(item => item.parentId === task.id)
       || task.type === "project_buffer" || task.type === "feeding_buffer") return ev;
-    return ev + task.duration * (getHistoricalTaskData(task.id, task).progress / 100);
+    return ev + task.duration * (getHistoricalTaskMetrics(task, dateStr, state.tasks, state.dailyLogs, state.taskStatusLogs).progress / 100);
   }, 0);
 }
 
@@ -2458,21 +2433,20 @@ export const useStore = create<State>((rawSet, get): State => {
       ...(task.isUnestimated === true ? { isUnestimated: true } : {}),
       ...(task.quantityTotal !== undefined && task.remainingOverridden === true ? { remainingOverridden: true } : {}),
       ...Object.fromEntries(QUANTITY_FIELDS.filter(field => task[field] !== undefined).map(field => [field, task[field]])),
-      status: task.status || "todo",
+      status: task.status || (task.progress === 100 ? "done" : "todo"),
       type: task.type || "regular",
       predecessors: task.predecessors || [],
       resourcePredecessors: task.resourcePredecessors
         ? [...task.resourcePredecessors]
         : [],
-      progress: task.progress || 0,
+      progress: task.progress ?? (task.status === "done" ? 100 : 0),
       resourceId: task.resourceId,
       position: task.position,
       parentId: task.parentId,
-      actualStartDate: task.actualStartDate,
-      actualEndDate: task.actualEndDate,
       manualStartDate: task.manualStartDate,
       manualEndDate: task.manualEndDate,
     };
+    Object.assign(newTask, validateActualDateUpdates(newTask, task, [...get().tasks, newTask]));
     set((state) => ({ tasks: [...state.tasks, newTask] }));
     get().recalculateSchedule(get().projectStartDate);
     get().saveData();
@@ -2486,21 +2460,21 @@ export const useStore = create<State>((rawSet, get): State => {
       ...(task.isUnestimated === true ? { isUnestimated: true } : {}),
       ...(task.quantityTotal !== undefined && task.remainingOverridden === true ? { remainingOverridden: true } : {}),
       ...Object.fromEntries(QUANTITY_FIELDS.filter(field => task[field] !== undefined).map(field => [field, task[field]])),
-      status: task.status || "todo",
+      status: task.status || (task.progress === 100 ? "done" : "todo"),
       type: task.type || "regular",
       predecessors: task.predecessors || [],
       resourcePredecessors: task.resourcePredecessors
         ? [...task.resourcePredecessors]
         : [],
-      progress: task.progress || 0,
+      progress: task.progress ?? (task.status === "done" ? 100 : 0),
       resourceId: task.resourceId,
       position: task.position,
       parentId: task.parentId,
-      actualStartDate: task.actualStartDate,
-      actualEndDate: task.actualEndDate,
       manualStartDate: task.manualStartDate,
       manualEndDate: task.manualEndDate,
     }));
+    mappedTasks.forEach((task, index) => Object.assign(task,
+      validateActualDateUpdates(task, newTasksArray[index], [...get().tasks, ...mappedTasks])));
     try {
       assertAcyclicLeafDependencies([...get().tasks, ...mappedTasks]);
     } catch (error) {
@@ -2517,19 +2491,10 @@ export const useStore = create<State>((rawSet, get): State => {
       const state = get();
       const task = state.tasks.find(item => item.id === id);
       if (!task) return;
-      updates = { ...updates };
-      for (const field of ["actualStartDate", "actualEndDate"] as const) {
-        const value = updates[field];
-        if (task.type !== "regular" || state.tasks.some(item => item.parentId === id)
-          || value !== undefined && (!/^\d{4}-\d{2}-\d{2}$/.test(value) || toLocalDateStr(parseLocalDate(value)) !== value)) delete updates[field];
-      }
-      if (!Object.keys(updates).length) return;
-      const candidate = { ...task, ...updates };
       if (Object.keys(updates).every(key => key === "actualStartDate" || key === "actualEndDate")) {
-        if (candidate.status !== "done" && updates.actualEndDate !== undefined) delete updates.actualEndDate;
-        const dates = getActualDates({ ...task, ...updates }, state.tasks, state.dailyLogs, state.taskStatusLogs);
-        if (dates.startDate && dates.endDate && dates.startDate > dates.endDate) return;
+        updates = validateActualDateUpdates(task, updates, state.tasks, state.dailyLogs, state.taskStatusLogs);
         if (!Object.keys(updates).length) return;
+        const candidate = { ...task, ...updates };
         const tasks = state.tasks.map(item => {
           if (item.id !== id) return item;
           const next = { ...item, ...updates };
@@ -2779,16 +2744,8 @@ export const useStore = create<State>((rawSet, get): State => {
 
           // 工数・進捗・状態の連動後に実績日付を検証し、不正な項目だけを除く。
           if ("actualStartDate" in filteredUpdates || "actualEndDate" in filteredUpdates) {
-            if (finalTask.status !== "done" && filteredUpdates.actualEndDate !== undefined) {
-              delete filteredUpdates.actualEndDate;
-              finalTask.actualEndDate = t.actualEndDate;
-            }
-            const dates = getActualDates(finalTask, state.tasks, state.dailyLogs, state.taskStatusLogs);
-            if (dates.startDate && dates.endDate && dates.startDate > dates.endDate) {
-              for (const field of ["actualStartDate", "actualEndDate"] as const) {
-                if (field in filteredUpdates) finalTask[field] = t[field];
-              }
-            }
+            const base = { ...finalTask, actualStartDate: t.actualStartDate, actualEndDate: t.actualEndDate };
+            finalTask = { ...base, ...validateActualDateUpdates(base, filteredUpdates, state.tasks, state.dailyLogs, state.taskStatusLogs) };
             for (const field of ["actualStartDate", "actualEndDate"] as const) {
               if (finalTask[field] === undefined) delete finalTask[field];
             }

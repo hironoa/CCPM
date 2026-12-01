@@ -145,12 +145,12 @@ test("単一の空値を範囲へ貼る経路では空行除外を適用しな�
 
 const pasteTask = (status: Task["status"]): Task => ({ id: "a", name: "先", type: "regular", duration: 8,
   predecessors: [], status, progress: status === "done" ? 100 : 0 });
-const pasteRow = (columns: string[], values: string[], task: Task): Partial<Task> => {
-  const updates: Partial<Task> = {};
+const pasteRow = (columns: string[], values: string[], task?: Task, isParent = false): Partial<Task> => {
+  const updates: Partial<Task> = task ? {} : { type: "regular" };
   const { cells } = buildWbsPasteCells(values.join("\t"), 0, 0);
   applyWbsCellValues(cells.map(cell => ({ column: columns[cell.col], value: cell.value })), (column, value) => {
     if (column === "name") updates.name = value;
-    else parseWbsStatusAndActualDate(column, value, updates, task);
+    else parseWbsStatusAndActualDate(column, value, updates, task, isParent);
   });
   return updates;
 };
@@ -183,4 +183,41 @@ test("状態列がなくても進捗100%への貼り付けで実績終了を許�
   assert.deepEqual(pasteRow(["actualEndDate", "progress"], ["2026-11-30", "100"], pasteTask("todo")),
     { progress: 100, actualEndDate: "2026-11-30" });
   assert.deepEqual(pasteRow(["actualEndDate", "progress"], ["2026-11-30", "50"], pasteTask("done")), { progress: 50 });
+});
+
+for (const [columns, values] of [
+  [["actualStartDate", "actualEndDate", "status"], ["2026-11-28", "2026-11-30", "完了"]],
+  [["actualEndDate", "actualStartDate", "progress"], ["2026-11-30", "2026-11-28", "100"]],
+]) test(`新規行も解決済みの完了状態で実績日付を受け取る: ${columns}`, () => {
+  const updates = pasteRow(columns, values);
+  assert.equal(updates.actualStartDate, "2026-11-28");
+  assert.equal(updates.actualEndDate, "2026-11-30");
+});
+test("新規未完了行は実績開始だけを受け取り、保留は同じ行の進捗を保つ", () => {
+  const updates = pasteRow(["actualStartDate", "actualEndDate", "progress", "status"],
+    ["2026-11-28", "2026-11-30", "40", "保留/待ち"]);
+  assert.deepEqual(updates, { type: "regular", status: "on_hold", progress: 40, actualStartDate: "2026-11-28" });
+});
+test("親・バッファの実績日付を無視し、他の列の解析は維持する", () => {
+  for (const [task, parent] of [[pasteTask("done"), true], [{ ...pasteTask("done"), type: "feeding_buffer" as const }, false],
+    [{ ...pasteTask("done"), type: "project_buffer" as const }, false]] as const) {
+    assert.deepEqual(pasteRow(["name", "actualStartDate", "actualEndDate"], ["変更", "2026-11-28", "2026-11-30"], task, parent), { name: "変更" });
+  }
+});
+test("空の日付セルは上書き解除、未完了の終了セルは何もしない", () => {
+  assert.deepEqual(pasteRow(["actualStartDate", "actualEndDate"], ["", ""], pasteTask("done")),
+    { actualStartDate: undefined, actualEndDate: undefined });
+  assert.deepEqual(pasteRow(["actualStartDate", "actualEndDate"], ["", ""], pasteTask("todo")), { actualStartDate: undefined });
+});
+test("実績日付の単一列貼り付けは複数行の空欄も消去セルとして保つ", () => {
+  assert.deepEqual(buildWbsPasteCells("2026-11-28\n\n\n", 2, 1, null, true).cells, [
+    { row: 2, col: 1, value: "2026-11-28" }, { row: 3, col: 1, value: "" }, { row: 4, col: 1, value: "" },
+  ]);
+  assert.deepEqual(buildWbsPasteCells("\n", 2, 1, null, true).cells, [{ row: 2, col: 1, value: "" }]);
+});
+test("Deleteは通常完了行の日付だけを解除し、未完了の終了・バッファは無視する", () => {
+  const columns = ["actualStartDate", "actualEndDate", "assignee"];
+  assert.deepEqual(getWbsClearUpdates(columns, pasteTask("done")), { actualStartDate: undefined, actualEndDate: undefined, resourceId: undefined });
+  assert.deepEqual(getWbsClearUpdates(columns, pasteTask("todo")), { actualStartDate: undefined, resourceId: undefined });
+  assert.deepEqual(getWbsClearUpdates(columns, { ...pasteTask("done"), type: "feeding_buffer" }), { resourceId: undefined });
 });

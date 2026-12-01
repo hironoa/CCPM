@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
 import { endUndoGroup, useStore } from "./store.ts";
-import { getWbsClearUpdates } from "./wbsClipboard.ts";
+import { getActualDates } from "./actualDates.ts";
+import { getHistoricalTaskMetrics } from "./evmTaskMetrics.ts";
+import { getFillRows } from "./wbsFill.ts";
+import { applyWbsCellValues, buildWbsPasteCells, parseWbsStatusAndActualDate, getWbsClearUpdates } from "./wbsClipboard.ts";
 import { diffProjectData, applyProjectOperations } from "./collaboration/shared-change.ts";
 import type { Task } from "./types.ts";
 
@@ -180,4 +183,107 @@ test("非通常タスク・親への実績日付を落として他の列を適�
   useStore.getState().updateTask("a", { actualStartDate: "2026-11-30", name: "節目" });
   assert.equal(current().name, "節目");
   assert.equal(current().actualStartDate, "2026-12-01");
+});
+
+for (const path of ["addTask", "addTasks", "wbs"] as const) {
+  test(`ログのない新規完了タスクの実績日付とEVを保持する: ${path}`, async () => {
+    useStore.setState({ tasks: [] });
+    const input = { status: "done" as const, actualStartDate: "2026-12-01", actualEndDate: "2026-12-03", duration: 8 };
+    if (path === "addTask") useStore.getState().addTask(input);
+    if (path === "addTasks") useStore.getState().addTasks([input]);
+    if (path === "wbs") {
+      const updates: Partial<Task> = { type: "regular", duration: 8 };
+      applyWbsCellValues([
+        { column: "actualStartDate", value: input.actualStartDate },
+        { column: "actualEndDate", value: input.actualEndDate },
+        { column: "status", value: "完了" },
+      ], (column, value) => parseWbsStatusAndActualDate(column, value, updates));
+      await useStore.getState().applyWbsUpdates([{ updates }]);
+    }
+    const state = useStore.getState();
+    assert.equal(state.taskStatusLogs.length, 0);
+    assert.equal(state.dailyLogs.length, 0);
+    assert.deepEqual(getActualDates(current(), state.tasks, [], []), {
+      startDate: input.actualStartDate, endDate: input.actualEndDate, startOverridden: true, endOverridden: true,
+    });
+    for (const [date, ev] of [["2026-12-02", 0], ["2026-12-03", 8], ["2026-12-04", 8]] as const) {
+      state.recordFeverSnapshot(true, date);
+      assert.equal(getHistoricalTaskMetrics(current(), date, state.tasks, [], []).progress, ev / 8 * 100);
+    }
+    assert.deepEqual(useStore.getState().feverHistory.map(h => [h.ev, h.ac]), [[0, 0], [8, 0], [8, 0]]);
+  });
+  test(`作成時も不正日付・逆転・未完了終了・バッファの実績日付を除く: ${path}`, async () => {
+    for (const input of [
+      { status: "done" as const, actualStartDate: "2026-02-30", actualEndDate: "不正" },
+      { status: "done" as const, actualStartDate: "2026-12-04", actualEndDate: "2026-12-03" },
+      { status: "todo" as const, actualEndDate: "2026-12-03" },
+      { status: "done" as const, type: "feeding_buffer" as const, actualStartDate: "2026-12-01", actualEndDate: "2026-12-03" },
+    ]) {
+      useStore.setState({ tasks: [] });
+      if (path === "addTask") useStore.getState().addTask({ ...input, name: "保持" });
+      if (path === "addTasks") useStore.getState().addTasks([{ ...input, name: "保持" }]);
+      if (path === "wbs") await useStore.getState().applyWbsUpdates([{ updates: { ...input, name: "保持" } }]);
+      assert.equal(current().name, "保持");
+      assert.equal(current().actualStartDate, undefined);
+      assert.equal(current().actualEndDate, undefined);
+    }
+  });
+}
+test("状態列なしの新規進捗100%行でも完了と実績終了を保存する", async () => {
+  useStore.setState({ tasks: [] });
+  const updates: Partial<Task> = { type: "regular" };
+  applyWbsCellValues([{ column: "actualEndDate", value: "2026-12-03" }, { column: "progress", value: "100" }],
+    (column, value) => parseWbsStatusAndActualDate(column, value, updates));
+  await useStore.getState().applyWbsUpdates([{ updates }]);
+  assert.equal(current().status, "done");
+  assert.equal(current().actualEndDate, "2026-12-03");
+});
+test("複数行・複数列を既存行と末尾の新規行へ貼っても実績日付を保つ", async () => {
+  const columns = ["actualStartDate", "actualEndDate", "status"];
+  const { cells } = buildWbsPasteCells("2026-12-01\t2026-12-03\t完了\n2026-12-02\t2026-12-04\t完了\n", 0, 0);
+  const entries = [0, 1].map(row => {
+    const target = useStore.getState().tasks[row];
+    const updates: Partial<Task> = target ? {} : { type: "regular" };
+    applyWbsCellValues(cells.filter(cell => cell.row === row).map(cell => ({ column: columns[cell.col], value: cell.value })),
+      (column, value) => parseWbsStatusAndActualDate(column, value, updates, target));
+    return { taskId: target?.id, updates };
+  });
+  await useStore.getState().applyWbsUpdates(entries);
+  assert.deepEqual(useStore.getState().tasks.map(t => [t.actualStartDate, t.actualEndDate]), [
+    ["2026-12-01", "2026-12-03"], ["2026-12-02", "2026-12-04"],
+  ]);
+});
+for (const upwards of [false, true]) test(`上下フィルは自動の有効日付を上書き値として写す: ${upwards}`, async () => {
+  const source = task({ id: "source", actualStartDate: undefined, actualEndDate: undefined });
+  const target = task({ id: "target", actualStartDate: undefined, actualEndDate: undefined });
+  const tasks = upwards ? [target, source] : [source, target];
+  const dailyLogs = [{ id: "work", taskId: source.id, date: "2026-12-01", hours: 8 }];
+  useStore.setState({ tasks, dailyLogs });
+  const sourceRow = upwards ? 1 : 0;
+  for (const row of getFillRows(sourceRow, sourceRow, 0, 1)) {
+    const dates = getActualDates(tasks[row.source], tasks, dailyLogs, []);
+    const updates: Partial<Task> = {};
+    applyWbsCellValues([{ column: "actualStartDate", value: dates.startDate ?? "" }, { column: "actualEndDate", value: dates.endDate ?? "" }],
+      (column, value) => parseWbsStatusAndActualDate(column, value, updates, tasks[row.target]));
+    await useStore.getState().applyWbsUpdates([{ taskId: target.id, updates }]);
+  }
+  const copied = useStore.getState().tasks.find(t => t.id === target.id)!;
+  assert.equal(copied.actualStartDate, "2026-12-01");
+  assert.equal(copied.actualEndDate, "2026-12-01");
+});
+test("単一日付を範囲へ貼ると未完了・バッファの終了日は無視する", async () => {
+  const tasks = [task(), task({ id: "b", status: "todo", progress: 0, actualEndDate: undefined }), task({ id: "buffer", type: "project_buffer" })];
+  useStore.setState({ tasks });
+  const columns = ["actualStartDate", "actualEndDate"];
+  const { cells } = buildWbsPasteCells("2026-12-02", 0, 0, { top: 0, bottom: 2, left: 0, right: 1 });
+  const entries = tasks.map((target, row) => {
+    const updates: Partial<Task> = {};
+    applyWbsCellValues(cells.filter(c => c.row === row).map(c => ({ column: columns[c.col], value: c.value })),
+      (column, value) => parseWbsStatusAndActualDate(column, value, updates, target));
+    return { taskId: target.id, updates };
+  });
+  await useStore.getState().applyWbsUpdates(entries);
+  assert.deepEqual(useStore.getState().tasks.map(t => [t.actualStartDate, t.actualEndDate]), [
+    ["2026-12-02", "2026-12-02"], ["2026-12-02", undefined], ["2026-12-01", "2026-12-03"],
+  ]);
 });
