@@ -1,4 +1,5 @@
 "use client";
+import { getHistoricalTaskMetrics } from "@/lib/evmTaskMetrics";
 import { useStore, isWorkingDay, getWorkingHoursDiff } from "@/lib/store";
 import { getFeverMetricsAtDate } from "@/lib/scheduling/feverMetrics";
 import { useMemo, useState } from "react";
@@ -160,26 +161,7 @@ export default function EvmView() {
             acLocal = 0;
           } else {
             leafTasks.forEach(t => {
-              const taskDailyLogs = dailyLogs.filter(
-                (l) => l.taskId === t.id && l.date <= dateStr,
-              );
-              const actual = taskDailyLogs.reduce((sum, l) => sum + l.hours, 0);
-
-              const taskStatusLogsUpToDate = taskStatusLogs
-                .filter((l) => l.taskId === t.id && l.date <= dateStr)
-                .sort((a, b) => b.date.localeCompare(a.date));
-              const latestStatus = taskStatusLogsUpToDate.length > 0 ? taskStatusLogsUpToDate[0] : null;
-              const remaining = latestStatus
-                ? latestStatus.remainingDuration
-                : Math.max(0, t.duration - actual);
-
-              let progress = 0;
-              const expected = actual + remaining;
-              if (t.status === "done") {
-                progress = 100;
-              } else if (expected > 0) {
-                progress = (actual / expected) * 100;
-              }
+              const { actual, progress } = getHistoricalTaskMetrics(t, dateStr, tasks, dailyLogs, taskStatusLogs);
 
               evLocal += t.duration * (progress / 100);
               acLocal += actual;

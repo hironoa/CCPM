@@ -31,6 +31,8 @@ const WBS_FIELDS: Record<string, string[]> = {
   remainingDuration: ["remainingDuration"],
   predecessors: ["predecessors"],
   assignee: ["resourceId"],
+  actualStartDate: ["actualStartDate"],
+  actualEndDate: ["actualEndDate"],
   startDate: ["manualStartDate"],
   endDate: ["manualEndDate"],
   progress: ["progress", "status"],
