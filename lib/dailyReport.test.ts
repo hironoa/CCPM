@@ -234,3 +234,15 @@ test("目標が無いデータは既存の日報全文と同じ", () => {
 ■ 勤怠
 ・作業時間 0.0 時間`);
 });
+
+
+test("日報コメントも同名作業を全階層で区別する", () => {
+  const report = buildDailyReport(input({ tasks: [
+    task("root", { name: "製品" }), task("screen", { name: "画面", parentId: "root" }),
+    task("detail", { name: "詳細", parentId: "screen" }),
+    task("review", { name: "レビュー", parentId: "detail", comments: [
+      { id: "comment", text: "確認済み", createdAt: new Date(2026, 10, 30, 12).toISOString() },
+    ] }),
+  ] }));
+  assert.match(report, /・製品 › 画面 › 詳細 › レビュー：確認済み/);
+});

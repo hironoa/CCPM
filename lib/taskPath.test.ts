@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { getParentPath, getShortParentPath, getShortTaskPathName, getTaskPathName } from "./taskPath.ts";
+import { getParentNames, getParentPath, getTaskPathName } from "./taskPath.ts";
 
 const tasks = [
   { id: "a", name: "画面A" },
@@ -27,7 +27,7 @@ test("親が見つからない・循環している場合はそこで打ち切�
   assert.equal(getTaskPathName(loop[0], loop), "Q › P");
 });
 
-test("親が3段以上なら最上位と直近の親だけを残して途中を省く", () => {
+test("親が3段以上でも全階層を省かない", () => {
   const deep = [
     { id: "p1", name: "製品" },
     { id: "p2", name: "画面A", parentId: "p1" },
@@ -35,13 +35,13 @@ test("親が3段以上なら最上位と直近の親だけを残して途中を�
     { id: "p4", name: "詳細", parentId: "p3" },
     { id: "t", name: "設計", parentId: "p4" },
   ];
-  assert.equal(getShortParentPath(deep[4], deep), "製品 › … › 詳細");
-  assert.equal(getShortTaskPathName(deep[4], deep), "製品 › … › 詳細 › 設計");
+  assert.deepEqual(getParentNames(deep[4], deep), ["製品", "画面A", "一覧", "詳細"]);
+  assert.equal(getParentPath(deep[4], deep), "製品 › 画面A › 一覧 › 詳細");
   assert.equal(getTaskPathName(deep[4], deep), "製品 › 画面A › 一覧 › 詳細 › 設計");
 });
 
 test("親が2段までなら省かない", () => {
-  assert.equal(getShortParentPath(tasks[2], tasks), "画面A › 詳細");
-  assert.equal(getShortTaskPathName(tasks[2], tasks), "画面A › 詳細 › 設計");
-  assert.equal(getShortTaskPathName(tasks[0], tasks), "画面A");
+  assert.equal(getParentPath(tasks[2], tasks), "画面A › 詳細");
+  assert.equal(getTaskPathName(tasks[2], tasks), "画面A › 詳細 › 設計");
+  assert.equal(getTaskPathName(tasks[0], tasks), "画面A");
 });

@@ -6,7 +6,7 @@ import type { Countermeasure, Task } from "@/lib/types";
 import { monthlyWorkSummary, formatMeetingWorkHours } from "@/lib/workHours";
 import { cn } from "@/lib/utils";
 import { TaskLabel } from "@/components/TaskLabel";
-import { getShortTaskPathName } from "@/lib/taskPath";
+import { getTaskPathName } from "@/lib/taskPath";
 import { resolveFeverZone, type FeverZone } from "@/lib/feverZone";
 import { getCaseFeverMetricsAtDate } from "@/lib/scheduling/caseFeverMetrics";
 import { getFeverMetricsAtDate } from "@/lib/scheduling/feverMetrics";
@@ -122,7 +122,7 @@ function MeetingBody() {
   const resourceName = (task: Task) => resources.find(resource => resource.id === task.resourceId)?.name ?? "担当なし";
   const taskName = (id?: string) => {
     const task = id ? tasks.find(item => item.id === id) : undefined;
-    return task ? getShortTaskPathName(task, tasks) : undefined;
+    return task ? getTaskPathName(task, tasks) : undefined;
   };
   const doneToday = countermeasures.filter(item => item.doneDate === date);
   const urgent = zone !== "safe";
@@ -195,7 +195,7 @@ function MeetingBody() {
         {agenda.troubles.length === 0 ? <p className="text-sm text-slate-500">いまのところありません。</p> : <ul className="space-y-5">
           {agenda.troubles.map(trouble => <li key={trouble.key} className="min-w-0">
             <p className="break-words"><span className="text-slate-500">{resourceName(trouble.task)}：</span>{trouble.text}</p>
-            <p className="break-words text-xs text-slate-500">{getShortTaskPathName(trouble.task, tasks)}</p>
+            <p className="break-words text-xs text-slate-500">{getTaskPathName(trouble.task, tasks)}</p>
             <CountermeasureSlot task={trouble.task} countermeasure={trouble.countermeasure} date={date} urgent={false}
               formKey={trouble.key} openForm={openForm} setOpenForm={setOpenForm} />
           </li>)}
@@ -207,9 +207,9 @@ function MeetingBody() {
         {agenda.unestimated.length === 0 && agenda.unassigned.length === 0 ? <p className="text-sm text-slate-500">時間と担当は、すべて決まっています。</p> : <>
           <ul className="space-y-2 text-sm">
             {agenda.unestimated.length > 0 && <li className="break-words">時間が仮のままの作業が {agenda.unestimated.length} 件あります。
-              <span className="block text-slate-500">{agenda.unestimated.slice(0, 5).map(task => getShortTaskPathName(task, tasks)).join("、")}{agenda.unestimated.length > 5 ? " ほか" : ""}</span></li>}
+              <span className="block text-slate-500">{agenda.unestimated.slice(0, 5).map(task => getTaskPathName(task, tasks)).join("、")}{agenda.unestimated.length > 5 ? " ほか" : ""}</span></li>}
             {agenda.unassigned.length > 0 && <li className="break-words">担当が決まっていない作業が {agenda.unassigned.length} 件あります。
-              <span className="block text-slate-500">{agenda.unassigned.slice(0, 5).map(task => getShortTaskPathName(task, tasks)).join("、")}{agenda.unassigned.length > 5 ? " ほか" : ""}</span></li>}
+              <span className="block text-slate-500">{agenda.unassigned.slice(0, 5).map(task => getTaskPathName(task, tasks)).join("、")}{agenda.unassigned.length > 5 ? " ほか" : ""}</span></li>}
           </ul>
           <button type="button" className={cn(textButton, "mt-3 text-sm")} onClick={() => store.setActiveView("wbs")}>計画で決める</button>
         </>}

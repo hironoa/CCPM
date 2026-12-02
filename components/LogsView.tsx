@@ -1,4 +1,5 @@
 "use client";
+import { getTaskPathName } from "@/lib/taskPath";
 import { useStore } from "@/lib/store";
 import { useMemo, useState } from "react";
 import { History, FileText } from "lucide-react";
@@ -17,7 +18,7 @@ export default function LogsView() {
         const r = resources.find((res) => res.id === log.resourceId);
         return {
           ...log,
-          taskName: t ? t.name : "Unknown Task",
+          taskName: t ? getTaskPathName(t, tasks) : "Unknown Task",
           resourceName: r
             ? r.name
             : log.resourceId

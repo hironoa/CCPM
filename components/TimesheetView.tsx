@@ -1,4 +1,5 @@
 "use client";
+import { TaskLabel } from "@/components/TaskLabel";
 import { sumWorkHours } from "@/lib/workHoursMath";
 import { useState, useMemo, useEffect } from "react";
 import * as JapaneseHolidays from "japanese-holidays";
@@ -340,7 +341,7 @@ export default function TimesheetView() {
                           return (
                             <tr key={task.id} className="hover:bg-slate-50/50 transition-colors group">
                               <td className="p-4 pl-6 border-b border-slate-300">
-                                <div className="font-medium text-sm text-slate-800 leading-tight">{task.name}</div>
+                                <div className="font-medium text-sm text-slate-800 leading-tight"><TaskLabel task={task} /></div>
                                 <div className="flex gap-2 mt-2 items-center flex-wrap">
                                   <span
                                     className={`px-1.5 py-0.5 rounded text-[10px] font-medium leading-none ${TASK_STATUS_BADGE_CLASS[task.status]}`}
