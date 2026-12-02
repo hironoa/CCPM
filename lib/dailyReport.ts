@@ -79,7 +79,10 @@ export const buildDailyReport = (input: DailyReportInput): string => {
   const tomorrow = selectTomorrowPlan(tasks, resourceId, date, dailyScrumRecords, dailyLogs, taskStatusLogs);
   const nextLines = tomorrow.tasks.map(task => `・${name(task)}${task.quantityTotal !== undefined ? `（残り ${Math.max(0, task.quantityTotal - quantityDoneForDate(task, date, taskStatusLogs))} ${task.quantityUnit || "件"}）` : task.status === "in_progress" ? `（残り ${task.remainingDuration ?? remaining(task)} 時間）` : ""}${taskGoal(dailyScrumRecords, tomorrow.date, resourceId, task.id) ? `：${taskGoal(dailyScrumRecords, tomorrow.date, resourceId, task.id)}` : ""}`);
   const notes = [
-    ...commentsForDate(own, date).map(comment => `・${comment.taskName}：${comment.text}`),
+    ...commentsForDate(own, date).map(comment => {
+      const task = tasks.find(task => task.id === comment.taskId);
+      return `・${task ? name(task) : comment.taskName}：${comment.text}`;
+    }),
     ...blocked.map(task => `・${name(task)}（保留）：${task.onHoldReason?.trim() || "理由は未入力"}`),
   ];
   // 残りが増えた理由は、遅れへの対策を考える材料として日報にも残す。

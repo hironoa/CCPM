@@ -1,4 +1,6 @@
 "use client";
+import { getParentTaskIds } from "@/lib/taskHierarchy";
+import { TaskLabel } from "@/components/TaskLabel";
 import { roundWorkHours, sumWorkHours } from "@/lib/workHoursMath";
 import { resolveFeverZone, type FeverZoneThresholds } from "@/lib/feverZone";
 import { getFeverMetricsAtDate } from "@/lib/scheduling/feverMetrics";
@@ -143,8 +145,8 @@ const TaskCard = ({ task, variant, date, isOverlay = false, columnResourceId, so
                 <Flame className="w-3 h-3 mr-0.5" /> CC
               </span>
             )}
-            <h4 className={`font-semibold text-sm break-words leading-tight ${variant === "done" ? "text-slate-500 line-through" : "text-slate-800"}`}>
-              {task.name}
+            <h4 className={`w-full min-w-0 font-semibold text-sm break-words leading-tight ${variant === "done" ? "text-slate-500" : "text-slate-800"}`}>
+              <TaskLabel task={task} nameClassName={variant === "done" ? "line-through" : undefined} />
             </h4>
           </div>
 
@@ -316,6 +318,8 @@ const ResourceSection = ({
 }) => {
   const [isCollapsed, setIsCollapsed] = useState(false);
 
+  const parentIds = useMemo(() => getParentTaskIds(tasks), [tasks]);
+
   // Yesterday Logic:
   const prevDateObj = parseLocalDate(dateStr);
   prevDateObj.setDate(prevDateObj.getDate() - 1);
@@ -331,9 +335,9 @@ const ResourceSection = ({
       taskStatusLogs.filter(l => l.date.startsWith(prevDateStr) && l.progress === 100).map(l => l.taskId)
     );
     return tasks.filter(t =>
-      loggedTaskIds.has(t.id) || (completedLogIds.has(t.id) && t.resourceId === resource.id)
+      !parentIds.has(t.id) && (loggedTaskIds.has(t.id) || (completedLogIds.has(t.id) && t.resourceId === resource.id))
     );
-  }, [tasks, dailyLogs, taskStatusLogs, prevDateStr, resource.id]);
+  }, [tasks, parentIds, dailyLogs, taskStatusLogs, prevDateStr, resource.id]);
 
   const yesterdayPlannedIds = yesterdayRecord?.resourcePlans?.[resource.id]?.plannedTaskIds || [];
 
@@ -343,12 +347,12 @@ const ResourceSection = ({
   }, [record?.resourcePlans, resource.id]);
 
   const todayTasks = useMemo(() => {
-    return plan.plannedTaskIds.map((id: string) => tasks.find(t => t.id === id)).filter(Boolean) as Task[];
-  }, [plan.plannedTaskIds, tasks]);
+    return plan.plannedTaskIds.map((id: string) => tasks.find(t => t.id === id)).filter((task: Task | undefined): task is Task => !!task && !parentIds.has(task.id));
+  }, [plan.plannedTaskIds, tasks, parentIds]);
 
   const blockedTasks = useMemo(() => {
-    return plan.blockedTaskIds.map((id: string) => tasks.find(t => t.id === id)).filter(Boolean) as Task[];
-  }, [plan.blockedTaskIds, tasks]);
+    return plan.blockedTaskIds.map((id: string) => tasks.find(t => t.id === id)).filter((task: Task | undefined): task is Task => !!task && !parentIds.has(task.id));
+  }, [plan.blockedTaskIds, tasks, parentIds]);
 
   return (
     <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden mb-6 flex flex-col shrink-0">
@@ -389,7 +393,7 @@ const ResourceSection = ({
                   return (
                     <div key={t.id} className="border rounded-lg p-2.5 bg-white border-slate-200 flex flex-col gap-1.5 shadow-sm">
                       <div className="flex justify-between items-start gap-2">
-                        <h4 className={`font-semibold text-xs leading-tight ${isDone ? "line-through text-slate-500" : "text-slate-700"}`}>{t.name}</h4>
+                        <h4 className={`min-w-0 font-semibold text-xs leading-tight ${isDone ? "text-slate-500" : "text-slate-700"}`}><TaskLabel task={t} nameClassName={isDone ? "line-through" : undefined} /></h4>
                         {wasPlanned ? (
                           <span className="shrink-0 text-[10px] bg-emerald-100 text-emerald-700 px-1.5 py-0.5 rounded font-bold">予定通り</span>
                         ) : (
@@ -468,7 +472,10 @@ export default function DailyScrumView() {
   );
 
   // Only use leaf tasks for the board
-  const leafTasks = useMemo(() => tasks.filter(t => !tasks.some(c => c.parentId === t.id)), [tasks]);
+  const leafTasks = useMemo(() => {
+    const parentIds = getParentTaskIds(tasks);
+    return tasks.filter(t => !parentIds.has(t.id));
+  }, [tasks]);
 
   // Global Backlog Tasks Calculation
   const globalBacklogTasks = useMemo(() => {

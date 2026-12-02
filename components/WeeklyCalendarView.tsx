@@ -1,4 +1,7 @@
 "use client";
+import { useStore } from "@/lib/store";
+import { getTaskPathName } from "@/lib/taskPath";
+import { TaskLabel } from "@/components/TaskLabel";
 import React, { useState, useMemo, useEffect, useRef } from "react";
 import { Task, DailyLog, Resource } from "@/lib/store";
 import { Clock, X, ChevronRight, ChevronDown } from "lucide-react";
@@ -33,6 +36,7 @@ export default function WeeklyCalendarView({
   updateDailyLogById: (logId: string, hours: number, startTime: number) => void;
   removeDailyLogById: (logId: string) => void;
 }) {
+  const allTasks = useStore(state => state.tasks);
   const [isOtherCollapsed, setIsOtherCollapsed] = useState(true);
   const [dragPreview, setDragPreview] = useState<{
     date: string;
@@ -137,7 +141,7 @@ export default function WeeklyCalendarView({
     if (draggingTaskIdRef.current) {
       const draggedTask = tasks.find((t) => t.id === draggingTaskIdRef.current);
       if (draggedTask) {
-        taskName = draggedTask.name;
+        taskName = getTaskPathName(draggedTask, allTasks);
         // You could calculate remaining duration here if you wanted dynamically:
         // duration = Math.min(HOURS_END - HOURS_START, Math.max(0.5, draggedTask.duration - (draggedTask.actualDuration || 0)));
       }
@@ -203,7 +207,7 @@ export default function WeeklyCalendarView({
               }}
               className="text-left p-3 rounded-lg border border-slate-200 bg-white text-sm hover:shadow-md transition-all cursor-grab active:cursor-grabbing hover:border-blue-300 flex flex-col shadow-sm text-slate-700"
             >
-              <div className="font-medium leading-tight">{task.name}</div>
+              <div className="font-medium leading-tight"><TaskLabel task={task} /></div>
               <div className="text-[10px] text-slate-500 mt-1 flex items-center gap-2 font-mono">
                 <div className="flex items-center gap-1">
                   <Clock className="w-3 h-3" />
@@ -259,7 +263,7 @@ export default function WeeklyCalendarView({
               }}
               className="text-left p-3 rounded-lg border border-slate-200 bg-slate-50/50 text-sm hover:shadow-md transition-all cursor-grab active:cursor-grabbing hover:border-blue-300 flex flex-col opacity-80 hover:opacity-100 shadow-sm text-slate-700"
             >
-              <div className="font-medium leading-tight">{task.name}</div>
+              <div className="font-medium leading-tight"><TaskLabel task={task} /></div>
               <div className="text-[10px] text-slate-500 mt-1 flex items-center gap-2 font-mono">
                 <div className="flex items-center gap-1">
                   <Clock className="w-3 h-3" />
@@ -377,7 +381,8 @@ export default function WeeklyCalendarView({
                     <CalendarBlock
                       key={log.id}
                       log={log}
-                      taskName={task?.name || "Unknown"}
+                      task={task}
+                      taskName={task ? getTaskPathName(task, allTasks) : "Unknown"}
                       isConflicting={isConflicting}
                       updateDailyLogById={updateDailyLogById}
                       removeDailyLogById={removeDailyLogById}
@@ -411,12 +416,14 @@ export default function WeeklyCalendarView({
 
 function CalendarBlock({
   log,
+  task,
   taskName,
   isConflicting,
   updateDailyLogById,
   removeDailyLogById,
 }: {
   log: DailyLog;
+  task?: Task;
   taskName: string;
   isConflicting: boolean;
   updateDailyLogById: (logId: string, hours: number, startTime: number) => void;
@@ -508,6 +515,7 @@ function CalendarBlock({
     <div
       className={`absolute left-1 right-1 rounded border shadow-sm flex flex-col transition-colors ${bgClass} ${isHovered ? "z-30 shadow-md ring-1 ring-blue-400" : "z-10"}`}
       style={{ top: topPx, height: heightPx }}
+      title={taskName}
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
       onPointerDown={(e) => handlePointerDown("move", e)}
@@ -520,7 +528,7 @@ function CalendarBlock({
       </div>
 
       <div className="flex-1 overflow-hidden px-1.5 py-0 cursor-move pointer-events-none select-none text-[10px] leading-tight font-medium">
-        {taskName}
+        {task && heightPx >= 48 ? <TaskLabel task={task} compact /> : (task?.name || taskName)}
         {localHours >= 0.5 && (
           <div className="opacity-70 text-[9px] mt-0.5">
             {localHours.toFixed(1)}h

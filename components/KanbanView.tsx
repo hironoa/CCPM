@@ -1,4 +1,5 @@
 "use client";
+import { TaskLabel } from "@/components/TaskLabel";
 import { roundWorkHours } from "@/lib/workHoursMath";
 import { useStore, TaskStatus, Task } from "@/lib/store";
 import {
@@ -38,11 +39,9 @@ const statuses: { id: TaskStatus; title: string; color: string }[] = [
 
 function TaskCard({
   task,
-  parentTaskName,
   isOverlay,
 }: {
   task: Task;
-  parentTaskName?: string;
   isOverlay?: boolean;
 }) {
   const estimatedRemaining =
@@ -60,13 +59,8 @@ function TaskCard({
             <Flame className="w-3 h-3 mr-0.5" /> CC
           </span>
         )}
-        {parentTaskName && (
-          <div className="text-[10px] text-slate-400 truncate w-full">
-            {parentTaskName}
-          </div>
-        )}
-        <div className="font-medium text-sm text-slate-800 leading-tight">
-          {task.name}
+        <div className="w-full min-w-0 font-medium text-sm text-slate-800 leading-tight">
+          <TaskLabel task={task} />
           <ConflictIndicator entityId={task.id} field="name" />
         </div>
       </div>
@@ -101,10 +95,8 @@ function TaskCard({
 
 function SortableTask({
   task,
-  parentTaskName,
 }: {
   task: Task;
-  parentTaskName?: string;
 }) {
   const {
     attributes,
@@ -124,7 +116,7 @@ function SortableTask({
 
   return (
     <div ref={setNodeRef} style={style} {...attributes} {...listeners}>
-      <TaskCard task={task} parentTaskName={parentTaskName} />
+      <TaskCard task={task} />
     </div>
   );
 }
@@ -137,7 +129,6 @@ function Column({
   tasks: Task[];
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: status.id });
-  const allTasks = useStore((state) => state.tasks);
 
   return (
     <div
@@ -162,14 +153,10 @@ function Column({
           strategy={verticalListSortingStrategy}
         >
           {tasks.map((task) => {
-            const parent = task.parentId
-              ? allTasks.find((t) => t.id === task.parentId)
-              : undefined;
             return (
               <SortableTask
                 key={task.id}
                 task={task}
-                parentTaskName={parent?.name}
               />
             );
           })}

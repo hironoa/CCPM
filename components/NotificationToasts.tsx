@@ -60,7 +60,7 @@ export function NotificationToasts() {
           >
             <Icon className={`mt-0.5 h-4 w-4 shrink-0 ${icon}`} />
             <div className="min-w-0 flex-1">
-              <p className="text-sm font-medium leading-relaxed">
+              <p className="break-words text-sm font-medium leading-relaxed">
                 {notification.message}
               </p>
               {notification.detail && (

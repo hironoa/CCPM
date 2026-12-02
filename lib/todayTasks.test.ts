@@ -177,3 +177,12 @@ for (const [hours, dates, plan, expected, before] of [
     assert.equal(remainingForDate(task("t", { duration: plan }), "2026-12-02", logs, statuses), expected);
   }
 });
+
+
+test("入力案内の作業名は深い親も全階層を省かない", async () => {
+  const { todayInputStatus } = await import("./todayTasks.ts");
+  const tasks = [task("製品"), task("画面", { parentId: "製品" }),
+    task("詳細", { parentId: "画面" }), task("レビュー", { parentId: "詳細", status: "in_progress" })];
+  assert.equal(todayInputStatus(tasks, "r", "2026-12-02", [], []),
+    "かけた時間がまだの作業が 1 件あります：製品 › 画面 › 詳細 › レビュー");
+});

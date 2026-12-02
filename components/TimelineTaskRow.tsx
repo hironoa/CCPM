@@ -1,4 +1,5 @@
 "use client";
+import { TaskLabel } from "@/components/TaskLabel";
 import { sumWorkHours } from "@/lib/workHoursMath";
 import { useState, useRef, useEffect } from "react";
 import { Task, DailyLog } from "@/lib/store";
@@ -288,10 +289,9 @@ export default function TimelineTaskRow({
     <div className="flex items-center py-2 border-b border-slate-200 group">
       <div className="w-64 shrink-0 px-4">
         <div
-          className="font-medium text-sm text-slate-800 leading-tight truncate"
-          title={task.name}
+          className="font-medium text-sm text-slate-800 leading-tight"
         >
-          {task.name}
+          <TaskLabel task={task} />
         </div>
         <div className="flex gap-2 items-center mt-1">
           <span

@@ -129,3 +129,50 @@ for (const status of ["todo", "done", "on_hold"] as const) {
     if (status === "todo") assert.equal(result.record, record);
   });
 }
+
+
+test("保存済みの予定・保留から親を除き、末端と本人の予定・目標は維持する", async () => {
+  const { syncDailyScrumRecord } = await loadSyncModule();
+  assertSyncDailyScrumRecord(syncDailyScrumRecord);
+  const record = {
+    date: "2026-12-02",
+    resourcePlans: { r1: {
+      planTaskIds: ["parent", "child"],
+      plannedTaskIds: ["parent", "child"],
+      blockedTaskIds: ["hold-parent", "hold-child"],
+    } },
+    goals: { "r1-child": "目標" },
+  };
+  const tasks: Parameters<SyncDailyScrumRecord>[1] = [
+    { id: "parent", resourceId: "r1", status: "in_progress", type: "regular" },
+    { id: "child", parentId: "parent", resourceId: "r1", status: "todo", type: "regular" },
+    { id: "hold-parent", resourceId: "r1", status: "on_hold", type: "regular" },
+    { id: "hold-child", parentId: "hold-parent", resourceId: "r1", status: "on_hold", type: "regular" },
+  ];
+  const result = syncDailyScrumRecord(record, tasks, ["r1"]);
+  assert.equal(result.changed, true);
+  assert.deepEqual(result.record.resourcePlans.r1, {
+    planTaskIds: ["parent", "child"], plannedTaskIds: ["child"], blockedTaskIds: ["hold-child"],
+  });
+  assert.deepEqual(record.resourcePlans.r1.plannedTaskIds, ["parent", "child"]);
+  assert.equal(result.record.goals, record.goals);
+  const again = syncDailyScrumRecord(result.record, tasks, ["r1"]);
+  assert.equal(again.changed, false);
+  assert.equal(again.record, result.record);
+});
+
+test("保留中の親は自動追加せず、他担当の子がいる親も除外して末端だけ追加する", async () => {
+  const { syncDailyScrumRecord } = await loadSyncModule();
+  assertSyncDailyScrumRecord(syncDailyScrumRecord);
+  const result = syncDailyScrumRecord({
+    date: "2026-12-02",
+    resourcePlans: { r1: { plannedTaskIds: [], blockedTaskIds: [] } },
+    goals: {},
+  }, [
+    { id: "parent", resourceId: "r1", status: "on_hold", type: "regular" },
+    { id: "child", parentId: "parent", resourceId: "r2", status: "todo", type: "regular" },
+    { id: "leaf", resourceId: "r1", status: "on_hold", type: "regular" },
+    { id: "buffer", resourceId: "r1", status: "on_hold", type: "feeding_buffer" },
+  ], ["r1", "r2"]);
+  assert.deepEqual(result.record.resourcePlans.r1, { plannedTaskIds: [], blockedTaskIds: ["leaf"] });
+});

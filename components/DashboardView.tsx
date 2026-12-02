@@ -1,4 +1,5 @@
 "use client";
+import { TaskLabel } from "@/components/TaskLabel";
 import { roundWorkHours } from "@/lib/workHoursMath";
 import { getEstimateStatus } from "@/lib/estimateStatus";
 import { useStore, Task } from "@/lib/store";
@@ -274,10 +275,10 @@ export default function DashboardView() {
                     key={task.id}
                     className="p-3 hover:bg-slate-50 flex justify-between items-start gap-4"
                   >
-                    <div className="space-y-1 flex-1">
+                    <div className="space-y-1 flex-1 min-w-0">
                       <div className="flex items-center gap-2">
-                        <span className="font-medium text-sm text-slate-800 leading-tight">
-                          {task.name}
+                        <span className="min-w-0 font-medium text-sm text-slate-800 leading-tight">
+                          <TaskLabel task={task} />
                         </span>
                         {task.isCritical && (
                           <span className="flex bg-red-100 text-red-600 px-1.5 py-0.5 rounded text-[10px] uppercase font-bold shrink-0 items-center">

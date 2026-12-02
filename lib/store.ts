@@ -1,4 +1,5 @@
 import { roundWorkHours, sumWorkHours } from "./workHoursMath.ts";
+import { getParentTaskIds } from "./taskHierarchy.ts";
 import { getHistoricalTaskMetrics } from "./evmTaskMetrics.ts";
 import { clearReopenedActualEnd, getActualDates, validateActualDateUpdates } from "./actualDates.ts";
 import { parseLocalDate, toLocalDateStr } from "./todayTasks.ts";
@@ -3462,6 +3463,7 @@ export const useStore = create<State>((rawSet, get): State => {
     if (state.dailyScrumRecords[date]) {
       return state.dailyScrumRecords[date];
     }
+    const parentIds = getParentTaskIds(state.tasks);
     // Auto-populate from schedule
     const newRecord: DailyScrumRecord = {
       date,
@@ -3472,7 +3474,7 @@ export const useStore = create<State>((rawSet, get): State => {
     state.resources.forEach(r => {
       // Find tasks assigned to this resource that overlap with the given date
       const scheduledTasks = state.tasks.filter(t => {
-        if (t.resourceId !== r.id || t.type === "project_buffer" || t.type === "feeding_buffer" || t.status === "done" || t.status === "on_hold") return false;
+        if (parentIds.has(t.id) || t.resourceId !== r.id || t.type === "project_buffer" || t.type === "feeding_buffer" || t.status === "done" || t.status === "on_hold") return false;
         const eStart = t.earlyStart || t.startDate;
         const eFinish = t.earlyFinish || t.endDate;
         if (!eStart || !eFinish) return false;
@@ -3482,7 +3484,7 @@ export const useStore = create<State>((rawSet, get): State => {
         return startStr <= targetDateStr && targetDateStr <= finishStr;
       });
 
-      const blockedTasks = state.tasks.filter(t => t.resourceId === r.id && t.status === "on_hold");
+      const blockedTasks = state.tasks.filter(t => !parentIds.has(t.id) && t.type === "regular" && t.resourceId === r.id && t.status === "on_hold");
 
       newRecord.resourcePlans[r.id] = {
         plannedTaskIds: scheduledTasks.map(t => t.id),

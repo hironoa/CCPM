@@ -1,4 +1,6 @@
 "use client";
+import { TaskLabel } from "@/components/TaskLabel";
+import { getTaskPathName } from "@/lib/taskPath";
 import { useStore } from "@/lib/store";
 import {
   buildPertDependencyEdges,
@@ -220,6 +222,7 @@ const CustomTaskNode = ({
   data: any;
   selected?: boolean;
 }) => {
+  const tasks = useStore(state => state.tasks);
   const isCritical = data.isCritical;
   const isParent = data.isParent;
 
@@ -238,6 +241,7 @@ const CustomTaskNode = ({
 
   return (
     <div
+      title={getTaskPathName(data, tasks)}
       className={`group p-4 w-[240px] rounded-xl shadow-md border-2 relative transition-all ${bgClass} ${borderClass}`}
     >
       <button
@@ -260,9 +264,11 @@ const CustomTaskNode = ({
       <div className="flex flex-col relative z-10">
         <div className="flex justify-between items-start mb-2 text-current pointer-events-none">
           <span
-            className={`font-bold text-sm leading-tight line-clamp-2 ${isParent ? "text-white" : isCritical ? "text-red-900" : "text-slate-800"}`}
+            className={`min-w-0 flex-1 font-bold text-sm leading-tight ${isParent ? "text-white" : isCritical ? "text-red-900" : "text-slate-800"}`}
           >
-            {data.name}
+            <TaskLabel task={data} compact pathClassName={isParent ? "text-slate-300" : undefined}
+              nearestClassName={isParent ? "text-slate-100" : undefined}
+              nameClassName={data.parentId ? "block truncate" : "line-clamp-2"} />
           </span>
           {isCritical && !isParent && (
             <span className="shrink-0 bg-red-500 text-white text-[10px] uppercase font-bold px-1.5 py-0.5 rounded ml-2 flex items-center">
@@ -518,6 +524,7 @@ function PertViewInner() {
       data: {
         id: task.id,
         name: task.name,
+        parentId: task.parentId,
         duration: task.duration,
         remainingDuration: task.remainingDuration ?? task.duration,
         slack: task.slack,

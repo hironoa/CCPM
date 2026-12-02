@@ -1,5 +1,8 @@
+import { getParentTaskIds } from "./taskHierarchy.ts";
+
 export interface DailyScrumSyncTask {
   id: string;
+  parentId?: string;
   resourceId?: string;
   status: "todo" | "in_progress" | "on_hold" | "done";
   type: "regular" | "project_buffer" | "feeding_buffer";
@@ -25,6 +28,7 @@ export const syncDailyScrumRecord = <T extends DailyScrumSyncRecord>(
   resourceIds: string[],
 ): { record: T; changed: boolean } => {
   const nextResourcePlans = { ...record.resourcePlans };
+  const parentIds = getParentTaskIds(tasks);
   const taskById = new Map(tasks.map(task => [task.id, task]));
   const targetResourceIds = new Set([
     ...resourceIds,
@@ -38,18 +42,21 @@ export const syncDailyScrumRecord = <T extends DailyScrumSyncRecord>(
       blockedTaskIds: [],
     };
     const assignedOnHoldTaskIds = tasks.filter(task => (
+      !parentIds.has(task.id) &&
       task.resourceId === resourceId &&
       task.type === "regular" &&
       task.status === "on_hold"
     )).map(task => task.id);
 
     const plannedTaskIds = plan.plannedTaskIds.filter(taskId => (
+      !parentIds.has(taskId) &&
       taskById.get(taskId)?.type === "regular" &&
       taskById.get(taskId)?.status !== "done" &&
       taskById.get(taskId)?.status !== "on_hold"
     ));
     const blockedTaskIds = [
       ...plan.blockedTaskIds.filter(taskId => (
+        !parentIds.has(taskId) &&
         taskById.get(taskId)?.type === "regular" &&
         taskById.get(taskId)?.status === "on_hold"
       )),

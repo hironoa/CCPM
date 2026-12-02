@@ -1,8 +1,10 @@
 'use client';
+import { TaskLabel } from "@/components/TaskLabel";
 
 import { useStore } from '@/lib/store';
 
 export default function ConflictCenterView() {
+  const tasks = useStore((state) => state.tasks);
   const conflicts = useStore((state) => state.conflicts);
   const resolveConflict = useStore((state) => state.resolveConflict);
   return (
@@ -15,6 +17,9 @@ export default function ConflictCenterView() {
         <div className="mt-5 space-y-4">
           {conflicts.map((conflict) => (
             <section key={conflict.conflictId} className="rounded-lg border border-amber-200 bg-amber-50/40 p-4">
+              {conflict.entityType === 'task' && tasks.filter(task => task.id === conflict.entityId).map(task => (
+                <div key={task.id} className="mb-1 break-words text-sm font-medium text-slate-800"><TaskLabel task={task} /></div>
+              ))}
               <div className="font-medium text-slate-800">{conflict.entityType} / {conflict.entityId} / {conflict.field}</div>
               <div className="mt-3 grid gap-2 sm:grid-cols-2">
                 {conflict.candidates.map((candidate) => (
